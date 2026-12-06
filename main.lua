@@ -1,0 +1,10908 @@
+--[[
+    mas_code_interpreter.lua - Whole Workspace Parser
+    Recursively searches the workspace for logic blocks.
+    Displays opcode content and visual wire connectors.
+    Read-only with respect to the source data.
+
+    UPDATE LOG
+    v5
+      - The window is resizable from any edge or corner (480x300 minimum,
+        clamped to the viewport); minimize restores the dragged size and the
+        editor relayouts live while resizing.
+      - Window and tab pages are plain Frames again instead of CanvasGroups, so
+        text (notably editor code) renders at native resolution, and the editor
+        uses 14px code with an 18px line height.
+      - Editor path handling resolves . and .. segments and normalizes joined
+        paths; recursive delete refuses to leave the folder it started from and
+        delfile/delfolder results are verified before reporting success.
+    v4
+      - New Editor tab: multi-file Luau editor with tabs, a MAS_Code file
+        browser, folder navigation, new file/folder, rename, delete, save and
+        save-as, line numbers, dirty markers, Luau syntax check and Run; files
+        use the executor file API and keep arbitrary paths you type.
+      - The window can be resized by dragging any edge or corner (480x300
+        minimum, clamped to the viewport); minimize restores the dragged size
+        and the editor relayouts live.
+      - Removed the window and tab CanvasGroups so editor text renders at native
+        resolution instead of through a blurred group canvas; editor text is 14px.
+      - Update Log checks the published version at
+        https://pastebin.com/raw/Kj7ktJZE, compares it with v5, reports up to
+        date/update available and marks the window title when a newer release
+        exists. The check also runs once in the background at startup.
+      - New Scripts tab: preset external loaders (Infinite Yield, Dark Dex,
+        Dex++, Cobalt Spy, Hydroxide, SimpleSpy) plus any direct HTTPS URL;
+        Infinite Yield, Dark Dex and Dex++ use loadstring(game:HttpGet(...)),
+        the tab checks loadstring/HttpGet support, warns before running
+        third-party code, and can copy the loader code.
+      - Model tab scans MAS_Models and up to three levels of subfolders, filters
+        by name/folder, and adds a single-select "Pick import file" dropdown.
+        RBXM imports no longer get .json appended; rename/duplicate keep their
+        subfolder, and Copy selected path is new.
+      - Import refuses to run without server-sided Building Tools and equips one
+        copy when it sits in the backpack; the local-parts fallback is gone.
+      - Model tab exports and imports binary .rbxm as well as JSON. Exported
+        models and autosaves never contain script source (Inserted payloads, including
+        LocalScript source); import still reads old backups that include them. RBXM
+        export writes uncompressed chunks Studio accepts; RBXM import reads
+        uncompressed and LZ4 chunks, rejects Zstd with a short message, and rebuilds
+        the same parts, lights, decals and mesh ids.
+      - Model tab: Saved models dropdown, model info, rename, duplicate,
+        two-click delete, clipboard copy/paste, download from URL, multi-select
+        import queue, merge mode and five-minute autosave snapshots.
+      - Backup name works outside MaS too, so export-only places name their file.
+      - Import creates anchored parts first, applies their behavior, then creates
+        loose parts; twelve parts stay in flight, with names and finalisation in parallel.
+      - New Validate tab: unconnected inputs, duplicated output signals, and
+        Focus next issue: the camera flies to the block and holds until you move
+        (15s cap) while a highlight, outline and caption mark it for a minute.
+      - Stats list a per-opcode breakdown; the Main tab gained Freeze visuals.
+      - Input/output ports cluster in two tight rows in the centre of each block
+        and wires attach to the ports, so ports no longer stack on one point.
+      - Refresh pass caches ClassId/signal extraction and parsed labels, indexes
+        ports once per rebuild instead of rescanning each block for every wire,
+        and reuses the startup part scan. Stats breakdown labels opcodes by name
+        instead of showing blank class fields.
+      - Refresh selection keeps only the nearest render-limit blocks instead of
+        sorting every candidate, payload signatures use a version counter instead
+        of copying the JSON, connectors/validation reuse the decoded data map, and
+        the Inserted child lookup is cached and revalidated across the data, label
+        and wire paths, nearest-block selection no longer makes a table per
+        candidate, label cleanup uses a refresh generation instead of a set, and
+        wire building reuses the input-target map, hoists port lookups, compacts
+        dead links in one linear pass, clears only the parts it actually wired
+        instead of rescanning the workspace, and reuses its data/render/signature
+        buffers between refreshes. Visual/wire signatures now compare fields
+        instead of allocating key strings, distance checks skip a per-part vector,
+        command blocks cache their parsed signal ids, generated GUI instances skip
+        the generated-visual walk, and two unused port debug attributes are gone.
+      - New Settings tab persists label scale/background transparency, ClassId
+        visibility, label style, wire animation/thickness and Low/Balanced/High
+        render presets in MAS_Code_Interpreter_settings.json; changes save
+        automatically and load at startup. Wire dots can be disabled to leave
+        static beams.
+      - Logic labels have four styles: Detailed, Compact, Badge and Minimal.
+      - Logic graph settings can hide connection wires, pause the drifting
+        backdrop, fade the window background, and remember its size, pan and zoom
+        across sessions; Reset graph layout returns it to the centred default.
+      - Settings booleans now preserve false. Before this, any toggle turned off
+        fell back to its default on the next execution instead of staying off.
+      - VLib is embedded instead of fetched from GitHub at startup. Only the
+        window/tab, label, button, toggle, textbox and dropdown controls are kept;
+        icon fonts are cached, drag connections are released, button actions no
+        longer wait for the press flash, default toggles no longer run their
+        callbacks while the window is still being constructed, and long textbox
+        labels wrap instead of sliding under the input.
+      - Repeated signal ids no longer stack duplicate beams or make validation
+        count one block as two emitters; Main has a Rescan workspace now button.
+      - Fixed the billboard mass-rebuild throttle, which could postpone recovery
+        forever after every label was deleted at once; import name failures can no
+        longer leave the import's finish loop waiting forever, an unexpected
+        import error clears the visual refresh suppression, refused imports report
+        their actual reason instead of "nil", an already-equipped build tool gets
+        a short SyncAPI replication wait, and Delete selected only confirms twice
+        on the same file.
+    v3.1
+      - The Logic Graph lists every block kind, including JoinEvent, LeaveEvent
+        and GUIBrick; a brick appears only when one of its buttons sends a
+        signal, and then lists that button and its signal ids.
+      - The type filter is a checkbox menu, so several kinds can be ticked at
+        once and the title counts what is shown.
+      - Blocks that emit a signal get a small ▼ button in the corner with their
+        payload, signals and connection count; the payload text stays centred.
+      - Graph search reads the plain payload, so ";r" finds ";r6 plr", and a
+        lone "/" in a command block starts a new line instead of running on.
+      - Search understands "signal:9201,9203 luck" (signals plus text) and the
+        syntax now lives behind a [?] button instead of a long placeholder.
+      - Every node has an (i) button in its top-right corner that opens a small
+        black card with its input and output signal ids, and a TP button that
+        drops the character next to that block in the world.
+      - Destroy GUI button in Main: unloads the whole interpreter without
+        re-executing, including the neon signal balls, connector cubes, labels,
+        wires, graph and window.
+    v3
+      - Only Make a Server! shows the full window; any other game gets a single
+        Export tab with no scanning, billboards or graph work at all.
+      - Import is MaS-only (there is no build remote elsewhere).
+    v2
+      - Model tab: export the workspace build to a local JSON file and import
+        it back through the game's build remotes (offset, progress, grouping).
+      - Export skips Terrain, player characters and the interpreter's own wires.
+      - Labels and wires refresh in place instead of rebuilding every billboard,
+        so moving a part no longer freezes the client.
+      - Logic gate operators fixed: 0 ==, 1 <=, 2 >=, 3 <, 4 >.
+      - Logic gate nodes in the Logic Graph now read as a black box: the
+        comparison on the first line, then indented true-> and false-> branches.
+      - Block payloads and ClassId values are decoded once and cached, and
+        unchanged blocks skip the label parser; startup scans once less and a
+        running import refreshes the visuals once, at the end.
+      - Added the Update Log tab.
+    v1
+      - Workspace scan, logic block billboards, wire connectors, stats.
+      - Logic Graph with per-kind code boxes.
+--]]
+-- @version 5
+--[[
+	to add:
+	Graph path tracing — select two nodes and highlight the signal path between them; optionally show the blocks connected to a selected node
+	Add import progress details by stage, with clearer reporting for failed remotes and skipped parts.
+	Let users select a block in the graph and highlight its matching world part, or vice versa.
+	report outputs with no receivers, invalid or empty signal IDs, malformed payloads, and possible logic blocks that can never be reached.
+	^also add option to disable certain checks
+Main and visuals
+Search workspace blocks by name, opcode, signal ID, or payload; jump the camera to a match.
+Click-to-inspect labels to copy a block’s payload, ClassId, or signal IDs.
+Visibility presets such as “labels only,” “wires only,” and “everything off.”
+Quick controls for render limits with preset buttons and a live count of blocks currently in range.
+Refresh status indicator showing when a scan is running, queued, or complete.
+Temporary hide/show hotkey for labels and wires, separate from hiding the whole window.
+Undo last visual change for accidental setting changes or a mistaken rescan.
+Logic Graph
+Fit graph to window and center on selected node buttons.
+Remember the last search and type filters when the graph is refreshed or reopened.
+Copy node details from the info card, including inputs, outputs, and payload.
+Highlight incoming or outgoing connections when hovering over or selecting a node.
+Hide disconnected nodes with a toggle, to focus on the active network.
+Show a node count by type in the filter menu and make type selection easier to clear.
+Keyboard shortcuts for search, zoom reset, fit-to-view, and closing the graph.
+Models and imports
+Open the saved-model folder from the Model tab when the executor supports it.
+Sort saved models by name, size, or last modified time.
+Show file size and format in the saved-model dropdown.
+Remember the last import offset and merge setting between sessions.
+Add a cancel-import button that stops scheduling new parts while allowing in-flight work to finish.
+Make export names and offsets easier to edit with clear/reset buttons and input validation.
+Warn before overwriting or deleting a backup, with the filename shown in the confirmation.
+Show export/import summaries with elapsed time, failed count, skipped count, and file size in one consistent format.
+Settings and feedback
+Reset settings to defaults without removing saved models.
+Show whether file and clipboard features are available in a small capabilities/status section.
+Copy errors and status messages to the clipboard for easier troubleshooting.
+Add tooltips or short descriptions for less obvious toggles, especially merge mode and render limits.
+]]
+
+local HttpService = game:GetService("HttpService")
+local SCRIPT_VERSION = "5"
+-- Plain-text version number, mirrored in the Pastebin below. The editor tab
+-- checks this in the background and reports when the published number is newer.
+local VERSION_URL = "https://pastebin.com/raw/Kj7ktJZE"
+
+local function parseVersionNumber(value)
+    if type(value) == "number" then
+        return value
+    end
+    if type(value) ~= "string" then
+        return nil
+    end
+    local digits = value:match("(%d+)")
+    return digits and tonumber(digits) or nil
+end
+-- VLib (Vaehz UI Library) inlined from
+-- https://raw.githubusercontent.com/IcantAffordSynapse/vaehzlib/refs/heads/main/src.lua
+-- Fetched 2026-11-28. Trimmed to the controls this script uses (window/tabs,
+-- label, button, toggle, textbox, dropdown); no runtime HttpGet/loadstring.
+local VLib = (function()
+--[[
+	Vaehz UI Library
+	Pro of AI
+]]
+
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+----------------------------------------------------------------------
+-- Theme
+----------------------------------------------------------------------
+local Theme = {
+	Background = Color3.fromRGB(16, 16, 16),
+	Secondary  = Color3.fromRGB(27, 27, 27),
+	Element    = Color3.fromRGB(34, 34, 34),
+	ElementHover = Color3.fromRGB(42, 42, 42),
+	Off        = Color3.fromRGB(55, 55, 55),
+	Stroke     = Color3.fromRGB(171, 171, 171),
+	Text       = Color3.fromRGB(255, 255, 255),
+	SubText    = Color3.fromRGB(175, 175, 175),
+	Accent     = Color3.fromRGB(100, 160, 255),
+}
+
+local BUILDER_ICONS = "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"
+local FONT_TITLE = Font.new("rbxasset://fonts/families/Jura.json", Enum.FontWeight.Bold)
+local FONT_MAIN  = Font.new("rbxasset://fonts/families/Jura.json", Enum.FontWeight.Medium)
+-- Icons are created dozens of times; cache the two FontFace objects instead
+-- of rebuilding them for every tab/button/chevron.
+local FONT_ICON      = Font.new(BUILDER_ICONS, Enum.FontWeight.Regular)
+local FONT_ICON_BOLD = Font.new(BUILDER_ICONS, Enum.FontWeight.Bold)
+
+local TI    = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TI_S  = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
+local STROKE_T = 0.83 -- matches the TopBar stroke
+
+----------------------------------------------------------------------
+-- Helpers
+----------------------------------------------------------------------
+local function create(class, props, children)
+	local inst = Instance.new(class)
+	for k, v in props do
+		if k ~= "Parent" then inst[k] = v end
+	end
+	if children then
+		for _, c in children do c.Parent = inst end
+	end
+	if props.Parent then inst.Parent = props.Parent end
+	return inst
+end
+
+local function corner(parent, r)
+	return create("UICorner", { CornerRadius = UDim.new(0, r or 6), Parent = parent })
+end
+
+local function stroke(parent, color, trans, thick)
+	return create("UIStroke", {
+		Color = color or Theme.Stroke,
+		Transparency = trans or 0.5,
+		Thickness = thick or 1,
+		Parent = parent,
+	})
+end
+
+-- UIShadow is a beta instance; guard so the lib never hard-errors if it's absent
+local function addShadow(parent, blur, trans)
+	local ok, shadow = pcall(function()
+		return create("UIShadow", {
+			BlurRadius = UDim.new(0, blur or 16),
+			Transparency = trans or 0.5,
+			Parent = parent,
+		})
+	end)
+	return ok and shadow or nil
+end
+
+local function tween(obj, info, props)
+	local t = TweenService:Create(obj, info or TI, props)
+	t:Play()
+	return t
+end
+
+local function icon(name, size, filled, color)
+	return create("TextLabel", {
+		BackgroundTransparency = 1,
+		Text = name or "",
+		FontFace = filled and FONT_ICON_BOLD or FONT_ICON,
+		TextColor3 = color or Theme.Text,
+		TextScaled = true,
+		Size = UDim2.fromOffset(size or 18, size or 18),
+	})
+end
+
+-- Draggable window via a handle
+local function makeDraggable(frame, handle)
+	local dragging, dragInput, startPos, startFramePos, dragEndConnection
+	handle.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			startPos = inp.Position
+			startFramePos = frame.Position
+			-- Release the previous drag's Changed connection first; the old code
+			-- left one connected on every drag, so long sessions accumulated them.
+			if dragEndConnection then dragEndConnection:Disconnect() end
+			dragEndConnection = inp.Changed:Connect(function()
+				if inp.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if dragEndConnection then
+						dragEndConnection:Disconnect()
+						dragEndConnection = nil
+					end
+				end
+			end)
+		end
+	end)
+	handle.InputChanged:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+			dragInput = inp
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inp)
+		if inp == dragInput and dragging then
+			local delta = inp.Position - startPos
+			frame.Position = UDim2.new(
+				startFramePos.X.Scale, startFramePos.X.Offset + delta.X,
+				startFramePos.Y.Scale, startFramePos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+-- Edge/corner grab zones that resize a window by dragging. They live in the
+-- ScreenGui (not the window) so the borders are never clipped and stay above
+-- sibling UI while dragging.
+local RESIZE_MIN = Vector2.new(480, 300)
+local function makeResizable(frame, root)
+	local camera = workspace.CurrentCamera
+	local viewportSize = camera and camera.ViewportSize or Vector2.new(1280, 720)
+	-- Follow camera changes (resolution switches, fullscreen) without restarting.
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			local nextSize = camera.ViewportSize
+			if nextSize.X > 0 and nextSize.Y > 0 then
+				viewportSize = nextSize
+			end
+		end)
+	end
+	local minSize = Vector2.new(
+		math.min(RESIZE_MIN.X, math.max(240, viewportSize.X - 40)),
+		math.min(RESIZE_MIN.Y, math.max(180, viewportSize.Y - 40))
+	)
+	local resizing = false
+	local startPos, startSize, startTopLeft, endConnection, activeEdge
+	local sizeChanged
+	local resizeApi = {}
+
+	local function resolveMaxSize()
+		return Vector2.new(
+			math.max(minSize.X, viewportSize.X - 16),
+			math.max(minSize.Y, viewportSize.Y - 16)
+		)
+	end
+
+	local function clampSize(size)
+		local maxSize = resolveMaxSize()
+		return Vector2.new(
+			math.floor(math.clamp(size.X, minSize.X, maxSize.X)),
+			math.floor(math.clamp(size.Y, minSize.Y, maxSize.Y))
+		)
+	end
+
+	local function positionWithin(position, size, bounds)
+		local screen = bounds or viewportSize
+		return Vector2.new(
+			math.clamp(position.X, 0, math.max(0, screen.X - size.X)),
+			math.clamp(position.Y, 0, math.max(0, screen.Y - size.Y))
+		)
+	end
+
+	-- Move the frame so its top-left lands on target after the size change that
+	-- follows. Positions are written as offsets only: the frame is anchored at its
+	-- centre, so writing AbsolutePosition directly would teleport it off screen.
+	local function shiftTo(target, nextSize)
+		local anchor = frame.AnchorPoint
+		local current = frame.AbsolutePosition
+		local currentSize = frame.AbsoluteSize
+		local dx = target.X - current.X + anchor.X * (nextSize.X - currentSize.X)
+		local dy = target.Y - current.Y + anchor.Y * (nextSize.Y - currentSize.Y)
+		if math.abs(dx) < 0.5 and math.abs(dy) < 0.5 then
+			return
+		end
+		local position = frame.Position
+		frame.Position = UDim2.new(
+			position.X.Scale, math.floor(position.X.Offset + dx),
+			position.Y.Scale, math.floor(position.Y.Offset + dy)
+		)
+	end
+
+	-- Resize about the current centre. Used by Window.SetSize and by drags.
+	local function applySize(size)
+		local nextSize = clampSize(size)
+		local centre = frame.AbsolutePosition + frame.AbsoluteSize * 0.5
+		shiftTo(positionWithin(centre - nextSize * 0.5, nextSize), nextSize)
+		frame.Size = UDim2.fromOffset(nextSize.X, nextSize.Y)
+		if sizeChanged then
+			task.defer(sizeChanged, nextSize)
+		end
+	end
+	resizeApi.applySize = applySize
+	resizeApi.minSize = minSize
+	-- Shrink back into view when the viewport itself gets smaller.
+	root = root or game:GetService("CoreGui")
+	root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local screen = root.AbsoluteSize
+		if screen.X < 1 or screen.Y < 1 then
+			return
+		end
+		local maxSize = Vector2.new(
+			math.max(minSize.X, screen.X - 16),
+			math.max(minSize.Y, screen.Y - 16)
+		)
+		local size = frame.AbsoluteSize
+		local nextSize = Vector2.new(
+			math.floor(math.min(size.X, maxSize.X)),
+			math.floor(math.min(size.Y, maxSize.Y))
+		)
+		local target = positionWithin(frame.AbsolutePosition, nextSize, screen)
+		shiftTo(target, nextSize)
+		if nextSize ~= size then
+			frame.Size = UDim2.fromOffset(nextSize.X, nextSize.Y)
+			if sizeChanged then
+				task.defer(sizeChanged, nextSize)
+			end
+		end
+	end)
+
+	local function addHandle(name, edge, anchor, cursor)
+		-- Position from the same scale vector as AnchorPoint so each handle sits on
+		-- its edge; the 3px nudge straddles the border so the outside half is
+		-- grabbable too.
+		local nudgeX = anchor.X == 0 and -3 or (anchor.X == 1 and 3 or 0)
+		local nudgeY = anchor.Y == 0 and -3 or (anchor.Y == 1 and 3 or 0)
+		local handle = create("TextButton", {
+			Name = name,
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			AnchorPoint = anchor,
+			Position = UDim2.new(anchor.X, nudgeX, anchor.Y, nudgeY),
+			Size = UDim2.new(),
+			BorderSizePixel = 0,
+			ZIndex = 50,
+			Parent = frame,
+		})
+		if cursor then
+			pcall(function() handle.MouseIcon = cursor end)
+		end
+		-- Plain connections: the window's own buttons (tabs, text boxes) must not
+		-- swallow a drag that starts on a resize edge.
+		handle.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1
+				and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			resizing = true
+			activeEdge = edge
+			startPos = input.Position
+			startSize = frame.AbsoluteSize
+			startTopLeft = frame.AbsolutePosition
+			if endConnection then endConnection:Disconnect() end
+			endConnection = input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					resizing = false
+					activeEdge = nil
+					if endConnection then
+						endConnection:Disconnect()
+						endConnection = nil
+					end
+				end
+			end)
+		end)
+		return handle
+	end
+
+	-- Grow the window from a drag: the edge opposite the handle stays put, so a
+	-- corner drag expands towards the cursor instead of pushing the window
+	-- across the screen (the frame is anchored at its centre).
+	local function dragBy(edge, delta)
+		local width = startSize.X + (edge.right and delta.X or 0) - (edge.left and delta.X or 0)
+		local height = startSize.Y + (edge.bottom and delta.Y or 0) - (edge.top and delta.Y or 0)
+		local nextSize = clampSize(Vector2.new(width, height))
+		local target = Vector2.new(
+			startTopLeft.X - (edge.left and (nextSize.X - startSize.X) or 0),
+			startTopLeft.Y - (edge.top and (nextSize.Y - startSize.Y) or 0)
+		)
+		shiftTo(positionWithin(target, nextSize), nextSize)
+		frame.Size = UDim2.fromOffset(nextSize.X, nextSize.Y)
+		if sizeChanged then
+			task.defer(sizeChanged, nextSize)
+		end
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if not resizing or not activeEdge then return end
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement
+			and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragBy(activeEdge, input.Position - startPos)
+	end)
+
+	local cursorPath = "rbxasset://textures/SystemCursors/"
+	local diagonal = cursorPath .. "sizenwse.png"
+	-- Handles are parented to the window and anchored in scale, so the window's
+	-- own AnchorPoint (0.5, 0.5) cancels out and each handle sits on its edge.
+	-- Deriving UDim2 offsets from AbsolutePosition would double-apply that.
+	local handles = {
+		left = addHandle("ResizeLeft", { left = true }, Vector2.new(0, 0.5), cursorPath .. "sizewe.png"),
+		right = addHandle("ResizeRight", { right = true }, Vector2.new(1, 0.5), cursorPath .. "sizewe.png"),
+		top = addHandle("ResizeTop", { top = true }, Vector2.new(0.5, 0), cursorPath .. "sizens.png"),
+		bottom = addHandle("ResizeBottom", { bottom = true }, Vector2.new(0.5, 1), cursorPath .. "sizens.png"),
+		bottomLeft = addHandle("ResizeBottomLeft", { left = true, bottom = true }, Vector2.new(0, 1), diagonal),
+		bottomRight = addHandle("ResizeBottomRight", { right = true, bottom = true }, Vector2.new(1, 1), diagonal),
+		topLeft = addHandle("ResizeTopLeft", { left = true, top = true }, Vector2.new(0, 0), diagonal),
+		topRight = addHandle("ResizeTopRight", { right = true, top = true }, Vector2.new(1, 0), diagonal),
+	}
+	handles.left.Size = UDim2.new(0, 6, 1, -40)
+	handles.right.Size = UDim2.new(0, 6, 1, -40)
+	handles.top.Size = UDim2.new(1, -40, 0, 6)
+	handles.bottom.Size = UDim2.new(1, -40, 0, 6)
+	handles.bottomLeft.Size = UDim2.fromOffset(14, 14)
+	handles.bottomRight.Size = UDim2.fromOffset(14, 14)
+	handles.topLeft.Size = UDim2.fromOffset(14, 14)
+	handles.topRight.Size = UDim2.fromOffset(14, 14)
+
+	local function syncHandles()
+		local visible = frame.Visible
+		local screen = root.AbsoluteSize
+		local inset = root.IgnoreGuiInset and 0 or 36
+		local position = frame.AbsolutePosition
+		local size = frame.AbsoluteSize
+		-- Edges outside the screen cannot be grabbed, so hide those handles.
+		handles.left.Visible = visible and position.X > 0
+		handles.right.Visible = visible and position.X + size.X < screen.X
+		handles.top.Visible = visible and position.Y > 0
+		handles.topLeft.Visible = visible and position.X > 0 and position.Y > 0
+		handles.topRight.Visible = visible and position.X + size.X < screen.X and position.Y > 0
+		handles.bottom.Visible = visible and position.Y + size.Y < screen.Y + inset
+		handles.bottomLeft.Visible = visible and position.X > 0 and position.Y + size.Y < screen.Y + inset
+		handles.bottomRight.Visible = visible and position.X + size.X < screen.X
+			and position.Y + size.Y < screen.Y + inset
+	end
+
+	resizeApi.onSizeChanged = function(callback) sizeChanged = callback end
+	frame:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncHandles)
+	frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHandles)
+	frame:GetPropertyChangedSignal("Visible"):Connect(syncHandles)
+	task.defer(syncHandles)
+	return resizeApi
+end
+
+local function getGuiParent()
+	if gethui then
+		-- A destroyed executor container (client reinjected, GUI torn down) is
+		-- still returned by gethui(); parenting into it would hide the whole UI.
+		local ok, container = pcall(function()
+			local hidden = gethui()
+			return hidden.Parent ~= nil and hidden or nil
+		end)
+		if ok and container then
+			return container
+		end
+	end
+	local ok, cg = pcall(function()
+		return (cloneref and cloneref(game:GetService("CoreGui"))) or game:GetService("CoreGui")
+	end)
+	return ok and cg or game:GetService("CoreGui")
+end
+
+----------------------------------------------------------------------
+-- Library root
+----------------------------------------------------------------------
+local Library = {}
+
+local ScreenGui = create("ScreenGui", {
+	Name = "VaehzUI",
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 999,
+})
+pcall(function() if syn and syn.protect_gui then syn.protect_gui(ScreenGui) end end)
+ScreenGui.Parent = getGuiParent()
+
+----------------------------------------------------------------------
+-- Window
+----------------------------------------------------------------------
+function Library:CreateWindow(cfg)
+	cfg = cfg or {}
+	if cfg.Accent then Theme.Accent = cfg.Accent end
+
+	-- Store resize state in a side table, not on the Frame: CoreGui rejects
+	-- assigning new members to instances.
+	local Window = { Tabs = {}, _current = nil }
+
+	-- Plain Frame, not a CanvasGroup: rendering the whole window (and the
+	-- editor text inside it) through a group canvas blurs small text.
+	local BG = create("Frame", {
+		Name = "Window",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.fromOffset(532, 410),
+		BackgroundColor3 = Theme.Background,
+		BackgroundTransparency = 0.05,
+		BorderSizePixel = 0,
+		Parent = ScreenGui,
+	})
+	corner(BG, 6)
+	stroke(BG, Theme.Stroke, 0.5)
+	addShadow(BG, 20, 0.5)
+
+	-- Top bar
+	local TopBar = create("Frame", {
+		Name = "TopBar",
+		BackgroundColor3 = Theme.Secondary,
+		BackgroundTransparency = 0.05,
+		Size = UDim2.new(1, 0, 0, 45),
+		BorderSizePixel = 0,
+		ZIndex = 5,
+		Parent = BG,
+	})
+	stroke(TopBar, Theme.Stroke, STROKE_T)
+	addShadow(TopBar, 10, 0.86)
+
+	local titleLabel = create("TextLabel", {
+		Name = "Title", Text = cfg.Title or "Lib Name",
+		FontFace = FONT_TITLE, TextColor3 = Theme.Text, TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 16, 0.5, 0), Size = UDim2.new(1, -130, 0, 22),
+		Parent = TopBar,
+	})
+	Window._title = titleLabel
+
+	local function ctrlBtn(iconName, offsetX, hoverColor)
+		local b = create("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Element,
+			BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, offsetX, 0.5, 0), Size = UDim2.fromOffset(26, 26),
+			Parent = TopBar,
+		})
+		corner(b, 6)
+		local ic = icon(iconName, 16, false, Theme.SubText)
+		ic.AnchorPoint = Vector2.new(0.5, 0.5)
+		ic.Position = UDim2.new(0.5, 0, 0.5, 0)
+		ic.Parent = b
+		b.MouseEnter:Connect(function()
+			tween(b, TI, { BackgroundTransparency = 0 })
+			tween(ic, TI, { TextColor3 = hoverColor or Theme.Text })
+		end)
+		b.MouseLeave:Connect(function()
+			tween(b, TI, { BackgroundTransparency = 1 })
+			tween(ic, TI, { TextColor3 = Theme.SubText })
+		end)
+		return b
+	end
+
+	local CloseBtn = ctrlBtn("x", -10, Color3.fromRGB(255, 90, 90))
+	local MinBtn   = ctrlBtn("minus", -42, Theme.Text)
+
+	-- Body
+	local Body = create("Frame", {
+		Name = "Body", BackgroundTransparency = 1,
+		Position = UDim2.new(0, 0, 0, 45), Size = UDim2.new(1, 0, 1, -45),
+		Parent = BG,
+	})
+
+	-- Tab list (left)
+	local TabList = create("ScrollingFrame", {
+		Name = "TabList", BackgroundColor3 = Theme.Secondary, BackgroundTransparency = 0.2,
+		BorderSizePixel = 0, Size = UDim2.new(0, 140, 1, 0),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Stroke, ScrollBarImageTransparency = 0.5,
+		Parent = Body,
+	}, {
+		create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+		create("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+	})
+
+	-- Content (right)
+	local Content = create("Frame", {
+		Name = "Content", BackgroundTransparency = 1,
+		Position = UDim2.new(0, 141, 0, 0), Size = UDim2.new(1, -141, 1, 0),
+		Parent = Body,
+	})
+
+	-- Divider between sidebar and content
+	create("Frame", {
+		Name = "SideDivider", BackgroundColor3 = Theme.Stroke, BackgroundTransparency = STROKE_T,
+		BorderSizePixel = 0, Position = UDim2.new(0, 140, 0, 0), Size = UDim2.new(0, 1, 1, 0),
+		ZIndex = 2, Parent = Body,
+	})
+
+	makeDraggable(BG, TopBar)
+
+	-- Close / minimize
+	CloseBtn.Activated:Connect(function()
+		tween(BG, TI, { BackgroundTransparency = 1, Size = UDim2.fromOffset(BG.AbsoluteSize.X, 0) })
+		task.wait(0.18); ScreenGui:Destroy()
+	end)
+
+	local minimized = false
+	-- Remember the last dragged size so restoring does not reset it to 532x410.
+	local lastExpandedSize = BG.Size
+	BG:GetPropertyChangedSignal("Size"):Connect(function()
+		if not minimized and BG.Size.Y.Offset > 60 then
+			lastExpandedSize = BG.Size
+		end
+	end)
+
+	MinBtn.Activated:Connect(function()
+		minimized = not minimized
+		if minimized then
+			Body.Visible = false
+			tween(BG, TI_S, { Size = UDim2.fromOffset(math.max(BG.AbsoluteSize.X, 532), 45) })
+		else
+			tween(BG, TI_S, { Size = lastExpandedSize })
+			task.wait(0.12); Body.Visible = true
+		end
+	end)
+
+	-- Toggle visibility keybind (desktop)
+	local hidden = false
+	UserInputService.InputBegan:Connect(function(inp, gp)
+		if gp then return end
+		if inp.KeyCode == (cfg.ToggleKey or Enum.KeyCode.RightShift) then
+			hidden = not hidden
+			BG.Visible = not hidden
+		end
+	end)
+
+	----------------------------------------------------------------
+	-- Tabs
+	----------------------------------------------------------------
+	function Window:CreateTab(tcfg)
+		tcfg = tcfg or {}
+		local Tab = { _order = 0 }
+
+		local btn = create("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Element,
+			BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34),
+			Parent = TabList,
+		})
+		corner(btn, 6)
+
+		local ic = icon(tcfg.Icon or "circle", 18, false, Theme.SubText)
+		ic.AnchorPoint = Vector2.new(0, 0.5)
+		ic.Position = UDim2.new(0, 8, 0.5, 0)
+		ic.Parent = btn
+
+		local nameLbl = create("TextLabel", {
+			BackgroundTransparency = 1, Text = tcfg.Name or "Tab",
+			FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 34, 0.5, 0),
+			Size = UDim2.new(1, -40, 1, 0), Parent = btn,
+		})
+
+		-- Frame rather than CanvasGroup: grouping the page rasterises the
+		-- TextBox glyphs, which reads as blurry code at 12-13px.
+		local pageWrap = create("Frame", {
+			Name = "Page", BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 1, 0), Visible = false, ClipsDescendants = true,
+			Parent = Content,
+		})
+		local page = create("ScrollingFrame", {
+			BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 1, 0), CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+			ScrollBarImageColor3 = Theme.Stroke, ScrollBarImageTransparency = 0.5,
+			Parent = pageWrap,
+		}, {
+			create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+			create("UIPadding", {
+				PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12),
+				PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12),
+			}),
+		})
+
+		local function select()
+			if Window._current == Tab then return end
+			for _, t in Window.Tabs do
+				if t ~= Tab then t._wrap.Visible = false end
+				tween(t._btn, TI, { BackgroundTransparency = 1 })
+				tween(t._icon, TI, { TextColor3 = Theme.SubText })
+				tween(t._name, TI, { TextColor3 = Theme.SubText })
+			end
+			Window._current = Tab
+			pageWrap.Visible = true
+			pageWrap.Position = UDim2.new(0.04, 0, 0, 0)
+			tween(pageWrap, TI_S, { Position = UDim2.new(0, 0, 0, 0) })
+			tween(btn, TI, { BackgroundTransparency = 0 })
+			tween(ic, TI, { TextColor3 = Theme.Accent })
+			tween(nameLbl, TI, { TextColor3 = Theme.Text })
+		end
+
+		btn.MouseEnter:Connect(function()
+			if not pageWrap.Visible then tween(btn, TI, { BackgroundTransparency = 0.6 }) end
+		end)
+		btn.MouseLeave:Connect(function()
+			if not pageWrap.Visible then tween(btn, TI, { BackgroundTransparency = 1 }) end
+		end)
+		btn.Activated:Connect(select)
+
+		Tab._btn, Tab._icon, Tab._name, Tab._page, Tab._wrap, Tab._select = btn, ic, nameLbl, page, pageWrap, select
+		table.insert(Window.Tabs, Tab)
+		if #Window.Tabs == 1 then select() end
+
+		-- shared row factory
+		local function newRow(height)
+			Tab._order += 1
+			local row = create("Frame", {
+				BackgroundColor3 = Theme.Element, Size = UDim2.new(1, 0, 0, height or 34),
+				LayoutOrder = Tab._order, BorderSizePixel = 0, Parent = page,
+			})
+			corner(row, 6)
+			stroke(row, Theme.Stroke, STROKE_T)
+			return row
+		end
+
+		------------------------------------------------------------
+		-- 1. Label
+		------------------------------------------------------------
+		function Tab:CreateLabel(text)
+			Tab._order += 1
+			local row = create("Frame", {
+				BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = Tab._order,
+				BorderSizePixel = 0, Parent = page,
+			})
+			local lbl = create("TextLabel", {
+				BackgroundTransparency = 1, Text = text or "Label",
+				FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+				AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, -8, 0, 0),
+				Position = UDim2.new(0, 4, 0, 0), Parent = row,
+			})
+			create("UIPadding", { PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3), Parent = row })
+			return { Set = function(_, t) lbl.Text = t end, Instance = row }
+		end
+
+		------------------------------------------------------------
+		-- 2. Button
+		------------------------------------------------------------
+		function Tab:CreateButton(bcfg)
+			bcfg = bcfg or {}
+			Tab._order += 1
+			local btnEl = create("TextButton", {
+				Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Element,
+				Size = UDim2.new(1, 0, 0, 36), LayoutOrder = Tab._order, BorderSizePixel = 0, Parent = page,
+			})
+			corner(btnEl, 6); stroke(btnEl, Theme.Stroke, STROKE_T)
+			create("TextLabel", {
+				BackgroundTransparency = 1, Text = bcfg.Name or "Button",
+				FontFace = FONT_MAIN, TextColor3 = Theme.Text, TextSize = 14,
+				Size = UDim2.new(1, 0, 1, 0), Parent = btnEl,
+			})
+			btnEl.MouseEnter:Connect(function() tween(btnEl, TI, { BackgroundColor3 = Theme.ElementHover }) end)
+			btnEl.MouseLeave:Connect(function() tween(btnEl, TI, { BackgroundColor3 = Theme.Element }) end)
+			btnEl.Activated:Connect(function()
+				tween(btnEl, TI, { BackgroundColor3 = Theme.Accent })
+				-- Do not hold the callback behind the press flash; schedule the
+				-- reset and run the action immediately.
+				task.delay(0.12, function()
+					if btnEl.Parent then
+						tween(btnEl, TI, { BackgroundColor3 = Theme.Element })
+					end
+				end)
+				if bcfg.Callback then task.spawn(bcfg.Callback) end
+			end)
+			return { Instance = btnEl }
+		end
+
+		------------------------------------------------------------
+		-- 3. Toggle
+		------------------------------------------------------------
+		function Tab:CreateToggle(tocfg)
+			tocfg = tocfg or {}
+			local state = tocfg.Default or false
+			local row = newRow(36)
+			local btnEl = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Parent = row })
+			create("TextLabel", {
+				BackgroundTransparency = 1, Text = tocfg.Name or "Toggle",
+				FontFace = FONT_MAIN, TextColor3 = Theme.Text, TextSize = 14,
+				TextXAlignment = Enum.TextXAlignment.Left, AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -70, 1, 0), Parent = btnEl,
+			})
+			local track = create("Frame", {
+				BackgroundColor3 = state and Theme.Accent or Theme.Off,
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+				Size = UDim2.fromOffset(40, 20), BorderSizePixel = 0, Parent = btnEl,
+			})
+			corner(track, 10)
+			local knob = create("Frame", {
+				BackgroundColor3 = Theme.Text, AnchorPoint = Vector2.new(0, 0.5),
+				Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
+				Size = UDim2.fromOffset(16, 16), BorderSizePixel = 0, Parent = track,
+			})
+			corner(knob, 8)
+
+			local api = {}
+			function api:Set(v)
+				state = v
+				tween(track, TI, { BackgroundColor3 = state and Theme.Accent or Theme.Off })
+				tween(knob, TI, { Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
+				if tocfg.Callback then task.spawn(tocfg.Callback, state) end
+			end
+			function api:Get() return state end
+			btnEl.Activated:Connect(function() api:Set(not state) end)
+			-- Do not fire the callback for the Default state. Callers already own
+			-- that state, and startup would otherwise rebuild visuals and write
+			-- the settings file several times while the window is still being built.
+			api.Instance = row
+			return api
+		end
+
+		------------------------------------------------------------
+		-- 4. Textbox
+		------------------------------------------------------------
+		function Tab:CreateTextbox(txcfg)
+			txcfg = txcfg or {}
+			local row = newRow(36)
+			create("TextLabel", {
+				BackgroundTransparency = 1, Text = txcfg.Name or "Textbox",
+				FontFace = FONT_MAIN, TextColor3 = Theme.Text, TextSize = 14,
+				TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+				TextWrapped = true, AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(0.4, -10, 1, 0), Parent = row,
+			})
+			-- wrapper hugs the textbox; textbox grows with text but is clamped so it can't overlap the label
+			local boxWrap = create("Frame", {
+				BackgroundColor3 = Theme.Secondary, AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 0, 0, 24),
+				AutomaticSize = Enum.AutomaticSize.X, ClipsDescendants = true,
+				BorderSizePixel = 0, Parent = row,
+			}, {
+				create("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }),
+			})
+			corner(boxWrap, 5)
+			local tbStroke = stroke(boxWrap, Theme.Stroke, STROKE_T)
+			local tb = create("TextBox", {
+				BackgroundTransparency = 1, Text = txcfg.Default or "",
+				PlaceholderText = txcfg.Placeholder or "...", PlaceholderColor3 = Theme.SubText,
+				FontFace = FONT_MAIN, TextColor3 = Theme.Text, TextSize = 13,
+				ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+				AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), Parent = boxWrap,
+			}, {
+				create("UISizeConstraint", {
+					MinSize = Vector2.new(txcfg.MinWidth or 56, 0),
+					MaxSize = Vector2.new(txcfg.MaxWidth or 180, math.huge),
+				}),
+			})
+			tb.Focused:Connect(function() tween(tbStroke, TI, { Color = Theme.Accent, Transparency = 0.2 }) end)
+			tb.FocusLost:Connect(function()
+				tween(tbStroke, TI, { Color = Theme.Stroke, Transparency = STROKE_T })
+				if txcfg.Callback then task.spawn(txcfg.Callback, tb.Text) end
+			end)
+			return {
+				Set = function(_, t) tb.Text = t end,
+				Get = function() return tb.Text end,
+				Instance = row,
+			}
+		end
+
+		------------------------------------------------------------
+		-- 5. Dropdown (single or multi, inline expand)
+		------------------------------------------------------------
+		function Tab:CreateDropdown(dcfg)
+			dcfg = dcfg or {}
+			local options = dcfg.Options or {}
+			local multi = dcfg.Multi or false
+			local selected = {}
+			if dcfg.Default then
+				if type(dcfg.Default) == "table" then
+					for _, d in dcfg.Default do selected[d] = true end
+				else selected[dcfg.Default] = true end
+			end
+
+			local row = newRow(36)
+			row.ClipsDescendants = true
+			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = row })
+			create("TextLabel", {
+				BackgroundTransparency = 1, Text = dcfg.Name or "Dropdown",
+				FontFace = FONT_MAIN, TextColor3 = Theme.Text, TextSize = 14,
+				TextXAlignment = Enum.TextXAlignment.Left, AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(0.5, 0, 1, 0), Parent = header,
+			})
+			local valLbl = create("TextLabel", {
+				BackgroundTransparency = 1, Text = "",
+				FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0),
+				Size = UDim2.new(0.5, -8, 1, 0), Parent = header,
+			})
+			local chev = icon("chevron-down", 16, false, Theme.SubText)
+			chev.AnchorPoint = Vector2.new(1, 0.5)
+			chev.Position = UDim2.new(1, -10, 0.5, 0)
+			chev.Parent = header
+
+			local list = create("Frame", {
+				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 36),
+				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				Visible = false, Parent = row,
+			}, {
+				create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
+				create("UIPadding", { PaddingLeft = UDim.new(0,8), PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8) }),
+			})
+
+			local function updateValLabel()
+				local picked = {}
+				for _, o in options do if selected[o] then table.insert(picked, o) end end
+				valLbl.Text = #picked == 0 and "None" or table.concat(picked, ", ")
+			end
+
+			local api = {}
+			local optionBtns = {}
+
+			local function rebuild()
+				for _, b in optionBtns do b.btn:Destroy() end
+				table.clear(optionBtns)
+				for i, opt in options do
+					local ob = create("TextButton", {
+						Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Secondary,
+						Size = UDim2.new(1, 0, 0, 28), LayoutOrder = i, BorderSizePixel = 0, Parent = list,
+					})
+					corner(ob, 5)
+					local txt = create("TextLabel", {
+						BackgroundTransparency = 1, Text = opt, FontFace = FONT_MAIN,
+						TextColor3 = selected[opt] and Theme.Accent or Theme.SubText, TextSize = 13,
+						TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+						Position = UDim2.new(0, 8, 0, 0), Size = UDim2.new(1, -30, 1, 0), Parent = ob,
+					})
+					local check = icon("check", 14, false, Theme.Accent)
+					check.AnchorPoint = Vector2.new(1, 0.5)
+					check.Position = UDim2.new(1, -8, 0.5, 0)
+					check.Visible = selected[opt] == true
+					check.Parent = ob
+
+					ob.MouseEnter:Connect(function() tween(ob, TI, { BackgroundColor3 = Theme.ElementHover }) end)
+					ob.MouseLeave:Connect(function() tween(ob, TI, { BackgroundColor3 = Theme.Secondary }) end)
+					ob.Activated:Connect(function()
+						if multi then
+							selected[opt] = not selected[opt]
+						else
+							table.clear(selected); selected[opt] = true
+						end
+						for _, b in optionBtns do
+							local on = selected[b.opt] == true
+							b.check.Visible = on
+							tween(b.txt, TI, { TextColor3 = on and Theme.Accent or Theme.SubText })
+						end
+						updateValLabel()
+						if dcfg.Callback then
+							if multi then
+								local out = {}
+								for _, o in options do if selected[o] then table.insert(out, o) end end
+								task.spawn(dcfg.Callback, out)
+							else
+								task.spawn(dcfg.Callback, opt)
+							end
+						end
+						if not multi then
+							task.wait(0.05)
+							api._toggle(false)
+						end
+					end)
+					table.insert(optionBtns, { btn = ob, opt = opt, txt = txt, check = check })
+				end
+				updateValLabel()
+			end
+
+			local function openHeight()
+				local n = #options
+				if n == 0 then return 44 end
+				return 36 + (n * 28) + ((n - 1) * 2) + 8
+			end
+
+			local open = false
+			function api._toggle(force)
+				if force ~= nil then open = force else open = not open end
+				if open then list.Visible = true end
+				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 36) })
+				tween(chev, TI, { Rotation = open and 180 or 0 })
+				if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
+			end
+			header.Activated:Connect(function() api._toggle() end)
+
+			function api:Refresh(newOpts)
+				options = newOpts or options
+				rebuild()
+				if open then api._toggle(true) end
+			end
+			function api:Set(val)
+				table.clear(selected)
+				if type(val) == "table" then for _, x in val do selected[x] = true end
+				else selected[val] = true end
+				rebuild()
+			end
+			function api:Get()
+				local out = {}
+				for _, o in options do if selected[o] then table.insert(out, o) end end
+				return multi and out or out[1]
+			end
+			api.Instance = row
+			rebuild()
+			return api
+		end
+
+		return Tab
+	end
+
+	local resizer = makeResizable(BG, ScreenGui)
+	Window.Instance = BG
+	Window.SetSize = function(_, size)
+		resizer.applySize(size)
+	end
+	Window.OnSizeChanged = resizer.onSizeChanged
+	return Window
+end
+
+-- The editor builds its own Instances, so expose the palette it should use.
+Library.Theme = Theme
+return Library
+end)()
+
+-- Re-running used to stack another full set of watchers, so every edit was
+-- processed N times. Tear the previous copy down before building this one.
+if type(getgenv) == "function" then
+    local previousUnload = getgenv().MAS_CodeInterpreter_Unload
+    if type(previousUnload) == "function" then
+        pcall(previousUnload)
+    end
+end
+
+-- A crashed or half-unloaded run can leave its window behind, which then looks
+-- like the new build still shows the old version. Sweep every container.
+do
+    local containers = {
+        game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui"),
+        type(gethui) == "function" and gethui() or nil,
+        game:GetService("CoreGui"),
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, gui in ipairs(container:GetChildren()) do
+                if gui:IsA("ScreenGui") then
+                    local ours = false
+                    for _, descendant in ipairs(gui:GetDescendants()) do
+                        if descendant:IsA("TextLabel")
+                            and descendant.Text:match("^MAS Code Interpreter v") then
+                            ours = true
+                            break
+                        end
+                    end
+                    if ours then
+                        gui:Destroy()
+                    end
+                end
+            end
+        end
+    end
+end
+
+local unloaded = false
+-- Validation lives inside the MaS branch, but unload is defined outside it, so
+-- the camera/highlight teardown is handed out through this upvalue.
+local focusCleanup
+local trackedConnections = {}
+local function track(connection)
+    trackedConnections[#trackedConnections + 1] = connection
+    return connection
+end
+
+-- Make a Server! (universe 5933739102, root place 17341382599) is the only
+-- game this tool knows: its build remotes are what rebuild exported models.
+-- Everywhere else the window is trimmed to the import tab and models are
+-- rebuilt with local client parts instead.
+local MAS_UNIVERSE_ID = 5933739102
+local MAS_ROOT_PLACE_ID = 17341382599
+local IS_MAS = game.GameId == MAS_UNIVERSE_ID or game.PlaceId == MAS_ROOT_PLACE_ID
+
+-- ==========================================================================
+-- Persistent settings. Keep this above the visual helpers so billboards and
+-- wires read the loaded preferences from their first build, not only after the
+-- Settings tab is opened.
+-- ==========================================================================
+local SETTINGS_FILE = "MAS_Code_Interpreter_settings.json"
+local DEFAULT_SETTINGS = {
+    renderDistance = 500,
+    maxRendered = 200,
+    showLabels = true,
+    showWires = true,
+    showSequencerWires = true,
+    showClassId = true,
+    wireAnimation = true,
+    wireWidth = 0.08,
+    labelScale = 1,
+    labelBackgroundTransparency = 0.5,
+    labelStyle = "Detailed",
+    graphShowWires = true,
+    graphAnimateBackground = true,
+    graphRememberLayout = true,
+    graphBackgroundTransparency = 0,
+    graphLayout = nil,
+}
+local settings = {}
+for key, value in pairs(DEFAULT_SETTINGS) do
+    settings[key] = value
+end
+
+-- Label variants. Heights are in studs at scale 1; widths stay 4 studs so the
+-- variants line up with each other in a build.
+local LABEL_STYLES = {
+    Detailed = { height = 1 },
+    Compact = { height = 0.62 },
+    Badge = { height = 1.28 },
+    Minimal = { height = 0.55 },
+}
+local LABEL_STYLE_ORDER = { "Detailed", "Compact", "Badge", "Minimal" }
+
+local function currentLabelStyle()
+    local style = settings.labelStyle
+    return LABEL_STYLES[style] and style or "Detailed"
+end
+local settingsStatus
+local settingsLoadNote = "Using default settings."
+
+local function clampSettingNumber(value, minimum, maximum, fallback)
+    value = tonumber(value)
+    if not value or value ~= value then
+        return fallback
+    end
+    return math.min(maximum, math.max(minimum, value))
+end
+
+local function readBooleanSetting(value, fallback)
+    if type(value) == "boolean" then
+        return value
+    end
+    return fallback
+end
+
+local function loadSettings()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then
+        settingsLoadNote = "Executor has no file API; settings apply to this session only."
+        return
+    end
+
+    local existsOk, exists = pcall(isfile, SETTINGS_FILE)
+    if not existsOk or not exists then
+        settingsLoadNote = "Using defaults. Changes save to " .. SETTINGS_FILE .. "."
+        return
+    end
+
+    local readOk, raw = pcall(readfile, SETTINGS_FILE)
+    if not readOk or type(raw) ~= "string" or raw == "" then
+        settingsLoadNote = "Could not read " .. SETTINGS_FILE .. "; using defaults."
+        return
+    end
+
+    local decodeOk, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if not decodeOk or type(data) ~= "table" then
+        settingsLoadNote = "Settings file is not valid JSON; using defaults."
+        return
+    end
+
+    settings.renderDistance = clampSettingNumber(data.renderDistance, 0, 1000000, DEFAULT_SETTINGS.renderDistance)
+    settings.maxRendered = math.floor(clampSettingNumber(data.maxRendered, 0, 1000000, DEFAULT_SETTINGS.maxRendered))
+    settings.showLabels = readBooleanSetting(data.showLabels, DEFAULT_SETTINGS.showLabels)
+    settings.showWires = readBooleanSetting(data.showWires, DEFAULT_SETTINGS.showWires)
+    settings.showSequencerWires = readBooleanSetting(data.showSequencerWires, DEFAULT_SETTINGS.showSequencerWires)
+    settings.showClassId = readBooleanSetting(data.showClassId, DEFAULT_SETTINGS.showClassId)
+    settings.wireAnimation = readBooleanSetting(data.wireAnimation, DEFAULT_SETTINGS.wireAnimation)
+    settings.wireWidth = clampSettingNumber(data.wireWidth, 0.01, 0.5, DEFAULT_SETTINGS.wireWidth)
+    settings.labelScale = clampSettingNumber(data.labelScale, 0.5, 2, DEFAULT_SETTINGS.labelScale)
+    settings.labelBackgroundTransparency = clampSettingNumber(
+        data.labelBackgroundTransparency, 0, 1, DEFAULT_SETTINGS.labelBackgroundTransparency)
+    settings.labelStyle = type(data.labelStyle) == "string" and LABEL_STYLES[data.labelStyle]
+        and data.labelStyle or DEFAULT_SETTINGS.labelStyle
+    settings.graphShowWires = readBooleanSetting(data.graphShowWires, DEFAULT_SETTINGS.graphShowWires)
+    settings.graphAnimateBackground = readBooleanSetting(
+        data.graphAnimateBackground, DEFAULT_SETTINGS.graphAnimateBackground)
+    settings.graphRememberLayout = readBooleanSetting(
+        data.graphRememberLayout, DEFAULT_SETTINGS.graphRememberLayout)
+    settings.graphBackgroundTransparency = clampSettingNumber(
+        data.graphBackgroundTransparency, 0, 0.85, DEFAULT_SETTINGS.graphBackgroundTransparency)
+    settings.graphLayout = type(data.graphLayout) == "table" and data.graphLayout or nil
+    settingsLoadNote = "Loaded settings from " .. SETTINGS_FILE .. "."
+end
+
+local function saveSettings(note)
+    if type(writefile) ~= "function" then
+        if settingsStatus then
+            settingsStatus:Set((note or "Settings") .. " - session only (writefile unavailable).")
+        end
+        return false, "writefile unavailable"
+    end
+
+    local ok, writeError = pcall(function()
+        return writefile(SETTINGS_FILE, HttpService:JSONEncode(settings))
+    end)
+    if settingsStatus then
+        if ok then
+            settingsStatus:Set((note or "Settings") .. " - saved to " .. SETTINGS_FILE .. ".")
+        else
+            settingsStatus:Set("Save failed: " .. tostring(writeError))
+        end
+    end
+    return ok, writeError
+end
+
+loadSettings()
+
+-- VLib tab icons are font glyphs; these two are drawn from frames instead so
+-- the Update Log shows a sheet of paper and Import shows the Chrome-style
+-- download arrow, and they still follow the tab's accent colour.
+local function paintTabIcon(label, builder)
+    if not label then
+        return
+    end
+    label.Text = ""
+    label.TextScaled = false
+    local parts = {}
+    local canvas = Instance.new("Frame")
+    canvas.Size = UDim2.fromScale(1, 1)
+    canvas.BackgroundTransparency = 1
+    canvas.ZIndex = 2
+    canvas.Parent = label
+    local color = label.TextColor3
+    local function bar(sizeX, sizeY, offsetX, offsetY, rotation)
+        local part = Instance.new("Frame")
+        part.Size = UDim2.fromOffset(sizeX, sizeY)
+        part.AnchorPoint = Vector2.new(0.5, 0.5)
+        part.Position = UDim2.new(0.5, offsetX, 0.5, offsetY)
+        part.Rotation = rotation or 0
+        part.BackgroundColor3 = color
+        part.BorderSizePixel = 0
+        part.ZIndex = 2
+        part.Parent = canvas
+        parts[#parts + 1] = part
+        return part
+    end
+    builder(bar)
+    label:GetPropertyChangedSignal("TextColor3"):Connect(function()
+        for _, part in ipairs(parts) do
+            part.BackgroundColor3 = label.TextColor3
+        end
+    end)
+end
+
+local function drawPaperIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(1, 15, -5, 0)
+        bar(1, 15, 5, 0)
+        bar(11, 1, 0, -7)
+        bar(11, 1, 0, 7)
+        bar(6, 1.2, 0, -3)
+        bar(6, 1.2, 0, 0)
+        bar(6, 1.2, 0, 3)
+    end)
+end
+
+local function drawStatsIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(2.5, 6, -4.5, 3)
+        bar(2.5, 10, 0, 1)
+        bar(2.5, 13, 4.5, -0.5)
+    end)
+end
+
+local function drawModelIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(9, 1.8, -3, -4.5)
+        bar(9, 1.8, 0, 0)
+        bar(9, 1.8, 3, 4.5)
+    end)
+end
+
+local function drawDownloadIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(2, 9, 0, -2.5)
+        bar(6.5, 2, -2.1, 1.3, -45)
+        bar(6.5, 2, 2.1, 1.3, 45)
+        bar(11, 1.6, 0, 6.5)
+    end)
+end
+
+local Window = VLib:CreateWindow({
+    Title = "MAS Code Interpreter v" .. SCRIPT_VERSION,
+    ToggleKey = Enum.KeyCode.RightShift,
+    Accent = Color3.fromRGB(94, 115, 255),
+})
+-- The editor needs horizontal room for a file rail, tabs and code. Keep the
+-- window inside the viewport on small screens instead of hard-coding 532x410.
+local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+local function clampSize(value, minimum, maximum)
+    return math.max(minimum, math.min(maximum, value))
+end
+Window.SetSize(Window, Vector2.new(
+    clampSize(viewport.X - 80, 560, 1040),
+    clampSize(viewport.Y - 100, 440, 700)
+))
+-- The editor lays out from real pixel sizes, so re-measure after a resize.
+local VisualsTab, StatsTab, UpdateTab, SettingsTab
+-- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
+local unloadInterpreter
+local ModelTab, ScriptsTab, EditorTab
+Window.OnSizeChanged(function(size)
+    if EditorTab and EditorTab.refreshLayout then
+        EditorTab.refreshLayout(size)
+    end
+end)
+if IS_MAS then
+    VisualsTab = Window:CreateTab({Name = "Main", Icon = "eye"})
+    StatsTab = Window:CreateTab({Name = "Stats", Icon = "bar-chart-3"})
+    ModelTab = Window:CreateTab({Name = "Model", Icon = "box"})
+    ValidateTab = Window:CreateTab({Name = "Validate", Icon = "bar-chart-3"})
+    ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
+    EditorTab = Window:CreateTab({Name = "Editor", Icon = "file-text"})
+    SettingsTab = Window:CreateTab({Name = "Settings", Icon = "settings"})
+    UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
+    drawStatsIcon(StatsTab and StatsTab._icon)
+    drawModelIcon(ModelTab and ModelTab._icon)
+    drawPaperIcon(UpdateTab and UpdateTab._icon)
+else
+    -- Outside Make a Server! there is no build remote to import into, so the
+    -- useful tabs are exporting the place, the script loaders and the editor.
+    ModelTab = Window:CreateTab({Name = "Export", Icon = "box"})
+    ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
+    EditorTab = Window:CreateTab({Name = "Editor", Icon = "file-text"})
+    UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
+    drawDownloadIcon(ModelTab and ModelTab._icon)
+    drawPaperIcon(UpdateTab and UpdateTab._icon)
+end
+local statsRows = {}
+
+local function isGeneratedVisual(inst)
+    -- Plain prefix compares: this runs for every descendant and every
+    -- ancestor, so pattern matching here adds up during streaming.
+    local name = inst.Name
+    if name == "MAS_VisualWires"
+        or name == "LogicBlockGui"
+        or name == "MAS_LogicGraph"
+        or name == "MASFocusHighlight"
+        or name == "MASFocusBox"
+        or name == "MASFocusLabel"
+        or name:sub(1, #"WireConnector_") == "WireConnector_"
+        or name:sub(1, #"MAS_WireAttachment") == "MAS_WireAttachment" then
+        return true
+    end
+
+    -- The only generated BaseParts are the port connectors (caught by name
+    -- above) and the moving markers directly inside the wire folder. Skipping
+    -- the ancestor walk for ordinary parts keeps a full workspace scan cheap.
+    if inst:IsA("BasePart") then
+        local parent = inst.Parent
+        return parent ~= nil and parent.Name == "MAS_VisualWires"
+    end
+
+    local current = inst.Parent
+    while current and current ~= workspace do
+        local currentName = current.Name
+        if currentName == "MAS_VisualWires"
+            or currentName:sub(1, #"WireConnector_") == "WireConnector_"
+            or currentName:sub(1, #"MAS_WireAttachment") == "MAS_WireAttachment" then
+            return true
+        end
+        current = current.Parent
+    end
+    return false
+end
+
+local function findAllBasePartsRecursive(root)
+    local target = root or workspace
+    local ok, descendants = pcall(target.GetDescendants, target)
+    if not ok then
+        return {}
+    end
+
+    -- One native traversal instead of walking GetChildren recursively through
+    -- Luau: on a large workspace this is several times faster.
+    local parts = {}
+    for _, inst in ipairs(descendants) do
+        if inst:IsA("BasePart") and not isGeneratedVisual(inst) then
+            parts[#parts + 1] = inst
+        end
+    end
+    return parts
+end
+
+local decodedInsertedCache = setmetatable({}, {__mode = "k"})
+-- A refresh asks for the same child several times per block (data, label
+-- signature, wire signature). FindFirstChild is a C++ tree lookup, so remember
+-- the instance and revalidate its parent/name on each use.
+local partInsertedCache = setmetatable({}, {__mode = "k"})
+
+local function getInserted(part)
+    local inserted = partInsertedCache[part]
+    if inserted and inserted.Parent == part and inserted.Name == "Inserted" then
+        return inserted
+    end
+    inserted = part:FindFirstChild("Inserted")
+    partInsertedCache[part] = inserted
+    return inserted
+end
+
+-- Bumped whenever an Inserted payload is decoded again. Visual and wire
+-- signatures use this instead of embedding the full JSON string in every
+-- cache key, which copies kilobytes per block on every refresh.
+local dataVersion = 0
+
+local function getData(part)
+    if not part:IsA("BasePart") then
+        return nil
+    end
+
+    local inserted = getInserted(part)
+    if not inserted or not inserted:IsA("StringValue") then
+        return nil
+    end
+
+    -- A refresh touches every base part in the workspace, so decoding the same
+    -- JSON over and over used to dominate the cost. The raw string is a cheap
+    -- cache key: the game rewrites the whole value when a block changes.
+    local raw = inserted.Value
+    local cached = decodedInsertedCache[inserted]
+    if cached and cached.raw == raw then
+        if cached.ok then
+            return cached.data
+        end
+        return nil
+    end
+
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    dataVersion += 1
+    decodedInsertedCache[inserted] = {raw = raw, ok = ok, data = data, version = dataVersion}
+    if ok then
+        return data
+    end
+    return nil
+end
+
+-- Same order as the game's "Configure Logic Gate" popup.
+local GATE_OPERATORS = { [0] = "==", [1] = "<=", [2] = ">=", [3] = "<", [4] = ">" }
+
+-- Shared labels for the stats breakdown and the graph, keyed by opcode.
+local OPCODE_NAMES = {
+    [1] = "TouchEvent", [3] = "JoinEvent", [4] = "LeaveEvent", [5] = "DeathEvent",
+    [6] = "SpawnEvent", [7] = "PromptEvent", [8] = "ChatEvent", [101] = "CommandExecutor",
+    [102] = "Delayer", [103] = "Sequencer", [104] = "RateLimiter", [105] = "Randomizer",
+    [108] = "LogicGate", [200] = "GUIBrick",
+}
+
+-- Short names keep the Compact and Badge variants readable at one-stud scale.
+local LABEL_SHORT_NAMES = {
+    [1] = "Touch", [3] = "Join", [4] = "Leave", [5] = "Death", [6] = "Spawn",
+    [7] = "Prompt", [8] = "Chat", [101] = "Command", [102] = "Delay",
+    [103] = "Sequence", [104] = "Rate", [105] = "Random", [108] = "Gate",
+    [200] = "GUI",
+}
+
+local function labelKindName(opcode)
+    return OPCODE_NAMES[opcode] or (opcode and ("Opcode " .. tostring(opcode)) or "Logic")
+end
+
+local function labelShortName(opcode)
+    return LABEL_SHORT_NAMES[opcode] or labelKindName(opcode)
+end
+
+local parseCache = setmetatable({}, {__mode = "k"})
+local function parseUncached(data)
+    if type(data) ~= "table" then
+        return tostring(data)
+    end
+
+    local opcode = tonumber(data[1])
+    if opcode == 1 then
+        return "TouchEvent: source=" .. tostring(data[2] or 0) .. " target=" .. tostring(data[3] or 0)
+    elseif opcode == 3 then
+        return "JoinEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 4 then
+        return "LeaveEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 5 then
+        return "DeathEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 6 then
+        return "SpawnEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 7 then
+        return ("PromptEvent: promptClass=%s fire=%s act=%s obj=%s maxDist=%s hold=%s cooldown=%s key=%s")
+            :format(tostring(data[2] or 0), tostring(data[3] or 0), tostring(data[4] or ""),
+                tostring(data[5] or ""), tostring(data[6] or 0), tostring(data[7] or 0),
+                tostring(data[8] or 0), tostring(data[9] or ""))
+    elseif opcode == 8 then
+        return "ChatEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 101 then
+        return "CommandExecutor: '" .. tostring(data[2] or "") .. "'"
+    elseif opcode == 102 then
+        return "Delayer: delay=" .. tostring(data[2] or 1) .. "s target=" .. tostring(data[3] or 0)
+    elseif opcode == 103 then
+        local steps = {}
+        if type(data[2]) == "table" then
+            for index, step in ipairs(data[2]) do
+                if type(step) == "table" then
+                    steps[#steps + 1] = tostring(step[1] or "0") .. "s->" .. tostring(step[2] or 0)
+                else
+                    steps[#steps + 1] = tostring(step)
+                end
+            end
+        end
+        return "Sequencer: count=" .. tostring(data[3] or #steps) .. " [" .. table.concat(steps, ", ") .. "]"
+    elseif opcode == 104 then
+        return ("RateLimiter: signalTo=%s maxUses=%s window=%ss")
+            :format(tostring(data[2] or 0), tostring(data[3] or 1), tostring(data[4] or 1))
+    elseif opcode == 105 then
+        return "Randomizer: true->" .. tostring(data[2] or 0) .. " false->" .. tostring(data[3] or 0) .. " chance=" .. tostring(data[4] or 50) .. "%"
+    elseif opcode == 200 then
+        local buttons = type(data[3]) == "table" and data[3] or {}
+        local names = {}
+        for _, button in ipairs(buttons) do
+            if type(button) == "table" then
+                local label = tostring(button.t or "Button"):gsub("[\r\n]+", " ")
+                names[#names + 1] = label .. (button.sI ~= nil and (" → " .. tostring(button.sI)) or "")
+            end
+        end
+        return "GUIBrick: " .. (#names > 0 and table.concat(names, "  |  ") or "no buttons")
+    elseif opcode == 108 then
+        local mode = tonumber(data[5]) or 0
+        local operator = GATE_OPERATORS[mode] or "?"
+        return ("LogicGate: %s %s %s true->%s false->%s")
+            :format(tostring(data[2] or "var"), operator, tostring(data[3] or "val"),
+                tostring(data[6] or 0), tostring(data[7] or 0))
+    end
+
+    return "Opcode " .. tostring(data[1])
+end
+
+-- The decoded payload is immutable, and the graph asks for the same label
+-- several times per node (title, search text, detail).
+local function parse(data)
+    if type(data) ~= "table" then
+        return tostring(data)
+    end
+    local cached = parseCache[data]
+    if cached then
+        return cached
+    end
+    local result = parseUncached(data)
+    parseCache[data] = result
+    return result
+end
+
+local function escapeRichText(text)
+    return tostring(text):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;")
+end
+
+local function highlightGraphText(text)
+    local pieces = {}
+    local cursor = 1
+    local operators = {">=", "<=", "==", "~=", "->", "→", "•", "=", ":", ";", "+", "-", "*", "/", "%", "[", "]", "(", ")"}
+
+    local function addColored(value, color)
+        pieces[#pieces + 1] = '<font color="' .. color .. '">' .. escapeRichText(value) .. "</font>"
+    end
+
+    while cursor <= #text do
+        local remainder = text:sub(cursor)
+        local whitespace = remainder:match("^(%s+)")
+        if whitespace then
+            pieces[#pieces + 1] = escapeRichText(whitespace)
+            cursor = cursor + #whitespace
+        else
+            local character = text:sub(cursor, cursor)
+            if character == '"' or character == "'" then
+                local quote = character
+                local endCursor = cursor + 1
+                while endCursor <= #text do
+                    local current = text:sub(endCursor, endCursor)
+                    if current == "\\" then
+                        endCursor = math.min(endCursor + 2, #text + 1)
+                    elseif current == quote then
+                        endCursor = endCursor + 1
+                        break
+                    else
+                        endCursor = endCursor + 1
+                    end
+                end
+                addColored(text:sub(cursor, endCursor - 1), "#A5E075")
+                cursor = endCursor
+            else
+                local word = remainder:match("^([%a_][%w_]*)")
+                local number = remainder:match("^%-?%d+%.?%d*[eE][%+%-]?%d+%%?")
+                    or remainder:match("^%-?%d+%.?%d*%%?")
+                if word then
+                    local following = text:sub(cursor + #word):match("^%s*(.)")
+                    if word == "true" or word == "false" then
+                        addColored(word, "#C3E88D")
+                    elseif following == "=" or text:sub(cursor + #word):match("^%s*%-%>") then
+                        addColored(word, "#68DDF5")
+                    else
+                        pieces[#pieces + 1] = escapeRichText(word)
+                    end
+                    cursor = cursor + #word
+                elseif number then
+                    addColored(number, "#C792EA")
+                    cursor = cursor + #number
+                else
+                    local matchedOperator
+                    for _, operator in ipairs(operators) do
+                        if text:sub(cursor, cursor + #operator - 1) == operator then
+                            matchedOperator = operator
+                            break
+                        end
+                    end
+                    if matchedOperator then
+                        addColored(matchedOperator, "#FF79C6")
+                        cursor = cursor + #matchedOperator
+                    else
+                        pieces[#pieces + 1] = escapeRichText(character)
+                        cursor = cursor + 1
+                    end
+                end
+            end
+        end
+    end
+
+    return table.concat(pieces)
+end
+
+-- Renders one dropdown row: keys in steel blue, values highlighted like code.
+local function highlightDetailLine(text)
+    text = tostring(text)
+    local stepLabel, stepRest = text:match("^(Step%s+%d+)(.*)$")
+    if stepLabel then
+        return '<font color="#68DDF5">' .. escapeRichText(stepLabel) .. "</font>"
+            .. highlightGraphText(stepRest)
+    end
+    local key, value = text:match("^(.-):%s*(.*)$")
+    if key then
+        return '<font color="#8FB8D8">' .. escapeRichText(key) .. "</font>"
+            .. '<font color="#5D6B82">:</font> ' .. highlightGraphText(value)
+    end
+    return highlightGraphText(text)
+end
+
+-- Word-wraps code lines by hand so the second and later lines of a command
+-- sit under the first (hanging indent) instead of snapped back to the margin.
+local function wrapIndented(commandText, width)
+    local lines = {}
+    for logicalLine in (commandText .. "\n"):gmatch("(.-)\n") do
+        logicalLine = logicalLine:gsub("^%s+", ""):gsub("%s+$", "")
+        if logicalLine == "" then
+            lines[#lines + 1] = ""
+        else
+            local first = true
+            local current = ""
+            for word in logicalLine:gmatch("%S+") do
+                local candidate
+                if current == "" then
+                    candidate = word
+                else
+                    candidate = current .. " " .. word
+                end
+                local limit = first and width or (width - 2)
+                if #candidate > limit and current ~= "" then
+                    lines[#lines + 1] = (first and "" or "  ") .. current
+                    first = false
+                    current = word
+                else
+                    current = candidate
+                end
+            end
+            lines[#lines + 1] = (first and "" or "  ") .. current
+        end
+    end
+    return lines
+end
+
+local graphDetailCache = setmetatable({}, {__mode = "k"})
+local function buildGraphDetail(data)
+    if type(data) == "table" and tonumber(data[1]) == 108 then
+        -- Gates read like a small black-box block: the comparison, then the
+        -- two indented branches.
+        local operator = GATE_OPERATORS[tonumber(data[5]) or 0] or "?"
+        local text = ("%s %s %s\n  true->%s\n  false->%s"):format(
+            tostring(data[2] or "var"), operator, tostring(data[3] or "val"),
+            tostring(data[6] or 0), tostring(data[7] or 0))
+        return highlightGraphText(text)
+    end
+
+    if type(data) ~= "table" or tonumber(data[1]) ~= 101 or type(data[2]) ~= "string" then
+        local detail = parse(data):gsub("^[^:]+:%s*", "", 1)
+        return highlightGraphText(detail)
+    end
+
+    -- A lone "/" separates commands inside these blocks, so turn it into a
+    -- line break instead of letting long payloads run together. Long commands
+    -- wrap here first, so every continuation line is indented by two spaces.
+    local text = (data[2]:gsub("%s*/%s*", "\n"))
+    local wrapped = wrapIndented(text, 34)
+    local colored = {}
+    for _, line in ipairs(wrapped) do
+        colored[#colored + 1] = highlightGraphText(line)
+    end
+    return table.concat(colored, "\n"), #wrapped
+end
+
+local function formatGraphDetail(data)
+    if type(data) ~= "table" then
+        return buildGraphDetail(data)
+    end
+    local cached = graphDetailCache[data]
+    if cached then
+        return cached.text, cached.lines
+    end
+    local text, lines = buildGraphDetail(data)
+    graphDetailCache[data] = {text = text, lines = lines}
+    return text, lines
+end
+
+local EMPTY_IDS = {}
+local decodedClassIdCache = setmetatable({}, {__mode = "k"})
+local classIdsCache = setmetatable({}, {__mode = "k"})
+local outputSignalIdsCache = setmetatable({}, {__mode = "k"})
+
+-- ClassId is a JSON string attribute, so every reader used to decode it again.
+-- Decode once per attribute value and share the result.
+local function decodeClassId(part)
+    local raw = part:GetAttribute("ClassId")
+    if raw == nil then
+        return nil
+    end
+
+    local cached = decodedClassIdCache[part]
+    if cached and cached.raw == raw then
+        return cached.decoded
+    end
+
+    local decoded = raw
+    if type(raw) == "string" then
+        local ok, value = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if ok then
+            decoded = value
+        end
+    end
+
+    decodedClassIdCache[part] = {raw = raw, decoded = decoded}
+    return decoded
+end
+
+local function countClassIds(part)
+    local classId = decodeClassId(part)
+    if classId == nil then
+        return 0
+    end
+    if type(classId) == "table" then
+        local count = #classId
+        if count > 0 then
+            return count
+        end
+        for _ in pairs(classId) do
+            count = count + 1
+        end
+        return count
+    end
+    return 1
+end
+
+local function getClassIds(part)
+    local raw = part:GetAttribute("ClassId")
+    if raw == nil then
+        return EMPTY_IDS
+    end
+
+    -- Several readers ask for the same ids during one refresh (ports, wires,
+    -- graph, validation). Build the list once per attribute value.
+    local cached = classIdsCache[part]
+    if cached and cached.raw == raw then
+        return cached.ids
+    end
+
+    local classId = decodeClassId(part)
+    if classId == nil then
+        classIdsCache[part] = {raw = raw, ids = EMPTY_IDS}
+        return EMPTY_IDS
+    end
+    local ids = {}
+    if type(classId) == "table" then
+        for _, id in pairs(classId) do
+            ids[#ids + 1] = tostring(id)
+        end
+    else
+        ids[1] = tostring(classId)
+    end
+    classIdsCache[part] = {raw = raw, ids = ids}
+    return ids
+end
+
+local function countSignalIds(value)
+    if type(value) == "table" then
+        local count = 0
+        for _, item in pairs(value) do
+            count += countSignalIds(item)
+        end
+        return count
+    elseif type(value) == "number" or (type(value) == "string" and value:match("^%d+$")) then
+        return 1
+    end
+    return 0
+end
+
+local function getPortCounts(part, data)
+    local opcode = type(data) == "table" and tonumber(data[1])
+    local classIdCount = countClassIds(part)
+
+    if opcode == 1 then
+        return 1, 1
+    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+        return 0, 1
+    elseif opcode == 7 then
+        return 0, 1
+    elseif opcode == 101 then
+        return classIdCount, 0
+    elseif opcode == 102 or opcode == 104 then
+        return classIdCount, 1
+    elseif opcode == 103 then
+        local steps = type(data[2]) == "table" and #data[2] or tonumber(data[3]) or 0
+        return classIdCount, steps
+    elseif opcode == 105 then
+        return classIdCount, 2
+    elseif opcode == 106 or opcode == 107 then
+        local count = 0
+        for index = 2, #data do
+            count += countSignalIds(data[index])
+        end
+        return 0, count
+    elseif opcode == 108 then
+        return classIdCount, 2
+    end
+    return 0, 0
+end
+
+local function getOutputSignalIds(data)
+    if type(data) ~= "table" then
+        return EMPTY_IDS
+    end
+
+    -- The decoded payload is immutable and cached, so its extracted ids stay
+    -- valid until the Inserted value changes and a new table replaces it.
+    local cached = outputSignalIdsCache[data]
+    if cached then
+        return cached
+    end
+
+    local opcode = tonumber(data[1])
+    local ids = {}
+    local function add(id)
+        if id ~= nil then
+            ids[#ids + 1] = tostring(id)
+        end
+    end
+
+    if opcode == 1 then
+        add(data[3])
+    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+        add(data[2])
+    elseif opcode == 7 then
+        add(data[3])
+    elseif opcode == 102 then
+        add(data[3])
+    elseif opcode == 103 and type(data[2]) == "table" then
+        for _, step in ipairs(data[2]) do
+            if type(step) == "table" then
+                add(step[2])
+            end
+        end
+    elseif opcode == 104 then
+        add(data[2])
+    elseif opcode == 105 then
+        add(data[2])
+        add(data[3])
+    elseif opcode == 106 or opcode == 107 then
+        -- GUI-style blocks can expose one or more signal IDs anywhere in their payload.
+        local function addPayload(value)
+            if type(value) == "table" then
+                for _, item in pairs(value) do
+                    addPayload(item)
+                end
+            elseif type(value) == "number" or (type(value) == "string" and value:match("^%d+$")) then
+                add(value)
+            end
+        end
+        for index = 2, #data do
+            addPayload(data[index])
+        end
+    elseif opcode == 108 then
+        add(data[6])
+        add(data[7])
+    end
+    outputSignalIdsCache[data] = ids
+    return ids
+end
+
+local function findMatchingInputs(parts, dataByPart, sequencerWiresEnabled, buildTargets)
+    local sourcesBySignal = {}
+    for _, part in ipairs(parts) do
+        local data = dataByPart and dataByPart[part] or getData(part)
+        for _, signalId in ipairs(getOutputSignalIds(data)) do
+            local sources = sourcesBySignal[signalId]
+            if not sources then
+                sources = {}
+                sourcesBySignal[signalId] = sources
+            end
+            sources[#sources + 1] = part
+        end
+    end
+
+    local matches = {}
+    -- Wire creation needs the same input targets the port pass already reads.
+    -- Build that map here so createAnimatedLinks can skip a second full scan.
+    local targetsBySignal = {}
+    for _, part in ipairs(parts) do
+        local partMatches
+        local data = dataByPart and dataByPart[part] or getData(part)
+        local opcode = type(data) == "table" and tonumber(data[1])
+        if opcode ~= 106 and opcode ~= 107 then
+            local seenInputs = {}
+            for _, signalId in ipairs(getClassIds(part)) do
+                if not seenInputs[signalId] then
+                    seenInputs[signalId] = true
+                    local sources = sourcesBySignal[signalId]
+                    if not partMatches then
+                        partMatches = {}
+                    end
+                    partMatches[#partMatches + 1] = {
+                        signalId = signalId,
+                        source = sources and sources[1] or nil,
+                    }
+                    if buildTargets ~= false and data and (opcode ~= 103 or sequencerWiresEnabled) then
+                        local targets = targetsBySignal[signalId]
+                        if not targets then
+                            targets = {}
+                            targetsBySignal[signalId] = targets
+                        end
+                        targets[#targets + 1] = part
+                    end
+                end
+            end
+        end
+        if partMatches then
+            matches[part] = partMatches
+        end
+    end
+    return matches, targetsBySignal
+end
+
+
+local function getClassIdText(part)
+    local classId = part:GetAttribute("ClassId")
+    if classId == nil then
+        return nil
+    end
+    return "ClassId=" .. tostring(classId)
+end
+
+local function buildLabelDescription(part, data)
+    local description = parse(data)
+    if settings.showClassId then
+        local classIdText = getClassIdText(part)
+        if classIdText then
+            description = description .. "\n" .. classIdText
+        end
+    end
+    return description
+end
+
+local COLORS = {
+    [1] = Color3.fromRGB(170, 75, 75),
+    [5] = Color3.fromRGB(170, 75, 75),
+    [6] = Color3.fromRGB(170, 75, 75),
+    [7] = Color3.fromRGB(210, 130, 55),
+    [8] = Color3.fromRGB(170, 75, 75),
+    [101] = Color3.fromRGB(45, 145, 85),
+    [102] = Color3.fromRGB(55, 115, 205),
+    [103] = Color3.fromRGB(145, 90, 190),
+    [104] = Color3.new(1, 0.6, 0),
+    [105] = Color3.new(0.8, 0, 1),
+    [108] = Color3.fromRGB(225, 185, 55)
+}
+
+local function labelTitleText(name, opcode, style)
+    if style == "Compact" then
+        return name .. "  •  " .. labelShortName(opcode)
+    end
+    return name
+end
+
+local function labelBadgeColor(color)
+    return Color3.new(color.R * 0.42, color.G * 0.42, color.B * 0.42)
+end
+
+local function labelBillboardSize(style)
+    local meta = LABEL_STYLES[style] or LABEL_STYLES.Detailed
+    local labelScale = settings.labelScale
+    return UDim2.new(4 * labelScale, 0, meta.height * labelScale, 0)
+end
+
+local function labelBillboardOffset(style)
+    local meta = LABEL_STYLES[style] or LABEL_STYLES.Detailed
+    local labelScale = settings.labelScale
+    -- Keep the bottom edge at the old height while taller badge cards grow up.
+    return Vector3.new(0, (2 + (meta.height - 1) * 0.5) * labelScale, 0)
+end
+
+local function createGui(part, titleText, description, color, opcode)
+    local existing = part:FindFirstChild("LogicBlockGui")
+    if existing then
+        existing:Destroy()
+    end
+
+    local style = currentLabelStyle()
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "LogicBlockGui"
+    billboard.Adornee = part
+    billboard.Size = labelBillboardSize(style)
+    billboard.StudsOffset = labelBillboardOffset(style)
+    billboard.AlwaysOnTop = true
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 1, 0)
+    frame.BackgroundColor3 = color or COLORS[1]
+    frame.BackgroundTransparency = settings.labelBackgroundTransparency
+    frame.Parent = billboard
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.fromRGB(15, 15, 15)
+    title.TextScaled = true
+    title.Font = Enum.Font.Code
+    title.Text = labelTitleText(titleText, opcode, style)
+    title.Parent = frame
+
+    local detail = Instance.new("TextLabel")
+    detail.BackgroundTransparency = 1
+    detail.TextColor3 = Color3.fromRGB(15, 15, 15)
+    detail.TextScaled = true
+    detail.Font = Enum.Font.Code
+    detail.Text = description
+    detail.Parent = frame
+
+    local badge, badgeText, accent
+    if style == "Compact" then
+        title.Size = UDim2.new(1, 0, 1, 0)
+        detail.Visible = false
+    elseif style == "Minimal" then
+        frame.BackgroundTransparency = 1
+        title.Position = UDim2.new(0.045, 0, 0, 0)
+        title.Size = UDim2.new(0.955, 0, 1, 0)
+        title.TextColor3 = Color3.fromRGB(245, 246, 250)
+        title.TextStrokeColor3 = Color3.fromRGB(8, 8, 10)
+        title.TextStrokeTransparency = 0.15
+        detail.Visible = false
+        accent = Instance.new("Frame")
+        accent.Size = UDim2.new(0.018, 0, 1, 0)
+        accent.BackgroundColor3 = color or COLORS[1]
+        accent.BorderSizePixel = 0
+        accent.Parent = frame
+    elseif style == "Badge" then
+        badge = Instance.new("Frame")
+        badge.Size = UDim2.new(1, 0, 0.25, 0)
+        badge.BackgroundColor3 = labelBadgeColor(color or COLORS[1])
+        badge.BorderSizePixel = 0
+        badge.Parent = frame
+        badgeText = Instance.new("TextLabel")
+        badgeText.Size = UDim2.new(1, -6, 1, 0)
+        badgeText.Position = UDim2.new(0, 3, 0, 0)
+        badgeText.BackgroundTransparency = 1
+        badgeText.Text = labelShortName(opcode)
+        badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
+        badgeText.TextScaled = true
+        badgeText.Font = Enum.Font.Code
+        badgeText.Parent = badge
+        title.Position = UDim2.new(0, 0, 0.25, 0)
+        title.Size = UDim2.new(1, 0, 0.32, 0)
+        detail.Position = UDim2.new(0, 0, 0.57, 0)
+        detail.Size = UDim2.new(1, 0, 0.43, 0)
+    else
+        title.Size = UDim2.new(1, 0, 0.5, 0)
+        detail.Position = UDim2.new(0, 0, 0.5, 0)
+        detail.Size = UDim2.new(1, 0, 0.5, 0)
+    end
+
+    billboard.Parent = part
+    return {
+        billboard = billboard,
+        frame = frame,
+        title = title,
+        detail = detail,
+        badge = badge,
+        badgeText = badgeText,
+        accent = accent,
+        style = style,
+    }
+end
+
+local function clearConnectors(parts)
+    local oldWires = workspace:FindFirstChild("MAS_VisualWires")
+    if oldWires then
+        oldWires:Destroy()
+    end
+
+    for _, part in ipairs(parts) do
+        for _, child in ipairs(part:GetChildren()) do
+            local name = child.Name
+            if name:sub(1, #"WireConnector_") == "WireConnector_" or name:sub(1, #"MAS_WireAttachment") == "MAS_WireAttachment" then
+                child:Destroy()
+            end
+        end
+    end
+end
+
+local connectorParts = setmetatable({}, {__mode = "k"})
+local connectorPartSet = setmetatable({}, {__mode = "k"})
+
+local function trackConnectorPart(part)
+    if not connectorPartSet[part] then
+        connectorPartSet[part] = true
+        connectorParts[#connectorParts + 1] = part
+    end
+end
+
+local function clearWireConnectors()
+    clearConnectors(connectorParts)
+    table.clear(connectorParts)
+    table.clear(connectorPartSet)
+end
+
+local function createAnimatedLinks(parts, sequencerWiresEnabled, dataByPart, targetsBySignal)
+    local folder = Instance.new("Folder")
+    folder.Name = "MAS_VisualWires"
+    folder.Parent = workspace
+
+    dataByPart = dataByPart or {}
+    local INPUT_PREFIX = "WireConnector_In_"
+    local PORT_PREFIX = "WireConnector_"
+
+    -- Index ports once: findPort used to rescan a block's children for every
+    -- wire, which is O(wires x children) on a fully wired build.
+    local portsByPart = {}
+    for _, part in ipairs(parts) do
+        local inputs, outputs = {}, {}
+        for _, child in ipairs(part:GetChildren()) do
+            if child:IsA("BasePart") then
+                local name = child.Name
+                local isInput = name:sub(1, #INPUT_PREFIX) == INPUT_PREFIX
+                if isInput or name:sub(1, #PORT_PREFIX) == PORT_PREFIX then
+                    local signalId = child:GetAttribute("SignalId")
+                    if signalId ~= nil then
+                        local map = isInput and inputs or outputs
+                        local key = tostring(signalId)
+                        if map[key] == nil then
+                            map[key] = child
+                        end
+                    end
+                end
+            end
+        end
+        portsByPart[part] = {inputs = inputs, outputs = outputs}
+    end
+
+    if not targetsBySignal then
+        targetsBySignal = {}
+        for _, target in ipairs(parts) do
+            local targetData = dataByPart[target] or getData(target)
+            dataByPart[target] = targetData
+            local targetOpcode = type(targetData) == "table" and tonumber(targetData[1])
+            if targetData and targetOpcode ~= 106 and targetOpcode ~= 107
+                and (targetOpcode ~= 103 or sequencerWiresEnabled) then
+                for _, inputId in ipairs(getClassIds(target)) do
+                    local targets = targetsBySignal[inputId]
+                    if not targets then
+                        targets = {}
+                        targetsBySignal[inputId] = targets
+                    end
+                    targets[#targets + 1] = target
+                end
+            end
+        end
+    end
+
+    local linkIndex = 0
+    local links = {}
+    for _, source in ipairs(parts) do
+        local sourceData = dataByPart[source] or getData(source)
+        local sourceOpcode = type(sourceData) == "table" and tonumber(sourceData[1])
+        if sourceData and (sourceOpcode ~= 103 or sequencerWiresEnabled) then
+            -- Some payloads repeat a signal id (for example a two-output block
+            -- with both fields set to the same id). Overlapping beams look like
+            -- one wire but cost two, so build each source/target pair once.
+            local seenOutputs = {}
+            local sourcePorts = portsByPart[source]
+            for _, outputId in ipairs(getOutputSignalIds(sourceData)) do
+                if not seenOutputs[outputId] then
+                    seenOutputs[outputId] = true
+                    local seenTargets = {}
+                    local sourcePort = sourcePorts and sourcePorts.outputs[outputId]
+                    for _, target in ipairs(targetsBySignal[outputId] or EMPTY_IDS) do
+                        if target ~= source and not seenTargets[target] then
+                            seenTargets[target] = true
+                            linkIndex += 1
+
+                            local targetPorts = portsByPart[target]
+                            local targetPort = targetPorts and targetPorts.inputs[outputId]
+
+                            local sourceAttachment = Instance.new("Attachment")
+                            sourceAttachment.Name = "MAS_WireAttachment_Out_" .. linkIndex
+                            sourceAttachment.Position = Vector3.zero
+                            trackConnectorPart(source)
+                            sourceAttachment.Parent = sourcePort or source
+
+                            local targetAttachment = Instance.new("Attachment")
+                            targetAttachment.Name = "MAS_WireAttachment_In_" .. linkIndex
+                            targetAttachment.Position = Vector3.zero
+                            trackConnectorPart(target)
+                            targetAttachment.Parent = targetPort or target
+
+                            local beam = Instance.new("Beam")
+                            beam.Name = "SignalWire_" .. linkIndex
+                            beam.Attachment0 = sourceAttachment
+                            beam.Attachment1 = targetAttachment
+                            beam.Width0 = settings.wireWidth
+                            beam.Width1 = settings.wireWidth
+                            beam.FaceCamera = true
+                            beam.LightEmission = 1
+                            beam.Color = ColorSequence.new(Color3.fromRGB(0, 255, 255))
+                            beam.Parent = folder
+
+                            -- Static beams still show connectivity. Skipping the
+                            -- marker and its 25 Hz update loop is the cheap mode.
+                            if settings.wireAnimation then
+                                local marker = Instance.new("Part")
+                                marker.Name = "MovingArrow_" .. linkIndex
+                                marker.Shape = Enum.PartType.Ball
+                                marker.Size = Vector3.new(0.3, 0.3, 0.3)
+                                marker.Color = Color3.fromRGB(0, 255, 255)
+                                marker.Material = Enum.Material.Neon
+                                marker.Transparency = 0
+                                marker.Anchored = true
+                                marker.CanCollide = false
+                                marker.CanQuery = false
+                                marker.CanTouch = false
+                                marker.Position = sourceAttachment.WorldPosition
+                                marker.Parent = folder
+
+                                local billboard = Instance.new("BillboardGui")
+                                billboard.Size = UDim2.fromOffset(56, 56)
+                                billboard.AlwaysOnTop = true
+                                billboard.Adornee = marker
+                                billboard.Parent = marker
+
+                                local arrow = Instance.new("TextLabel")
+                                arrow.Size = UDim2.fromScale(1, 1)
+                                arrow.BackgroundTransparency = 1
+                                arrow.Text = "➤"
+                                arrow.TextColor3 = Color3.fromRGB(0, 255, 255)
+                                arrow.TextStrokeColor3 = Color3.new(0, 0, 0)
+                                arrow.TextStrokeTransparency = 0
+                                arrow.TextScaled = true
+                                arrow.Font = Enum.Font.Code
+                                arrow.Parent = billboard
+
+                                links[#links + 1] = {
+                                    beam = beam,
+                                    marker = marker,
+                                    arrow = arrow,
+                                    sourceAttachment = sourceAttachment,
+                                    targetAttachment = targetAttachment,
+                                    startTime = os.clock(),
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if #links > 0 then
+        local cyan = Color3.fromRGB(0, 255, 255)
+        local green = Color3.fromRGB(80, 255, 120)
+        local cycle = 1.5
+        -- One shared update loop for every wire instead of two threads per link.
+        -- Marker positions read the attachments live, so moving a part needs no rebuild.
+        task.spawn(function()
+            local colorTick = 0
+            while #links > 0 do
+                local now = os.clock()
+                colorTick += 1
+                local updateColors = colorTick % 3 == 0
+                -- Compact dead links in place. Removing each one with
+                -- table.remove from the end was O(n^2) when a whole wire folder
+                -- disappeared between frames.
+                local writeIndex = 1
+                for index = 1, #links do
+                    local link = links[index]
+                    if link.beam.Parent and link.marker.Parent and link.arrow.Parent
+                        and link.sourceAttachment.Parent and link.targetAttachment.Parent then
+                        local elapsed = now - link.startTime
+                        link.marker.Position = link.sourceAttachment.WorldPosition:Lerp(
+                            link.targetAttachment.WorldPosition, (elapsed % cycle) / cycle)
+                        if updateColors then
+                            local phase = (math.sin(elapsed * math.pi / cycle - math.pi / 2) + 1) / 2
+                            local color = cyan:Lerp(green, phase)
+                            link.beam.Color = ColorSequence.new(color)
+                            link.marker.Color = color
+                            link.arrow.TextColor3 = color
+                        end
+                        links[writeIndex] = link
+                        writeIndex += 1
+                    end
+                end
+                for index = writeIndex, #links do
+                    links[index] = nil
+                end
+                -- 25 Hz is visually identical for a slow travelling-dot effect and
+                -- leaves more frame time to the rest of the build.
+                task.wait(0.04)
+            end
+        end)
+    end
+
+    return linkIndex
+end
+
+-- Inputs and outputs used to sit exactly on the block centre, so every port of
+-- a block rendered as one overlapping blob. Keep a tight two-row cluster in the
+-- middle of the block instead: outputs on one row, inputs on the other.
+local function portCFrame(part, side, index, count)
+    local spacing = 0.42
+    local lateral = (index - (count + 1) / 2) * spacing
+    return part.CFrame * CFrame.new(side * 0.24, 0, lateral)
+end
+
+local function createConnectors(parts, sequencerWiresEnabled, dataByPart)
+    local matchingInputs, targetsBySignal = findMatchingInputs(parts, dataByPart, sequencerWiresEnabled)
+
+    for _, part in ipairs(parts) do
+        local data = dataByPart[part] or getData(part)
+        if data then
+            local inputCount, outputCount = getPortCounts(part, data)
+            local isSequencer = tonumber(data[1]) == 103
+            if isSequencer and not sequencerWiresEnabled then
+                inputCount, outputCount = 0, 0
+            end
+            if inputCount > 0 or outputCount > 0 then
+                trackConnectorPart(part)
+            end
+            local outputSignalIds = getOutputSignalIds(data)
+            for index = 1, outputCount do
+                local output = Instance.new("Part")
+                local opcode = tonumber(data[1])
+                if opcode == 103 then
+                    output.Name = "WireConnector_Step_" .. index
+                elseif opcode == 105 or opcode == 108 then
+                    output.Name = "WireConnector_" .. (index == 1 and "True" or "False")
+                else
+                    output.Name = "WireConnector_Out_" .. index
+                end
+                output.Size = Vector3.new(0.2, 0.2, 0.2)
+                output.Color = Color3.fromRGB(50, 200, 50)
+                output.Material = Enum.Material.Neon
+                output.Anchored = true
+                output.CanCollide = false
+                output.CanQuery = false
+                output.CFrame = portCFrame(part, 1, index, outputCount)
+                if outputSignalIds[index] ~= nil then
+                    output:SetAttribute("SignalId", tostring(outputSignalIds[index]))
+                end
+                output.Parent = part
+            end
+
+            local partInputs = matchingInputs[part] or EMPTY_IDS
+            for index = 1, inputCount do
+                local match = partInputs[index]
+                local input = Instance.new("Part")
+                input.Name = "WireConnector_In_" .. index
+                input.Shape = Enum.PartType.Ball
+                input.Size = Vector3.new(0.4, 0.4, 0.4)
+                input.Color = Color3.fromRGB(0, 255, 255)
+                input.Material = Enum.Material.Neon
+                input.Anchored = true
+                input.CanCollide = false
+                input.CanQuery = false
+                input.CFrame = portCFrame(part, -1, index, inputCount)
+                if match then
+                    input:SetAttribute("SignalId", match.signalId)
+                end
+                input.Parent = part
+            end
+        end
+    end
+
+    return createAnimatedLinks(parts, sequencerWiresEnabled, dataByPart, targetsBySignal)
+end
+
+local commandSignalIdsCache = setmetatable({}, {__mode = "k"})
+
+local function getCommandSignalIds(data)
+    if type(data) ~= "table" then
+        return EMPTY_IDS
+    end
+
+    local cached = commandSignalIdsCache[data]
+    if cached then
+        return cached
+    end
+
+    local ids = {}
+    if tonumber(data[1]) ~= 101 or type(data[2]) ~= "string" then
+        commandSignalIdsCache[data] = ids
+        return ids
+    end
+
+    for commandText in data[2]:gmatch("[^;]+") do
+        local command, arguments = commandText:match("^%s*(%S+)%s+(.+)%s*$")
+        command = command and command:lower()
+        if command == "signal" then
+            local signalId = arguments:match("^(%d+)")
+            if signalId then
+                ids[#ids + 1] = signalId
+            end
+        elseif command == "signalas" then
+            local signalId = arguments:match("^%S+%s+(%d+)")
+            if signalId then
+                ids[#ids + 1] = signalId
+            end
+        end
+    end
+    commandSignalIdsCache[data] = ids
+    return ids
+end
+
+local graphGui
+-- Kept between rebuilds so Refresh (and reopening the graph) lands on the same
+-- window rect and camera instead of snapping back to the default view.
+-- A normal open restores the saved layout when Remember graph layout is on;
+-- otherwise it starts centered at the default size.
+local graphPendingState
+-- The live window parts and a forward declaration so the Refresh button can
+-- rebuild from module scope (and so executors can call it directly).
+local graphCurrent
+local refreshLogicGraph
+
+-- Rebuild a saved graph rect inside the current viewport. The setting stores
+-- plain numbers, not UDim2 objects, because the JSON encoder cannot serialize
+-- Roblox datatypes. Width/height are absolute pixels; the saved position keeps
+-- its scale/offset pair, then gets clamped so a smaller viewport cannot strand
+-- the window off-screen.
+local function savedGraphLayout()
+    local saved = settings.graphLayout
+    if type(saved) ~= "table" then
+        return nil
+    end
+    local rawWidth, rawHeight = tonumber(saved.width), tonumber(saved.height)
+    if not rawWidth or not rawHeight or rawWidth < 1 or rawHeight < 1 then
+        return nil
+    end
+
+    local camera = workspace.CurrentCamera
+    local viewportSize = camera and camera.ViewportSize or Vector2.new(1280, 720)
+    local width = math.clamp(rawWidth, 460, math.max(460, viewportSize.X - 24))
+    local height = math.clamp(rawHeight, 300, math.max(300, viewportSize.Y - 24))
+    local xScale = clampSettingNumber(saved.positionXScale, 0, 1, 0.5)
+    local yScale = clampSettingNumber(saved.positionYScale, 0, 1, 0.5)
+    local centerX = xScale * viewportSize.X + clampSettingNumber(saved.positionXOffset, -1000000, 1000000, 0)
+    local centerY = yScale * viewportSize.Y + clampSettingNumber(saved.positionYOffset, -1000000, 1000000, 0)
+    centerX = math.clamp(centerX, width / 2, math.max(width / 2, viewportSize.X - width / 2))
+    centerY = math.clamp(centerY, height / 2, math.max(height / 2, viewportSize.Y - height / 2))
+
+    return {
+        size = UDim2.fromOffset(width, height),
+        position = UDim2.fromOffset(centerX, centerY),
+        contentPosition = UDim2.fromOffset(
+            clampSettingNumber(saved.contentX, -1000000, 1000000, 40),
+            clampSettingNumber(saved.contentY, -1000000, 1000000, 40)),
+        scale = clampSettingNumber(saved.scale, 0.08, 8, 1),
+    }
+end
+
+local function openLogicGraph()
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+    local player = Players.LocalPlayer
+    local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return
+    end
+    if graphGui then
+        graphGui:Destroy()
+    end
+
+    local graphNodes = {}
+    local parts = findAllBasePartsRecursive()
+    for _, part in ipairs(parts) do
+        local data = getData(part)
+        if data then
+            -- getOutputSignalIds is cached and shared: copy before the graph adds
+            -- event/command ids that only it knows about.
+            local outputSignalIds = table.clone(getOutputSignalIds(data))
+            for _, signalId in ipairs(getCommandSignalIds(data)) do
+                outputSignalIds[#outputSignalIds + 1] = signalId
+            end
+            local opcode = tonumber(data[1])
+            -- Events and GUI bricks emit signals through payload fields the
+            -- shared extractor does not know about, so add them for the graph.
+            if opcode == 3 or opcode == 4 then
+                if data[2] ~= nil then
+                    outputSignalIds[#outputSignalIds + 1] = tostring(data[2])
+                end
+            elseif opcode == 200 and type(data[3]) == "table" then
+                for _, button in ipairs(data[3]) do
+                    if type(button) == "table" and button.sI ~= nil then
+                        outputSignalIds[#outputSignalIds + 1] = tostring(button.sI)
+                    end
+                end
+            end
+            -- A GUI brick only belongs in the graph when one of its buttons
+            -- actually sends a signal; plain surfaces and signs are skipped.
+            local includeNode = opcode ~= nil
+            if opcode == 200 then
+                includeNode = false
+                if type(data[3]) == "table" then
+                    for _, button in ipairs(data[3]) do
+                        if type(button) == "table" and button.sI ~= nil then
+                            includeNode = true
+                            break
+                        end
+                    end
+                end
+            end
+            -- Every decoded block becomes a node, so the type filter lists all
+            -- block kinds instead of only the ones that happen to be wired up.
+            if includeNode then
+                graphNodes[#graphNodes + 1] = {
+                    part = part,
+                    data = data,
+                    outputSignalIds = outputSignalIds,
+                }
+            end
+        end
+    end
+
+    local targetsBySignal = {}
+    for index, node in ipairs(graphNodes) do
+        local opcode = tonumber(node.data[1])
+        if opcode ~= 106 and opcode ~= 107 then
+            local seenInputs = {}
+            for _, signalId in ipairs(getClassIds(node.part)) do
+                if not seenInputs[signalId] then
+                    seenInputs[signalId] = true
+                    local targets = targetsBySignal[signalId]
+                    if not targets then
+                        targets = {}
+                        targetsBySignal[signalId] = targets
+                    end
+                    targets[#targets + 1] = index
+                end
+            end
+        end
+    end
+
+    local adjacency, edgeSet = {}, {}
+    for index, node in ipairs(graphNodes) do
+        adjacency[index] = {}
+        edgeSet[index] = {}
+        local signalIds = node.outputSignalIds
+        local seenSignals = {}
+        for _, signalId in ipairs(signalIds) do
+            if not seenSignals[signalId] then
+                seenSignals[signalId] = true
+                for _, targetIndex in ipairs(targetsBySignal[signalId] or EMPTY_IDS) do
+                    if not edgeSet[index][targetIndex] then
+                        edgeSet[index][targetIndex] = true
+                        adjacency[index][#adjacency[index] + 1] = targetIndex
+                    end
+                end
+            end
+        end
+    end
+
+    -- Tarjan's algorithm groups mutually connected nodes so cycles can be placed in circles.
+    local nextIndex, stack, onStack = 0, {}, {}
+    local visitIndex, lowLink, components = {}, {}, {}
+    local function strongConnect(nodeIndex)
+        nextIndex += 1
+        visitIndex[nodeIndex], lowLink[nodeIndex] = nextIndex, nextIndex
+        stack[#stack + 1] = nodeIndex
+        onStack[nodeIndex] = true
+
+        for _, targetIndex in ipairs(adjacency[nodeIndex]) do
+            if not visitIndex[targetIndex] then
+                strongConnect(targetIndex)
+                lowLink[nodeIndex] = math.min(lowLink[nodeIndex], lowLink[targetIndex])
+            elseif onStack[targetIndex] then
+                lowLink[nodeIndex] = math.min(lowLink[nodeIndex], visitIndex[targetIndex])
+            end
+        end
+
+        if lowLink[nodeIndex] == visitIndex[nodeIndex] then
+            local component = {}
+            repeat
+                local member = table.remove(stack)
+                onStack[member] = nil
+                component[#component + 1] = member
+            until member == nodeIndex
+            components[#components + 1] = component
+        end
+    end
+    for index = 1, #graphNodes do
+        if not visitIndex[index] then
+            strongConnect(index)
+        end
+    end
+
+    local componentOf, componentEdges, indegree, rank = {}, {}, {}, {}
+    for componentIndex, component in ipairs(components) do
+        componentEdges[componentIndex] = {}
+        indegree[componentIndex] = 0
+        rank[componentIndex] = 0
+        for _, nodeIndex in ipairs(component) do
+            componentOf[nodeIndex] = componentIndex
+        end
+    end
+    for sourceIndex, targets in ipairs(adjacency) do
+        local sourceComponent = componentOf[sourceIndex]
+        for _, targetIndex in ipairs(targets) do
+            local targetComponent = componentOf[targetIndex]
+            if sourceComponent ~= targetComponent and not componentEdges[sourceComponent][targetComponent] then
+                componentEdges[sourceComponent][targetComponent] = true
+                indegree[targetComponent] += 1
+            end
+        end
+    end
+
+    local queue = {}
+    local parentComponent, childComponents = {}, {}
+    for index = 1, #components do
+        childComponents[index] = {}
+        if indegree[index] == 0 then
+            queue[#queue + 1] = index
+        end
+    end
+    local queueIndex = 1
+    while queueIndex <= #queue do
+        local sourceComponent = queue[queueIndex]
+        queueIndex += 1
+        for targetComponent in pairs(componentEdges[sourceComponent]) do
+            rank[targetComponent] = math.max(rank[targetComponent], rank[sourceComponent] + 1)
+            if not parentComponent[targetComponent] then
+                parentComponent[targetComponent] = sourceComponent
+                childComponents[sourceComponent][#childComponents[sourceComponent] + 1] = targetComponent
+            end
+            indegree[targetComponent] -= 1
+            if indegree[targetComponent] == 0 then
+                queue[#queue + 1] = targetComponent
+            end
+        end
+    end
+
+    local positions = {}
+    local nodeWidth, nodeHeight = 260, 100
+    local componentRadius, componentHeight, componentWidth = {}, {}, {}
+    local depth, rowHeights = {}, {}
+    local branchGap, rootGap, rowGap = 110, 150, 110
+
+    local function measureComponent(componentIndex, level)
+        depth[componentIndex] = level
+        local count = #components[componentIndex]
+        local radius = count > 1 and math.max(135, count * 46) or 0
+        componentRadius[componentIndex] = radius
+        componentHeight[componentIndex] = count > 1 and radius * 2 + nodeHeight or nodeHeight
+        componentWidth[componentIndex] = count > 1 and radius * 2 + nodeWidth or nodeWidth
+        rowHeights[level] = math.max(rowHeights[level] or 0, componentHeight[componentIndex])
+        for _, childIndex in ipairs(childComponents[componentIndex]) do
+            measureComponent(childIndex, level + 1)
+        end
+    end
+
+    local roots = {}
+    for index = 1, #components do
+        if not parentComponent[index] then
+            roots[#roots + 1] = index
+            measureComponent(index, 0)
+        end
+    end
+
+    local subtreeWidths = {}
+    local function measureTree(componentIndex)
+        local children = childComponents[componentIndex]
+        local childrenWidth = 0
+        for _, childIndex in ipairs(children) do
+            childrenWidth += measureTree(childIndex) + branchGap
+        end
+        if #children > 0 then
+            childrenWidth -= branchGap
+        end
+        subtreeWidths[componentIndex] = math.max(componentWidth[componentIndex], childrenWidth)
+        return subtreeWidths[componentIndex]
+    end
+
+    local maxDepth, rowY = 0, {}
+    for _, rootIndex in ipairs(roots) do
+        measureTree(rootIndex)
+    end
+    for _, level in pairs(depth) do
+        maxDepth = math.max(maxDepth, level)
+    end
+
+    local graphHeight, cursorY = 300, 90
+    for level = 0, maxDepth do
+        rowY[level] = cursorY
+        cursorY += (rowHeights[level] or nodeHeight) + rowGap
+    end
+    graphHeight = math.max(graphHeight, cursorY + 40)
+
+    local function placeTree(componentIndex, leftX)
+        local span = subtreeWidths[componentIndex]
+        local centerX = leftX + span / 2
+        local centerY = rowY[depth[componentIndex]] + rowHeights[depth[componentIndex]] / 2
+        local component = components[componentIndex]
+        local radius = componentRadius[componentIndex]
+        for memberIndex, nodeIndex in ipairs(component) do
+            local angle = #component > 1 and ((memberIndex - 1) / #component) * math.pi * 2 - math.pi / 2 or 0
+            positions[nodeIndex] = {
+                x = centerX + math.cos(angle) * radius,
+                y = centerY + math.sin(angle) * radius,
+            }
+        end
+
+        local children = childComponents[componentIndex]
+        local childrenWidth = 0
+        for _, childIndex in ipairs(children) do
+            childrenWidth += subtreeWidths[childIndex] + branchGap
+        end
+        if #children > 0 then
+            childrenWidth -= branchGap
+        end
+        local childX = centerX - childrenWidth / 2
+        for _, childIndex in ipairs(children) do
+            placeTree(childIndex, childX)
+            childX += subtreeWidths[childIndex] + branchGap
+        end
+    end
+
+    local totalRootWidth = 0
+    for _, rootIndex in ipairs(roots) do
+        totalRootWidth += subtreeWidths[rootIndex] + rootGap
+    end
+    if #roots > 0 then
+        totalRootWidth -= rootGap
+    end
+    local graphWidth = math.max(300, totalRootWidth + 300)
+    local rootX = 150
+    for _, rootIndex in ipairs(roots) do
+        placeTree(rootIndex, rootX)
+        rootX += subtreeWidths[rootIndex] + rootGap
+    end
+
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "MAS_LogicGraph"
+    screen.ResetOnSpawn = false
+    screen.DisplayOrder = 20
+    screen.Parent = playerGui
+    graphGui = screen
+
+    local background = Instance.new("Frame")
+    background.Name = "GraphWindow"
+    background.AnchorPoint = Vector2.new(0.5, 0.5)
+    -- A Refresh passes its live rect through graphPendingState; a normal open
+    -- prefers the saved rect so window size/pan/zoom survive executor sessions.
+    local layout = graphPendingState
+    graphPendingState = nil
+    if not layout and settings.graphRememberLayout then
+        layout = savedGraphLayout()
+    end
+    background.Position = (layout and layout.position) or UDim2.fromScale(0.5, 0.5)
+    background.Size = (layout and layout.size) or UDim2.new(0.9, 0, 0.85, 0)
+    background.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+    background.BackgroundTransparency = settings.graphBackgroundTransparency
+    background.BorderSizePixel = 0
+    background.Parent = screen
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 44)
+    header.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
+    header.Active = true
+    header.Parent = background
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -426, 1, 0)
+    title.Position = UDim2.fromOffset(12, 0)
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.new(1, 1, 1)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextTruncate = Enum.TextTruncate.AtEnd
+    title.Font = Enum.Font.Code
+    title.TextSize = 18
+    title.Text = ("Logic graph • %d nodes • scroll to zoom, drag to pan, corner to resize"):format(#graphNodes)
+    title.Parent = header
+    local baseTitle = title.Text
+
+    -- Windows caption-style close: flat until hovered, then the red bar with
+    -- a white X, filling the header height.
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(46, 44)
+    close.Position = UDim2.new(1, -46, 0, 0)
+    close.BackgroundColor3 = Color3.fromRGB(232, 17, 35)
+    close.BackgroundTransparency = 1
+    close.BorderSizePixel = 0
+    close.AutoButtonColor = false
+    close.Text = ""
+    close.Parent = header
+
+    -- Draw the X with two bars: the glyph is far too small at any text size.
+    local closeBars = {}
+    for _, rotation in ipairs({45, -45}) do
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.fromOffset(26, 2)
+        bar.AnchorPoint = Vector2.new(0.5, 0.5)
+        bar.Position = UDim2.fromScale(0.5, 0.5)
+        bar.Rotation = rotation
+        bar.BackgroundColor3 = Color3.fromRGB(235, 238, 245)
+        bar.BorderSizePixel = 0
+        bar.Parent = close
+        closeBars[#closeBars + 1] = bar
+    end
+    local function tintClose(color)
+        for _, bar in ipairs(closeBars) do
+            bar.BackgroundColor3 = color
+        end
+    end
+    close.MouseEnter:Connect(function()
+        close.BackgroundTransparency = 0
+        tintClose(Color3.new(1, 1, 1))
+    end)
+    close.MouseLeave:Connect(function()
+        close.BackgroundTransparency = 1
+        tintClose(Color3.fromRGB(235, 238, 245))
+    end)
+    close.Activated:Connect(function()
+        screen:Destroy()
+    end)
+
+    -- Chrome-style refresh as a matching caption button, left of Close.
+    local refresh = Instance.new("TextButton")
+    refresh.Size = UDim2.fromOffset(42, 44)
+    refresh.Position = UDim2.new(1, -88, 0, 0)
+    refresh.BackgroundColor3 = Color3.new(1, 1, 1)
+    refresh.BackgroundTransparency = 1
+    refresh.BorderSizePixel = 0
+    refresh.Text = ""
+    refresh.AutoButtonColor = false
+    refresh.Parent = header
+
+    local refreshIcon = Instance.new("ImageLabel")
+    refreshIcon.Size = UDim2.fromOffset(19, 19)
+    refreshIcon.Position = UDim2.fromScale(0.5, 0.5)
+    refreshIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+    refreshIcon.BackgroundTransparency = 1
+    refreshIcon.Image = "rbxassetid://10734933222"
+    refreshIcon.ImageColor3 = Color3.fromRGB(225, 233, 250)
+    refreshIcon.Parent = refresh
+
+    refresh.MouseEnter:Connect(function()
+        refresh.BackgroundTransparency = 0.9
+        refreshIcon.ImageColor3 = Color3.new(1, 1, 1)
+    end)
+    refresh.MouseLeave:Connect(function()
+        refresh.BackgroundTransparency = 1
+        refreshIcon.ImageColor3 = Color3.fromRGB(225, 233, 250)
+    end)
+
+    -- Node filters: block type plus a live "contains" text filter.
+    local kindNames = {}
+    local kindCounts = {}
+    local graphNodeEntries = {}
+    local graphWireFrames = {}
+    local graphFiltering = false
+    -- Global setting and an active search filter both decide wire visibility;
+    -- keeping this in one place makes the Settings toggle work on an open graph.
+    local function updateGraphWireVisibility()
+        for _, wire in ipairs(graphWireFrames) do
+            wire.Visible = settings.graphShowWires and not graphFiltering
+        end
+    end
+    local selectedKinds = {}
+    local applyGraphFilter
+    local syncTypeButton
+    local typeMenu, typeCatcher
+
+    local function closeTypeMenu()
+        if typeCatcher then
+            typeCatcher:Destroy()
+            typeCatcher = nil
+        end
+        if typeMenu then
+            typeMenu:Destroy()
+            typeMenu = nil
+        end
+    end
+
+    local searchHolder = Instance.new("Frame")
+    searchHolder.Size = UDim2.fromOffset(190, 28)
+    searchHolder.Position = UDim2.new(1, -286, 0.5, -14)
+    searchHolder.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    searchHolder.BorderSizePixel = 0
+    searchHolder.ZIndex = 2
+    searchHolder.Parent = header
+    local searchCorner = Instance.new("UICorner")
+    searchCorner.CornerRadius = UDim.new(0, 6)
+    searchCorner.Parent = searchHolder
+    local searchStroke = Instance.new("UIStroke")
+    searchStroke.Color = Color3.fromRGB(70, 82, 105)
+    searchStroke.Thickness = 1
+    searchStroke.Transparency = 0.1
+    searchStroke.Parent = searchHolder
+
+    local searchBox = Instance.new("TextBox")
+    searchBox.Name = "NodeSearch"
+    searchBox.Size = UDim2.new(1, -46, 1, 0)
+    searchBox.Position = UDim2.fromOffset(10, 0)
+    searchBox.BackgroundTransparency = 1
+    searchBox.Text = ""
+    searchBox.PlaceholderText = "Search…"
+    searchBox.PlaceholderColor3 = Color3.fromRGB(118, 130, 152)
+    searchBox.TextColor3 = Color3.fromRGB(228, 235, 248)
+    searchBox.TextSize = 14
+    searchBox.Font = Enum.Font.Gotham
+    searchBox.TextXAlignment = Enum.TextXAlignment.Left
+    searchBox.ClearTextOnFocus = false
+    searchBox.ZIndex = 3
+    searchBox.Parent = searchHolder
+
+    -- The syntax help lives behind a [?] button, so the placeholder stays short
+    -- and the box can never overflow into the refresh button.
+    local helpPopup, helpCatcher
+    local function closeHelp()
+        if helpCatcher then
+            helpCatcher:Destroy()
+            helpCatcher = nil
+        end
+        if helpPopup then
+            helpPopup:Destroy()
+            helpPopup = nil
+        end
+    end
+
+    local helpButton = Instance.new("TextButton")
+    helpButton.Name = "SearchHelp"
+    helpButton.Size = UDim2.fromOffset(18, 18)
+    helpButton.Position = UDim2.new(1, -22, 0.5, -9)
+    helpButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+    helpButton.BorderSizePixel = 0
+    helpButton.Text = "?"
+    helpButton.TextColor3 = Color3.fromRGB(200, 215, 240)
+    helpButton.Font = Enum.Font.GothamBold
+    helpButton.TextSize = 12
+    helpButton.AutoButtonColor = false
+    helpButton.ZIndex = 3
+    helpButton.Parent = searchHolder
+    local helpCorner = Instance.new("UICorner")
+    helpCorner.CornerRadius = UDim.new(1, 0)
+    helpCorner.Parent = helpButton
+    helpButton.MouseEnter:Connect(function()
+        helpButton.BackgroundColor3 = Color3.fromRGB(60, 80, 112)
+    end)
+    helpButton.MouseLeave:Connect(function()
+        helpButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+    end)
+
+    local function openHelp()
+        closeHelp()
+        helpCatcher = Instance.new("TextButton")
+        helpCatcher.Name = "SearchHelpCatcher"
+        helpCatcher.Size = UDim2.fromScale(1, 1)
+        helpCatcher.BackgroundTransparency = 1
+        helpCatcher.Text = ""
+        helpCatcher.AutoButtonColor = false
+        helpCatcher.ZIndex = 58
+        helpCatcher.Parent = screen
+        helpCatcher.Activated:Connect(closeHelp)
+
+        helpPopup = Instance.new("Frame")
+        helpPopup.Name = "SearchHelpPopup"
+        helpPopup.AnchorPoint = Vector2.new(1, 0)
+        helpPopup.Position = UDim2.new(1, -16, 0, 58)
+        helpPopup.Size = UDim2.fromOffset(340, 142)
+        helpPopup.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+        helpPopup.BorderSizePixel = 0
+        helpPopup.ZIndex = 60
+        helpPopup.Parent = background
+        local popupCorner = Instance.new("UICorner")
+        popupCorner.CornerRadius = UDim.new(0, 8)
+        popupCorner.Parent = helpPopup
+        local popupStroke = Instance.new("UIStroke")
+        popupStroke.Color = Color3.fromRGB(70, 82, 105)
+        popupStroke.Thickness = 1
+        popupStroke.Transparency = 0.15
+        popupStroke.Parent = helpPopup
+
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, -24, 0, 18)
+        titleLabel.Position = UDim2.fromOffset(12, 10)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "Search help"
+        titleLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
+        titleLabel.Font = Enum.Font.GothamBold
+        titleLabel.TextSize = 13
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+        titleLabel.ZIndex = 61
+        titleLabel.Parent = helpPopup
+
+        local body = Instance.new("TextLabel")
+        body.Size = UDim2.new(1, -24, 1, -38)
+        body.Position = UDim2.fromOffset(12, 30)
+        body.BackgroundTransparency = 1
+        body.Text = table.concat({
+            '<font color="#68DDF5">text</font>  matches a block kind and its payload.',
+            '<font color="#68DDF5">signal:9201,9203</font>  blocks that send or receive those ids.',
+            '<font color="#68DDF5">signal:9201 luck</font>  ids plus payload text.',
+            '<font color="#68DDF5">All types</font>  tick several kinds; All types clears.',
+        }, "\n\n")
+        body.TextColor3 = Color3.fromRGB(198, 208, 226)
+        body.Font = Enum.Font.Gotham
+        body.TextSize = 12
+        body.TextXAlignment = Enum.TextXAlignment.Left
+        body.TextYAlignment = Enum.TextYAlignment.Top
+        body.TextWrapped = true
+        body.RichText = true
+        body.ZIndex = 61
+        body.Parent = helpPopup
+    end
+
+    helpButton.Activated:Connect(function()
+        if helpPopup then
+            closeHelp()
+        else
+            openHelp()
+        end
+    end)
+
+    -- Block-type filter with a small menu; "All types" clears it.
+    local typeButton = Instance.new("TextButton")
+    typeButton.Name = "TypeFilter"
+    typeButton.Size = UDim2.fromOffset(116, 28)
+    typeButton.Position = UDim2.new(1, -410, 0.5, -14)
+    typeButton.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    typeButton.BorderSizePixel = 0
+    typeButton.Text = "All types"
+    typeButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+    typeButton.Font = Enum.Font.Gotham
+    typeButton.TextSize = 14
+    typeButton.TextTruncate = Enum.TextTruncate.AtEnd
+    typeButton.AutoButtonColor = false
+    typeButton.ZIndex = 2
+    typeButton.Parent = header
+    local typeCorner = Instance.new("UICorner")
+    typeCorner.CornerRadius = UDim.new(0, 6)
+    typeCorner.Parent = typeButton
+    local typeStroke = Instance.new("UIStroke")
+    typeStroke.Color = Color3.fromRGB(70, 82, 105)
+    typeStroke.Thickness = 1
+    typeStroke.Transparency = 0.1
+    typeStroke.Parent = typeButton
+
+    syncTypeButton = function()
+        local selected, onlyKind = 0, nil
+        for kind in pairs(selectedKinds) do
+            selected = selected + 1
+            onlyKind = kind
+        end
+        if selected == 0 then
+            typeButton.Text = "All types"
+            typeButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+        elseif selected == 1 then
+            typeButton.Text = #onlyKind > 14 and (onlyKind:sub(1, 13) .. "…") or onlyKind
+            typeButton.TextColor3 = Color3.new(1, 1, 1)
+        else
+            typeButton.Text = ("%d types"):format(selected)
+            typeButton.TextColor3 = Color3.new(1, 1, 1)
+        end
+    end
+
+    local function openTypeMenu()
+        closeTypeMenu()
+        local rows = #kindNames + 1
+        local menuHeight = math.min(rows, 10) * 30 + 8
+        local catcher = Instance.new("TextButton")
+        catcher.Name = "TypeMenuCatcher"
+        catcher.Size = UDim2.fromScale(1, 1)
+        catcher.BackgroundTransparency = 1
+        catcher.Text = ""
+        catcher.ZIndex = 38
+        catcher.AutoButtonColor = false
+        catcher.Parent = screen
+        catcher.Activated:Connect(closeTypeMenu)
+        typeCatcher = catcher
+
+        local menu = Instance.new("ScrollingFrame")
+        menu.Name = "TypeFilterMenu"
+        menu.Position = UDim2.new(1, -410, 0, 40)
+        menu.Size = UDim2.fromOffset(198, menuHeight)
+        menu.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
+        menu.BackgroundTransparency = 0.02
+        menu.BorderSizePixel = 0
+        menu.ScrollBarThickness = 5
+        menu.ScrollBarImageColor3 = Color3.fromRGB(90, 105, 130)
+        menu.CanvasSize = UDim2.fromOffset(0, rows * 30 + 8)
+        menu.ZIndex = 39
+        menu.Parent = header
+        typeMenu = menu
+
+        local menuCorner = Instance.new("UICorner")
+        menuCorner.CornerRadius = UDim.new(0, 6)
+        menuCorner.Parent = menu
+        local menuStroke = Instance.new("UIStroke")
+        menuStroke.Color = Color3.fromRGB(70, 82, 105)
+        menuStroke.Thickness = 1
+        menuStroke.Transparency = 0.05
+        menuStroke.Parent = menu
+
+        local padding = Instance.new("UIPadding")
+        padding.PaddingLeft = UDim.new(0, 4)
+        padding.PaddingRight = UDim.new(0, 4)
+        padding.PaddingTop = UDim.new(0, 4)
+        padding.Parent = menu
+
+        local rowGroup = Instance.new("Frame")
+        rowGroup.Name = "TypeRows"
+        rowGroup.Size = UDim2.fromScale(1, 1)
+        rowGroup.BackgroundTransparency = 1
+        rowGroup.Parent = menu
+
+        local function refreshRows()
+            for _, child in ipairs(rowGroup:GetChildren()) do
+                child:Destroy()
+            end
+            local anySelected = next(selectedKinds) ~= nil
+            local function addRow(rowIndex, label, kind)
+                local ticked = kind == nil and not anySelected or (kind ~= nil and selectedKinds[kind] == true)
+                local baseColor = ticked and Color3.fromRGB(46, 60, 84) or Color3.fromRGB(24, 29, 40)
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, -8, 0, 28)
+                row.Position = UDim2.fromOffset(0, (rowIndex - 1) * 30)
+                row.BackgroundColor3 = baseColor
+                row.BorderSizePixel = 0
+                row.Text = ""
+                row.AutoButtonColor = false
+                row.ZIndex = 40
+                row.Parent = rowGroup
+
+                local box = Instance.new("Frame")
+                box.Size = UDim2.fromOffset(14, 14)
+                box.Position = UDim2.fromOffset(6, 7)
+                box.BackgroundColor3 = ticked and Color3.fromRGB(82, 146, 255) or Color3.fromRGB(15, 19, 27)
+                box.BorderSizePixel = 0
+                box.ZIndex = 41
+                box.Parent = row
+                local boxCorner = Instance.new("UICorner")
+                boxCorner.CornerRadius = UDim.new(0, 3)
+                boxCorner.Parent = box
+                local boxStroke = Instance.new("UIStroke")
+                boxStroke.Color = ticked and Color3.fromRGB(150, 190, 255) or Color3.fromRGB(92, 106, 132)
+                boxStroke.Thickness = 1
+                boxStroke.Parent = box
+                if ticked then
+                    local shortBar = Instance.new("Frame")
+                    shortBar.Size = UDim2.fromOffset(5, 2)
+                    shortBar.AnchorPoint = Vector2.new(0.5, 0.5)
+                    shortBar.Position = UDim2.fromScale(0.34, 0.6)
+                    shortBar.Rotation = 45
+                    shortBar.BackgroundColor3 = Color3.new(1, 1, 1)
+                    shortBar.BorderSizePixel = 0
+                    shortBar.ZIndex = 42
+                    shortBar.Parent = box
+                    local longBar = Instance.new("Frame")
+                    longBar.Size = UDim2.fromOffset(8, 2)
+                    longBar.AnchorPoint = Vector2.new(0.5, 0.5)
+                    longBar.Position = UDim2.fromScale(0.62, 0.46)
+                    longBar.Rotation = -45
+                    longBar.BackgroundColor3 = Color3.new(1, 1, 1)
+                    longBar.BorderSizePixel = 0
+                    longBar.ZIndex = 42
+                    longBar.Parent = box
+                end
+
+                local text = Instance.new("TextLabel")
+                text.Size = UDim2.new(1, -30, 1, 0)
+                text.Position = UDim2.fromOffset(26, 0)
+                text.BackgroundTransparency = 1
+                text.Text = label
+                text.TextXAlignment = Enum.TextXAlignment.Left
+                text.TextColor3 = ticked and Color3.new(1, 1, 1) or Color3.fromRGB(215, 224, 240)
+                text.Font = Enum.Font.Gotham
+                text.TextSize = 14
+                text.TextTruncate = Enum.TextTruncate.AtEnd
+                text.ZIndex = 41
+                text.Parent = row
+
+                row.MouseEnter:Connect(function()
+                    row.BackgroundColor3 = Color3.fromRGB(42, 52, 72)
+                end)
+                row.MouseLeave:Connect(function()
+                    row.BackgroundColor3 = baseColor
+                end)
+                row.Activated:Connect(function()
+                    if kind == nil then
+                        selectedKinds = {}
+                    elseif selectedKinds[kind] then
+                        selectedKinds[kind] = nil
+                    else
+                        selectedKinds[kind] = true
+                    end
+                    syncTypeButton()
+                    refreshRows()
+                    if applyGraphFilter then
+                        applyGraphFilter()
+                    end
+                end)
+            end
+
+            addRow(1, ("All types  (%d)"):format(#graphNodeEntries), nil)
+            for optionIndex, kind in ipairs(kindNames) do
+                addRow(optionIndex + 1, ("%s  (%d)"):format(kind, kindCounts[kind] or 0), kind)
+            end
+        end
+
+        refreshRows()
+    end
+
+    typeButton.Activated:Connect(function()
+        if typeMenu then
+            closeTypeMenu()
+        else
+            openTypeMenu()
+        end
+    end)
+    if type(masInterpreter) == "table" then
+        masInterpreter.openGraphFilters = openTypeMenu
+    end
+    typeButton.MouseEnter:Connect(function()
+        typeButton.BackgroundColor3 = Color3.fromRGB(34, 41, 56)
+    end)
+    typeButton.MouseLeave:Connect(function()
+        typeButton.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    end)
+
+    local viewport = Instance.new("Frame")
+    viewport.Position = UDim2.fromOffset(0, 44)
+    viewport.Size = UDim2.new(1, 0, 1, -44)
+    viewport.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+    local canvasTint = Instance.new("UIGradient")
+    canvasTint.Rotation = 90
+    canvasTint.Color = ColorSequence.new(Color3.fromRGB(27, 33, 47), Color3.fromRGB(12, 15, 22))
+    canvasTint.Parent = viewport
+    viewport.ClipsDescendants = true
+    viewport.Active = true
+    viewport.Parent = background
+
+    local resizeGrip = Instance.new("TextButton")
+    resizeGrip.Name = "ResizeGrip"
+    resizeGrip.Size = UDim2.fromOffset(26, 26)
+    resizeGrip.AnchorPoint = Vector2.new(1, 1)
+    resizeGrip.Position = UDim2.new(1, -2, 1, -2)
+    resizeGrip.BackgroundColor3 = Color3.fromRGB(70, 85, 115)
+    resizeGrip.BackgroundTransparency = 0.15
+    resizeGrip.Text = "◢"
+    resizeGrip.TextColor3 = Color3.new(1, 1, 1)
+    resizeGrip.TextSize = 18
+    resizeGrip.Font = Enum.Font.Code
+    resizeGrip.ZIndex = 30
+    resizeGrip.Parent = background
+
+    local gripStroke = Instance.new("UIStroke")
+    gripStroke.Color = Color3.fromRGB(225, 235, 255)
+    gripStroke.Transparency = 0.55
+    gripStroke.Thickness = 1
+    gripStroke.Parent = resizeGrip
+    resizeGrip.MouseEnter:Connect(function()
+        resizeGrip.BackgroundColor3 = Color3.fromRGB(95, 115, 155)
+    end)
+    resizeGrip.MouseLeave:Connect(function()
+        resizeGrip.BackgroundColor3 = Color3.fromRGB(70, 85, 115)
+    end)
+
+    local content = Instance.new("Frame")
+    content.Name = "GraphContent"
+    content.Size = UDim2.fromOffset(graphWidth, graphHeight)
+    content.Position = (layout and layout.contentPosition) or UDim2.fromOffset(40, 40)
+    content.BackgroundTransparency = 1
+    content.Parent = viewport
+    local scale = Instance.new("UIScale")
+    scale.Scale = (layout and layout.scale) or 1
+    scale.Parent = content
+    graphCurrent = {
+        background = background,
+        content = content,
+        scale = scale,
+        updateWireVisibility = updateGraphWireVisibility,
+    }
+
+    -- Constellation backdrop: a few drifting dots linked to close neighbours,
+    -- drawn behind the canvas so the graph is not a flat dark rectangle.
+    local constellation = Instance.new("Frame")
+    constellation.Name = "Constellation"
+    constellation.Size = UDim2.fromScale(1, 1)
+    constellation.BackgroundTransparency = 1
+    -- Global ZIndexBehaviour: 0 would sit under the opaque window background.
+    constellation.ZIndex = 1
+    constellation.Parent = viewport
+
+    local GRID_COLUMNS = 10
+    local GRID_ROWS = 4
+    local DOT_COUNT = GRID_COLUMNS * GRID_ROWS
+    local MAX_LINKS = 40
+    local constellationDots = {}
+    local constellationLines = {}
+    local constellationRandom = Random.new()
+    for index = 1, DOT_COUNT do
+        local dot = Instance.new("Frame")
+        local dotSize = index % 6 == 0 and 4 or 3
+        dot.Size = UDim2.fromOffset(dotSize, dotSize)
+        dot.AnchorPoint = Vector2.new(0.5, 0.5)
+        dot.BackgroundColor3 = Color3.fromRGB(150, 172, 205)
+        dot.BackgroundTransparency = 0.3 + constellationRandom:NextNumber() * 0.3
+        dot.BorderSizePixel = 0
+        dot.ZIndex = 1
+        dot.Parent = constellation
+        local angle = constellationRandom:NextNumber(0, math.pi * 2)
+        local speed = 0.0016 + constellationRandom:NextNumber() * 0.0026
+        local column = (index - 1) % GRID_COLUMNS
+        local row = math.floor((index - 1) / GRID_COLUMNS)
+        constellationDots[index] = {
+            frame = dot,
+            x = (column + 0.15 + constellationRandom:NextNumber() * 0.7) / GRID_COLUMNS,
+            y = (row + 0.15 + constellationRandom:NextNumber() * 0.7) / GRID_ROWS,
+            vx = math.cos(angle) * speed,
+            vy = math.sin(angle) * speed,
+        }
+    end
+
+    local function constellationLine(index)
+        local line = constellationLines[index]
+        if not line then
+            line = Instance.new("Frame")
+            line.AnchorPoint = Vector2.new(0, 0.5)
+            line.BorderSizePixel = 0
+            line.BackgroundColor3 = Color3.fromRGB(140, 165, 205)
+            line.ZIndex = 1
+            line.Parent = constellation
+            constellationLines[index] = line
+        end
+        return line
+    end
+
+    local constellationClock = 0
+    local constellationConnection = game:GetService("RunService").Heartbeat:Connect(function()
+        local now = os.clock()
+        if not settings.graphAnimateBackground then
+            constellationClock = now
+            return
+        end
+        local step = now - constellationClock
+        if step < 0.05 then
+            return
+        end
+        constellationClock = now
+        local size = viewport.AbsoluteSize
+        if size.X < 2 or size.Y < 2 then
+            return
+        end
+        step = math.min(step, 0.25)
+        local aspect = size.X / size.Y
+        for _, dot in ipairs(constellationDots) do
+            dot.x = dot.x + dot.vx * step
+            dot.y = dot.y + dot.vy * step
+            if dot.x < 0 then
+                dot.x, dot.vx = 0, -dot.vx
+            elseif dot.x > 1 then
+                dot.x, dot.vx = 1, -dot.vx
+            end
+            if dot.y < 0 then
+                dot.y, dot.vy = 0, -dot.vy
+            elseif dot.y > 1 then
+                dot.y, dot.vy = 1, -dot.vy
+            end
+            dot.frame.Position = UDim2.fromScale(dot.x, dot.y)
+        end
+
+        local used = 0
+        local linked = {}
+        for first = 1, DOT_COUNT do
+            local a = constellationDots[first]
+            local nearest, nearestDistance = nil, math.huge
+            for other = 1, DOT_COUNT do
+                if other ~= first then
+                    local b = constellationDots[other]
+                    local dx = (a.x - b.x) * aspect
+                    local dy = a.y - b.y
+                    local distance = math.sqrt(dx * dx + dy * dy)
+                    if distance < nearestDistance then
+                        nearest, nearestDistance = other, distance
+                    end
+                end
+            end
+            local candidates = {
+                { index = nearest, distance = nearestDistance },
+            }
+            for _, candidate in ipairs(candidates) do
+                local second = candidate.index
+                if second and second > first and used < MAX_LINKS then
+                    local key = first * 1000 + second
+                    if not linked[key] then
+                        linked[key] = true
+                        used = used + 1
+                        local b = constellationDots[second]
+                        local x1, y1 = a.x * size.X, a.y * size.Y
+                        local x2, y2 = b.x * size.X, b.y * size.Y
+                        local length = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+                        local line = constellationLine(used)
+                        line.Visible = length >= 1
+                        line.Position = UDim2.fromOffset(x1, y1)
+                        line.Size = UDim2.fromOffset(math.max(length, 1), 1)
+                        line.Rotation = math.deg(math.atan2(y2 - y1, x2 - x1))
+                        line.BackgroundTransparency = 0.7 + 0.18 * math.min(candidate.distance, 1)
+                    end
+                end
+            end
+        end
+        for index = used + 1, #constellationLines do
+            constellationLines[index].Visible = false
+        end
+    end)
+
+    -- Rebuild from the current workspace state without losing the window rect
+    -- or the current pan/zoom, since a build keeps changing while it is open.
+    refresh.Activated:Connect(function()
+        refreshLogicGraph()
+    end)
+
+    local function addSegment(x1, y1, x2, y2, thickness)
+        local dx, dy = x2 - x1, y2 - y1
+        local length = math.sqrt(dx * dx + dy * dy)
+        if length < 1 then
+            return
+        end
+        local line = Instance.new("Frame")
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = Color3.fromRGB(65, 205, 220)
+        line.AnchorPoint = Vector2.new(0.5, 0.5)
+        line.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+        line.Size = UDim2.fromOffset(length, thickness or 3)
+        line.Rotation = math.deg(math.atan2(dy, dx))
+        line.Visible = settings.graphShowWires
+        line.Parent = content
+        graphWireFrames[#graphWireFrames + 1] = line
+    end
+
+    for sourceIndex, targets in ipairs(adjacency) do
+        local sourcePosition = positions[sourceIndex]
+        for _, targetIndex in ipairs(targets) do
+            local targetPosition = positions[targetIndex]
+            if sourceIndex == targetIndex then
+                local radius = 48
+                local previousX, previousY
+                for step = 0, 12 do
+                    local angle = (step / 12) * math.pi * 2
+                    local x = sourcePosition.x + math.cos(angle) * radius
+                    local y = sourcePosition.y - 42 + math.sin(angle) * radius
+                    if previousX then
+                        addSegment(previousX, previousY, x, y, 3)
+                    end
+                    previousX, previousY = x, y
+                end
+            else
+                local dx = targetPosition.x - sourcePosition.x
+                local dy = targetPosition.y - sourcePosition.y
+                local length = math.sqrt(dx * dx + dy * dy)
+                if length > 0 then
+                    local ux, uy = dx / length, dy / length
+                    local startX = sourcePosition.x + ux * (nodeWidth / 2)
+                    local startY = sourcePosition.y + uy * (nodeHeight / 2)
+                    local endX = targetPosition.x - ux * (nodeWidth / 2)
+                    local endY = targetPosition.y - uy * (nodeHeight / 2)
+                    addSegment(startX, startY, endX, endY, 3)
+                    local arrowLength, arrowWidth = 13, 7
+                    addSegment(endX, endY, endX - ux * arrowLength - uy * arrowWidth,
+                        endY - uy * arrowLength + ux * arrowWidth, 3)
+                    addSegment(endX, endY, endX - ux * arrowLength + uy * arrowWidth,
+                        endY - uy * arrowLength - ux * arrowWidth, 3)
+                end
+            end
+        end
+    end
+
+    -- One shared card for the (i) buttons: it lists the signals a node listens
+    -- to and the signals it sends, without cluttering every node.
+    local signalCard = Instance.new("Frame")
+    signalCard.Name = "SignalCard"
+    signalCard.Size = UDim2.fromOffset(210, 64)
+    signalCard.BackgroundColor3 = Color3.fromRGB(16, 21, 31)
+    signalCard.BackgroundTransparency = 0.02
+    signalCard.BorderSizePixel = 0
+    signalCard.Visible = false
+    signalCard.ZIndex = 45
+    -- Parented to the screen, not the canvas: the card must not shrink with the
+    -- graph zoom, and it never gets clipped by the viewport.
+    signalCard.Parent = screen
+    local cardCorner = Instance.new("UICorner")
+    cardCorner.CornerRadius = UDim.new(0, 6)
+    cardCorner.Parent = signalCard
+    local cardStroke = Instance.new("UIStroke")
+    cardStroke.Color = Color3.fromRGB(65, 205, 220)
+    cardStroke.Thickness = 1
+    cardStroke.Transparency = 0.35
+    cardStroke.Parent = signalCard
+    local cardTitle = Instance.new("TextLabel")
+    cardTitle.Size = UDim2.new(1, -20, 0, 18)
+    cardTitle.Position = UDim2.fromOffset(10, 6)
+    cardTitle.BackgroundTransparency = 1
+    cardTitle.Font = Enum.Font.Code
+    cardTitle.TextSize = 13
+    cardTitle.TextColor3 = Color3.fromRGB(120, 225, 240)
+    cardTitle.TextXAlignment = Enum.TextXAlignment.Left
+    -- Child ZIndex must sit above the card frame (45), otherwise the labels
+    -- render behind their own background and the card looks empty.
+    cardTitle.ZIndex = 46
+    cardTitle.Parent = signalCard
+    local cardBody = Instance.new("TextLabel")
+    cardBody.Position = UDim2.fromOffset(10, 24)
+    cardBody.BackgroundTransparency = 1
+    cardBody.Font = Enum.Font.Code
+    cardBody.TextSize = 11
+    cardBody.TextColor3 = Color3.fromRGB(190, 214, 230)
+    cardBody.TextXAlignment = Enum.TextXAlignment.Left
+    cardBody.TextYAlignment = Enum.TextYAlignment.Top
+    cardBody.TextWrapped = true
+    cardBody.ZIndex = 46
+    cardBody.Parent = signalCard
+
+    local function showSignalCard(node, frame)
+        local inputs = {}
+        for _, id in ipairs(getClassIds(node.part)) do
+            inputs[#inputs + 1] = tostring(id)
+        end
+        local outputs = {}
+        for _, id in ipairs(node.outputSignalIds) do
+            outputs[#outputs + 1] = tostring(id)
+        end
+        local inText = #inputs > 0 and table.concat(inputs, ", ") or "none"
+        local outText = #outputs > 0 and table.concat(outputs, ", ") or "none"
+        cardTitle.Text = node.part.Name
+        cardBody.Text = "In   " .. inText .. "\nOut  " .. outText
+        local lineCount = math.ceil(#inText / 30) + math.ceil(#outText / 30)
+        local cardHeight = 34 + math.max(2, lineCount) * 14
+        signalCard.Size = UDim2.fromOffset(210, cardHeight)
+        cardBody.Size = UDim2.new(1, -20, 0, cardHeight - 30)
+        local bounds = background.AbsolutePosition
+        local limitX = bounds.X + background.AbsoluteSize.X - 218
+        local limitY = bounds.Y + background.AbsoluteSize.Y - cardHeight - 8
+        local left = frame.AbsolutePosition.X + frame.AbsoluteSize.X + 8
+        local top = frame.AbsolutePosition.Y
+        if left > limitX then
+            left = frame.AbsolutePosition.X - 218
+        end
+        -- The graph can be queried before its first layout pass, when the
+        -- window still reports a zero size; keep the clamp range valid.
+        left = math.clamp(left, bounds.X + 8, math.max(bounds.X + 8, limitX))
+        top = math.clamp(top, bounds.Y + 50, math.max(bounds.Y + 50, limitY))
+        signalCard.Position = UDim2.fromOffset(left, top)
+        signalCard.Visible = true
+    end
+
+    local function teleportToNode(node)
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not root or not node.part then
+            return
+        end
+        root.CFrame = node.part.CFrame * CFrame.new(0, 3, 5)
+    end
+
+    local signalCardNode
+    -- Only a click on the empty canvas closes the card; node clicks leave it
+    -- alone so the (i) button can toggle it without a race.
+    content.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            signalCard.Visible = false
+        end
+    end)
+
+    for index, node in ipairs(graphNodes) do
+        local nodeFrame = Instance.new("Frame")
+        nodeFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+        nodeFrame.Position = UDim2.fromOffset(positions[index].x, positions[index].y)
+        nodeFrame.Size = UDim2.fromOffset(nodeWidth, nodeHeight)
+        nodeFrame.BackgroundColor3 = COLORS[tonumber(node.data[1])] or Color3.fromRGB(55, 65, 85)
+        nodeFrame.BackgroundTransparency = 0.04
+        nodeFrame.BorderSizePixel = 0
+        nodeFrame.ZIndex = 2
+        nodeFrame.Parent = content
+
+        local outline = Instance.new("UIStroke")
+        outline.Color = Color3.fromRGB(225, 235, 255)
+        outline.Transparency = 0.15
+        outline.Thickness = 2
+        outline.Parent = nodeFrame
+
+        local opcode = tonumber(node.data[1])
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Size = UDim2.new(1, -10, 0, 24)
+        nameLabel.Position = UDim2.fromOffset(5, 2)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.TextColor3 = Color3.new(1, 1, 1)
+        nameLabel.TextTransparency = 0
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+        nameLabel.TextStrokeTransparency = 0
+        nameLabel.Font = Enum.Font.Code
+        nameLabel.TextSize = 18
+        nameLabel.Text = opcode == 101 and "CommandExecutor" or node.part.Name
+        -- The node frame is ZIndex 2, so a default-ZIndex label would render
+        -- behind the frame's background and appear as a faint ghost.
+        nameLabel.ZIndex = 3
+        nameLabel.Parent = nodeFrame
+
+        -- Quick actions in the top-right corner: (i) lists the node signal ids
+        -- and TP drops the character next to the block in the world.
+        local function makeNodeButton(text, offsetX, textSize)
+            local button = Instance.new("TextButton")
+            button.Size = UDim2.fromOffset(16, 16)
+            button.Position = UDim2.new(1, offsetX, 0, 5)
+            button.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+            button.BackgroundTransparency = 0.15
+            button.BorderSizePixel = 0
+            button.Text = text
+            button.TextColor3 = Color3.fromRGB(206, 220, 240)
+            button.Font = Enum.Font.GothamBold
+            button.TextSize = textSize
+            button.AutoButtonColor = false
+            button.ZIndex = 4
+            button.Parent = nodeFrame
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 4)
+            corner.Parent = button
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = Color3.fromRGB(120, 150, 190)
+            stroke.Thickness = 1
+            stroke.Transparency = 0.5
+            stroke.Parent = button
+            button.MouseEnter:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(48, 62, 88)
+            end)
+            button.MouseLeave:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+            end)
+            return button
+        end
+
+        local infoButton = makeNodeButton("i", -40, 11)
+        infoButton.Name = "NodeInfo"
+        infoButton.Activated:Connect(function()
+            if signalCard.Visible and signalCardNode == nodeFrame then
+                signalCard.Visible = false
+            else
+                signalCardNode = nodeFrame
+                showSignalCard(node, nodeFrame)
+            end
+        end)
+
+
+        local teleportButton = makeNodeButton("TP", -21, 8)
+        teleportButton.Name = "NodeTeleport"
+        teleportButton.Activated:Connect(function()
+            teleportToNode(node)
+        end)
+
+        -- Any block that feeds at least one signal gets a details button, not
+        -- just prompts and sequencers.
+        local hasOutput = type(node.outputSignalIds) == "table" and #node.outputSignalIds > 0
+        local hasDropdown = opcode == 7 or opcode == 103 or hasOutput
+        local compactToggle = hasDropdown and opcode ~= 7 and opcode ~= 103
+        -- Every block type gets its own dark "code" box so the payload reads
+        -- consistently instead of only command/logic nodes having one.
+        local detailBackground = Instance.new("Frame")
+        detailBackground.Name = opcode == 101 and "CommandCodeBackground" or "LogicDetailBackground"
+        detailBackground.Position = UDim2.fromOffset(5, 25)
+        detailBackground.Size = UDim2.new(1, -10, 1, -30)
+        detailBackground.BackgroundColor3 = Color3.fromRGB(5, 13, 11)
+        detailBackground.BackgroundTransparency = 0.02
+        detailBackground.BorderSizePixel = 0
+        detailBackground.ZIndex = 2
+        detailBackground.Parent = nodeFrame
+
+        local detail = Instance.new("TextLabel")
+        detail.Size = UDim2.new(1, -10, 1, -32)
+        detail.Position = UDim2.fromOffset(5, 28)
+        detail.BackgroundTransparency = 1
+        detail.ZIndex = 3
+        detail.TextColor3 = Color3.new(1, 1, 1)
+        detail.TextWrapped = true
+        detail.TextTruncate = Enum.TextTruncate.AtEnd
+        detail.TextStrokeColor3 = Color3.new(0, 0, 0)
+        detail.TextStrokeTransparency = 0
+        detail.Font = Enum.Font.Code
+        detail.TextSize = 13
+        detail.RichText = true
+        local detailText, detailLineCount = formatGraphDetail(node.data)
+        detail.Text = detailText
+        if opcode == 101 then
+            -- Commands read as code: start at the left margin so wrapped lines
+            -- stack under each other instead of being centred line by line.
+            detail.Position = UDim2.fromOffset(10, 28)
+            detail.Size = UDim2.new(1, -20, 1, -34)
+            detail.TextXAlignment = Enum.TextXAlignment.Left
+        end
+        detail.Parent = nodeFrame
+
+        -- Long commands get a chevron that grows the node to show every line.
+        local expandButton
+        if opcode == 101 and (detailLineCount or 0) > 5 then
+            expandButton = makeNodeButton("▼", -59, 10)
+            expandButton.Name = "NodeExpand"
+
+            local expanded = false
+            expandButton.Activated:Connect(function()
+                expanded = not expanded
+                local height = 100
+                if expanded then
+                    height = math.clamp(36 + (detailLineCount or 1) * 16, 100, 520)
+                end
+                nodeFrame.Size = UDim2.fromOffset(nodeWidth, height)
+                nodeFrame.ZIndex = expanded and 40 or 2
+                detailBackground.Size = UDim2.new(1, -10, 1, -30)
+                detail.Size = UDim2.new(1, -20, 1, -34)
+                detail.TextTruncate = expanded and Enum.TextTruncate.None
+                    or Enum.TextTruncate.AtEnd
+                expandButton.Text = expanded and "▲" or "▼"
+            end)
+        end
+
+        if hasDropdown then
+            local toggle = Instance.new("TextButton")
+            toggle.Name = "DetailsDropdown"
+            if compactToggle then
+                -- Blocks that already print their payload keep it visible; the
+                -- button shrinks to a corner chevron that opens the full list.
+                detail.Size = UDim2.new(1, -46, 1, -32)
+                detail.Position = UDim2.fromOffset(23, 28)
+                toggle.Size = UDim2.fromOffset(18, 18)
+                toggle.AnchorPoint = Vector2.new(1, 1)
+                toggle.Position = UDim2.new(1, -5, 1, -5)
+                toggle.TextSize = 12
+                toggle.Text = "▼"
+            else
+                detail.Visible = false
+                toggle.Size = UDim2.new(1, -10, 0, 28)
+                toggle.Position = UDim2.fromOffset(5, 58)
+                toggle.TextSize = 14
+                toggle.Text = "Show details  ▼"
+            end
+            toggle.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+            toggle.BackgroundTransparency = compactToggle and 0.1 or 0
+            toggle.BorderSizePixel = 0
+            toggle.TextColor3 = Color3.fromRGB(225, 235, 255)
+            toggle.Font = Enum.Font.Code
+            toggle.ZIndex = 4
+            toggle.Parent = nodeFrame
+
+            local items = {}
+            if opcode == 103 then
+                local steps = type(node.data[2]) == "table" and node.data[2] or {}
+                for stepIndex, step in ipairs(steps) do
+                    if type(step) == "table" then
+                        items[#items + 1] = ("Step %d  •  %ss  →  signal %s")
+                            :format(stepIndex, tostring(step[1] or 0), tostring(step[2] or 0))
+                    else
+                        items[#items + 1] = ("Step %d  •  %s"):format(stepIndex, tostring(step))
+                    end
+                end
+                if #items == 0 then
+                    items[1] = "No sequence steps"
+                end
+            elseif opcode == 7 then
+                local labels = {"Prompt class", "Fire signal", "Action text", "Object text",
+                    "Max distance", "Hold duration", "Cooldown", "Key"}
+                for fieldIndex, label in ipairs(labels) do
+                    items[#items + 1] = label .. ": " .. tostring(node.data[fieldIndex + 1] or "—")
+                end
+            elseif opcode == 200 then
+                local buttons = type(node.data[3]) == "table" and node.data[3] or {}
+                for buttonIndex, button in ipairs(buttons) do
+                    if type(button) == "table" then
+                        local label = tostring(button.t or ("Button " .. buttonIndex)):gsub("[\r\n]+", " ")
+                        items[#items + 1] = ("Button %d  •  %s"):format(buttonIndex, label)
+                        items[#items + 1] = ("Signal  •  %s"):format(button.sI ~= nil and tostring(button.sI) or "none")
+                    end
+                end
+                if #items == 0 then
+                    items[1] = "No GUI buttons"
+                end
+                items[#items + 1] = ("Outputs: %d"):format(#node.outputSignalIds)
+            else
+                -- Generic blocks: show the payload fields plus how many signals
+                -- this block emits, so the button is informative on its own.
+                if opcode == 101 and type(node.data[2]) == "string" then
+                    local commandIndex = 0
+                    for segment in node.data[2]:gmatch("[^;/]+") do
+                        local command = segment:gsub("^%s+", ""):gsub("%s+$", "")
+                        if command ~= "" then
+                            commandIndex = commandIndex + 1
+                            items[#items + 1] = ("Command %d  •  %s"):format(commandIndex, command)
+                        end
+                    end
+                    if #items == 0 then
+                        items[1] = "No commands"
+                    end
+                else
+                    local parsed = tostring(parse(node.data))
+                    local _, rest = parsed:match("^(.-):%s*(.*)$")
+                    for chunk in tostring(rest or parsed):gmatch("%S+") do
+                        local key, value = chunk:match("^(.-)=(.*)$")
+                        if key then
+                            items[#items + 1] = key .. ": " .. value
+                        else
+                            items[#items + 1] = "Value: " .. chunk
+                        end
+                    end
+                end
+                items[#items + 1] = ("Outputs: %d"):format(#node.outputSignalIds)
+            end
+
+            local dropdown = Instance.new("ScrollingFrame")
+            dropdown.Name = "DetailsList"
+            dropdown.Position = UDim2.fromOffset(positions[index].x - nodeWidth / 2, positions[index].y + 50)
+            dropdown.Size = UDim2.fromOffset(nodeWidth, 132)
+            dropdown.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+            dropdown.BackgroundTransparency = 0.02
+            dropdown.BorderSizePixel = 1
+            dropdown.BorderColor3 = Color3.fromRGB(85, 100, 125)
+            dropdown.ScrollBarThickness = 6
+            dropdown.CanvasSize = UDim2.fromOffset(0, #items * 25 + 8)
+            dropdown.Visible = false
+            dropdown.ZIndex = 20
+            dropdown.Parent = content
+
+            for itemIndex, itemText in ipairs(items) do
+                local item = Instance.new("TextLabel")
+                item.Size = UDim2.new(1, -12, 0, 24)
+                item.Position = UDim2.fromOffset(6, (itemIndex - 1) * 25 + 4)
+                item.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+                item.BackgroundTransparency = 0.12
+                item.TextColor3 = Color3.fromRGB(225, 232, 245)
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.TextTruncate = Enum.TextTruncate.AtEnd
+                item.Font = Enum.Font.Code
+                item.TextSize = 13
+                item.RichText = true
+                item.Text = highlightDetailLine(itemText)
+                item.ZIndex = 21
+                item.Parent = dropdown
+            end
+
+            toggle.Activated:Connect(function()
+                dropdown.Visible = not dropdown.Visible
+                if compactToggle then
+                    toggle.Text = dropdown.Visible and "▲" or "▼"
+                else
+                    toggle.Text = dropdown.Visible and "Hide details  ▲" or "Show details  ▼"
+                end
+            end)
+        end
+
+        -- Search runs on plain text: detail.Text is rich text, so a query like
+        -- ";r" would otherwise never match a command broken up by <font> tags.
+        -- Signals on either side of the block: what it emits and the ClassIds
+        -- it listens to. "signal:..." in the search box matches this set.
+        local signals = {}
+        for _, id in ipairs(node.outputSignalIds) do
+            signals[tostring(id)] = true
+        end
+        for _, id in ipairs(getClassIds(node.part)) do
+            signals[tostring(id)] = true
+        end
+        graphNodeEntries[#graphNodeEntries + 1] = {
+            frame = nodeFrame,
+            kind = nameLabel.Text,
+            text = (nameLabel.Text .. " " .. tostring(parse(node.data))):lower(),
+            signals = signals,
+        }
+    end
+
+    local seenKind = {}
+    for _, entry in ipairs(graphNodeEntries) do
+        kindCounts[entry.kind] = (kindCounts[entry.kind] or 0) + 1
+        if not seenKind[entry.kind] then
+            seenKind[entry.kind] = true
+            kindNames[#kindNames + 1] = entry.kind
+        end
+    end
+    table.sort(kindNames)
+
+    applyGraphFilter = function()
+        local query = searchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+        -- Optional "signal:a,b,c" prefix: keep only nodes that emit or listen to
+        -- one of those signal ids, then match the rest as plain text.
+        local signalIds = nil
+        local textQuery = query
+        local prefix, idList, rest = query:match("^(signal%s*:%s*)([%d%s,;]+)(.*)$")
+        if prefix and idList:match("%d") then
+            signalIds = {}
+            for id in idList:gmatch("%d+") do
+                signalIds[id] = true
+            end
+            textQuery = rest:gsub("^%s+", "")
+        end
+        local filterCount = 0
+        for _ in pairs(selectedKinds) do
+            filterCount = filterCount + 1
+        end
+        local matches = 0
+        for _, entry in ipairs(graphNodeEntries) do
+            local kindOk = filterCount == 0 or selectedKinds[entry.kind] == true
+            local signalOk = true
+            if signalIds then
+                signalOk = false
+                for id in pairs(signalIds) do
+                    if entry.signals[id] then
+                        signalOk = true
+                        break
+                    end
+                end
+            end
+            local textOk = textQuery == "" or string.find(entry.text, textQuery, 1, true) ~= nil
+            local visible = kindOk and signalOk and textOk
+            entry.frame.Visible = visible
+            if visible then
+                matches = matches + 1
+            end
+        end
+        graphFiltering = filterCount > 0 or query ~= ""
+        updateGraphWireVisibility()
+        title.Text = graphFiltering
+            and ("Logic graph • %d/%d shown"):format(matches, #graphNodeEntries)
+            or baseTitle
+    end
+
+    searchBox:GetPropertyChangedSignal("Text"):Connect(applyGraphFilter)
+    searchBox.FocusLost:Connect(applyGraphFilter)
+
+    if type(masInterpreter) == "table" then
+        masInterpreter.setGraphFilter = function(kind, text)
+            selectedKinds = {}
+            if type(kind) == "table" then
+                for _, value in ipairs(kind) do
+                    if type(value) == "string" then
+                        selectedKinds[value] = true
+                    end
+                end
+            elseif type(kind) == "string" then
+                selectedKinds[kind] = true
+            end
+            syncTypeButton()
+            searchBox.Text = text or ""
+            applyGraphFilter()
+        end
+        masInterpreter.openSearchHelp = openHelp
+        -- Testing hook: open the signal card for a node index (1-based).
+        masInterpreter.showNodeSignals = function(index)
+            local node = graphNodes[index or 1]
+            local entry = graphNodeEntries[index or 1]
+            if node and entry then
+                signalCardNode = entry.frame
+                showSignalCard(node, entry.frame)
+            end
+        end
+    end
+
+    local dragging, dragStart, contentStart = false, nil, nil
+    local movingWindow, resizingWindow = false, false
+    local windowDragStart, windowStartCenter, resizeStart, resizeStartSize
+
+    header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local mouse = input.Position
+            local closeTopLeft, closeSize = close.AbsolutePosition, close.AbsoluteSize
+            local onClose = mouse.X >= closeTopLeft.X and mouse.X <= closeTopLeft.X + closeSize.X
+                and mouse.Y >= closeTopLeft.Y and mouse.Y <= closeTopLeft.Y + closeSize.Y
+            local refreshTopLeft, refreshSize = refresh.AbsolutePosition, refresh.AbsoluteSize
+            local onRefresh = mouse.X >= refreshTopLeft.X and mouse.X <= refreshTopLeft.X + refreshSize.X
+                and mouse.Y >= refreshTopLeft.Y and mouse.Y <= refreshTopLeft.Y + refreshSize.Y
+            local searchTopLeft, searchSize = searchHolder.AbsolutePosition, searchHolder.AbsoluteSize
+            local onSearch = mouse.X >= searchTopLeft.X and mouse.X <= searchTopLeft.X + searchSize.X
+                and mouse.Y >= searchTopLeft.Y and mouse.Y <= searchTopLeft.Y + searchSize.Y
+            local typeTopLeft, typeSize = typeButton.AbsolutePosition, typeButton.AbsoluteSize
+            local onType = mouse.X >= typeTopLeft.X and mouse.X <= typeTopLeft.X + typeSize.X
+                and mouse.Y >= typeTopLeft.Y and mouse.Y <= typeTopLeft.Y + typeSize.Y
+            if not onClose and not onRefresh and not onSearch and not onType then
+                movingWindow = true
+                windowDragStart = input.Position
+                windowStartCenter = background.AbsolutePosition + background.AbsoluteSize / 2
+            end
+        end
+    end)
+    resizeGrip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            resizingWindow = true
+            resizeStart = input.Position
+            resizeStartSize = background.AbsoluteSize
+        end
+    end)
+
+    local inputBeganConnection = UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            and not movingWindow and not resizingWindow then
+            local mouse = UserInputService:GetMouseLocation()
+            local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
+            if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+                and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y then
+                dragging = true
+                dragStart = input.Position
+                contentStart = content.Position
+            end
+        end
+    end)
+    local inputChangedConnection = UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement and movingWindow then
+            local delta = input.Position - windowDragStart
+            local camera = workspace.CurrentCamera
+            local viewportSize = camera and camera.ViewportSize or Vector2.new(1200, 800)
+            local size = background.AbsoluteSize
+            local targetX = math.clamp(windowStartCenter.X + delta.X, size.X / 2,
+                math.max(size.X / 2, viewportSize.X - size.X / 2))
+            local targetY = math.clamp(windowStartCenter.Y + delta.Y, size.Y / 2,
+                math.max(size.Y / 2, viewportSize.Y - size.Y / 2))
+            local currentCenter = background.AbsolutePosition + size / 2
+            background.Position = background.Position
+                + UDim2.fromOffset(targetX - currentCenter.X, targetY - currentCenter.Y)
+        elseif input.UserInputType == Enum.UserInputType.MouseMovement and resizingWindow then
+            local delta = input.Position - resizeStart
+            local camera = workspace.CurrentCamera
+            local viewportSize = camera and camera.ViewportSize or Vector2.new(1200, 800)
+            local width = math.clamp(resizeStartSize.X + delta.X, 460, math.max(460, viewportSize.X - 24))
+            local height = math.clamp(resizeStartSize.Y + delta.Y, 300, math.max(300, viewportSize.Y - 24))
+            -- Keep the window's top-left corner anchored while the bottom-right
+            -- grip moves. Measuring before/after avoids the ScreenGui inset offset.
+            local before = background.AbsolutePosition
+            background.Size = UDim2.fromOffset(width, height)
+            local after = background.AbsolutePosition
+            background.Position = background.Position + UDim2.fromOffset(before.X - after.X, before.Y - after.Y)
+        elseif dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            content.Position = UDim2.fromOffset(contentStart.X.Offset + delta.X, contentStart.Y.Offset + delta.Y)
+        elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+            local mouse = UserInputService:GetMouseLocation()
+            local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
+            if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+                and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y then
+                local oldScale = scale.Scale
+                local newScale = math.clamp(oldScale * (input.Position.Z > 0 and 1.15 or 1 / 1.15), 0.08, 8)
+                local cursorX, cursorY = mouse.X - topLeft.X, mouse.Y - topLeft.Y
+                local offsetX, offsetY = content.Position.X.Offset, content.Position.Y.Offset
+                content.Position = UDim2.fromOffset(cursorX - (cursorX - offsetX) * newScale / oldScale,
+                    cursorY - (cursorY - offsetY) * newScale / oldScale)
+                scale.Scale = newScale
+            end
+        end
+    end)
+    local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+            movingWindow = false
+            resizingWindow = false
+        end
+    end)
+    screen.Destroying:Connect(function()
+        inputBeganConnection:Disconnect()
+        inputChangedConnection:Disconnect()
+        inputEndedConnection:Disconnect()
+        constellationConnection:Disconnect()
+
+        -- A Refresh already carries its live rect in graphPendingState; skip the
+        -- write in that path so refresh does not hammer the settings file.
+        if settings.graphRememberLayout and not graphPendingState then
+            local size = background.AbsoluteSize
+            if size.X >= 1 and size.Y >= 1 then
+                settings.graphLayout = {
+                    width = math.floor(size.X),
+                    height = math.floor(size.Y),
+                    positionXScale = background.Position.X.Scale,
+                    positionXOffset = background.Position.X.Offset,
+                    positionYScale = background.Position.Y.Scale,
+                    positionYOffset = background.Position.Y.Offset,
+                    contentX = content.Position.X.Offset,
+                    contentY = content.Position.Y.Offset,
+                    scale = scale.Scale,
+                }
+                saveSettings("Graph layout saved")
+            end
+        end
+
+        if graphGui == screen then
+            graphGui = nil
+            graphCurrent = nil
+        end
+    end)
+end
+
+-- Rebuild the graph in place: keep the rect and camera, re-read the workspace.
+function refreshLogicGraph()
+    if not graphGui or not graphCurrent then
+        openLogicGraph()
+        return
+    end
+    graphPendingState = {
+        size = graphCurrent.background.Size,
+        position = graphCurrent.background.Position,
+        contentPosition = graphCurrent.content.Position,
+        scale = graphCurrent.scale.Scale,
+    }
+    openLogicGraph()
+end
+
+if IS_MAS then
+    VisualsTab:CreateButton({Name = "Open logic graph", Callback = openLogicGraph})
+end
+
+local maxRenderDistance = settings.renderDistance
+local maxRendered = settings.maxRendered
+
+local function getRenderOrigin()
+    local camera = workspace.CurrentCamera
+    if camera then
+        return camera.CFrame.Position
+    end
+
+    local players = game:GetService("Players")
+    local player = players.LocalPlayer
+    local root = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    return root and root.Position or nil
+end
+
+-- Max-heap of the nearest candidates. Keeping only maxRendered entries turns
+-- the old full sort (O(n log n)) into O(n log maxRendered), which matters when
+-- thousands of blocks are within the render distance.
+local function siftNearestHeap(heap, index, size)
+    local item = heap[index]
+    while true do
+        local child = index * 2
+        if child > size then
+            break
+        end
+        if child < size and heap[child].distanceSquared < heap[child + 1].distanceSquared then
+            child += 1
+        end
+        if item.distanceSquared >= heap[child].distanceSquared then
+            break
+        end
+        heap[index] = heap[child]
+        index = child
+    end
+    heap[index] = item
+end
+
+local function offerNearest(heap, size, limit, part, distanceSquared)
+    if size < limit then
+        size += 1
+        -- Only the entries that make the heap need a table. Reusing one
+        -- candidate table per scan would alias every heap slot, so clone here
+        -- and mutate the root in place for replacements below.
+        heap[size] = {part = part, distanceSquared = distanceSquared}
+        local index = size
+        while index > 1 do
+            local parent = math.floor(index / 2)
+            if heap[parent].distanceSquared >= heap[index].distanceSquared then
+                break
+            end
+            heap[parent], heap[index] = heap[index], heap[parent]
+            index = parent
+        end
+    elseif distanceSquared < heap[1].distanceSquared then
+        heap[1].part = part
+        heap[1].distanceSquared = distanceSquared
+        siftNearestHeap(heap, 1, size)
+    end
+    return size
+end
+
+local renderableParts = {}
+
+local function getRenderableParts(allParts, dataByPart)
+    local origin = getRenderOrigin()
+    local maxDistanceSquared = maxRenderDistance * maxRenderDistance
+    local limit = math.floor(maxRendered)
+    if limit <= 0 then
+        return {}
+    end
+
+    local heap = {}
+    local size = 0
+    for _, part in ipairs(allParts) do
+        if dataByPart[part] then
+            local distanceSquared = 0
+            if origin then
+                -- Squared distance straight from the components. Avoid the
+                -- temporary Vector3 subtraction per candidate: on a large build
+                -- that is thousands of short-lived vectors per refresh.
+                local position = part.Position
+                local deltaX = position.X - origin.X
+                local deltaY = position.Y - origin.Y
+                local deltaZ = position.Z - origin.Z
+                distanceSquared = deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ
+            end
+            if distanceSquared <= maxDistanceSquared then
+                size = offerNearest(heap, size, limit, part, distanceSquared)
+            end
+        end
+    end
+
+    if size > 1 then
+        table.sort(heap, function(a, b)
+            return a.distanceSquared < b.distanceSquared
+        end)
+    end
+
+    local rendered = renderableParts
+    table.clear(rendered)
+    for index = 1, size do
+        rendered[index] = heap[index].part
+    end
+    return rendered
+end
+
+local lastStats = {logicBlocks = 0, renderedBlocks = 0, wireCount = 0, byType = {}, dataVersion = -1}
+local wiresEnabled = settings.showWires
+local guisEnabled = settings.showLabels
+local sequencerWiresEnabled = settings.showSequencerWires
+local visualsFrozen = false
+
+local function updateStats()
+    if not StatsTab then
+        return
+    end
+    local values = {
+        {"Logic blocks found", lastStats.logicBlocks},
+        {"Blocks rendered", lastStats.renderedBlocks},
+        {"Wire links", lastStats.wireCount},
+    }
+    -- Labels are created once and updated in place: destroying and recreating
+    -- them on every refresh made the stats panel flicker during a build.
+    local breakdown = {}
+    for key, count in pairs(lastStats.byType or {}) do
+        breakdown[#breakdown + 1] = {key, count}
+    end
+    table.sort(breakdown, function(a, b)
+        if a[2] == b[2] then
+            return a[1] < b[1]
+        end
+        return a[2] > b[2]
+    end)
+    for index = 1, math.min(#breakdown, 8) do
+        values[#values + 1] = {"  " .. breakdown[index][1], breakdown[index][2]}
+    end
+    for index, value in ipairs(values) do
+        local text = value[1] .. ": " .. tostring(value[2])
+        local row = statsRows[index]
+        if row then
+            row:Set(text)
+        else
+            statsRows[index] = StatsTab:CreateLabel(text)
+        end
+    end
+    for index = #values + 1, #statsRows do
+        statsRows[index]:Set("")
+    end
+end
+
+local cachedParts = nil
+local partsDirty = true
+local refreshDataByPart = setmetatable({}, {__mode = "k"})
+local visualCache = setmetatable({}, {__mode = "k"})
+local visualGeneration = 0
+local lastWireSignature = nil
+local lastWireCount = 0
+local lastMassBuildAt = 0
+
+local function getParts()
+    -- DescendantRemoving marks partsDirty, so the cached list is trusted until
+    -- a part is added or removed. The old fallback checked IsDescendantOf for
+    -- every block on every refresh just to catch that same case.
+    if partsDirty or not cachedParts then
+        cachedParts = findAllBasePartsRecursive()
+        partsDirty = false
+    end
+    return cachedParts
+end
+
+local wirePieceCache = setmetatable({}, {__mode = "k"})
+local wirePieces = {}
+-- Stable id per instance: when a render slot swaps to a different block with
+-- identical data, the signature must change or the old connectors stay behind.
+local wirePartIds = setmetatable({}, {__mode = "k"})
+local nextWirePartId = 0
+
+local function wirePartId(part)
+    local id = wirePartIds[part]
+    if not id then
+        nextWirePartId += 1
+        id = nextWirePartId
+        wirePartIds[part] = id
+    end
+    return id
+end
+
+local function wireSignature(parts, dataByPart, sequencerEnabled)
+    local pieces = wirePieces
+    table.clear(pieces)
+    for _, part in ipairs(parts) do
+        local data = dataByPart[part]
+        if data then
+            local inserted = getInserted(part)
+            local insertedCache = inserted and decodedInsertedCache[inserted]
+            local version = insertedCache and insertedCache.version or 0
+            local classId = part:GetAttribute("ClassId")
+            local name = part.Name
+            local cached = wirePieceCache[part]
+            local piece
+            if cached and cached.version == version and cached.classId == classId and cached.name == name then
+                piece = cached.piece
+            else
+                piece = wirePartId(part) .. ":" .. name .. ":" .. tostring(data[1]) .. ":"
+                    .. table.concat(getClassIds(part), ",") .. ":"
+                    .. table.concat(getOutputSignalIds(data), ",")
+                wirePieceCache[part] = {
+                    version = version,
+                    classId = classId,
+                    name = name,
+                    piece = piece,
+                }
+            end
+            pieces[#pieces + 1] = piece
+        end
+    end
+    table.sort(pieces)
+    return (sequencerEnabled and "1" or "0") .. table.concat(pieces, ";")
+end
+
+local function setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    local allParts = getParts()
+    visualGeneration += 1
+    local generation = visualGeneration
+
+    local dataByPart = refreshDataByPart
+    table.clear(dataByPart)
+    local logicCount = 0
+    for _, part in ipairs(allParts) do
+        local data = getData(part)
+        if data then
+            dataByPart[part] = data
+            logicCount += 1
+        end
+    end
+
+    local parts = getRenderableParts(allParts, dataByPart)
+
+    -- Billboards update individually: editing one block updates only that
+    -- label, and a refresh where nothing changed costs almost nothing. Each
+    -- live entry is stamped with the refresh generation so cleanup does not
+    -- need a second per-refresh set.
+    -- If something else keeps deleting every billboard, rebuilding all of them
+    -- on every event turns into a freeze. Allow at most one mass rebuild per
+    -- 1.5s and let the next refresh recover the rest.
+    local missing = 0
+    if guisEnabled then
+        for _, part in ipairs(parts) do
+            local entry = visualCache[part]
+            if not entry or not entry.gui or not entry.gui.billboard or not entry.gui.billboard.Parent then
+                missing += 1
+            end
+        end
+    end
+    local allowMassBuild = missing < 40 or (os.clock() - lastMassBuildAt) > 1.5
+    if missing >= 40 and allowMassBuild then
+        -- Only stamp the throttle when a mass rebuild is actually allowed.
+        -- Stamping on every check would keep pushing the window forward and
+        -- leave every billboard deleted forever.
+        lastMassBuildAt = os.clock()
+    end
+
+    if guisEnabled then
+        local labelStyle = currentLabelStyle()
+        for _, part in ipairs(parts) do
+            local data = dataByPart[part]
+            local inserted = getInserted(part)
+            local insertedCache = inserted and decodedInsertedCache[inserted]
+            -- A version number replaces the raw payload, so the per-refresh
+            -- signature does not copy a block's whole JSON string.
+            -- Keep the three signature fields separate: concatenating a fresh
+            -- string for every rendered block on every refresh was pure garbage.
+            local partName = part.Name
+            local classId = part:GetAttribute("ClassId")
+            local version = insertedCache and insertedCache.version or 0
+            local entry = visualCache[part]
+            if entry then
+                entry.generation = generation
+            end
+            local opcode = type(data) == "table" and tonumber(data[1]) or nil
+            local color = COLORS[opcode] or Color3.new(1, 1, 1)
+
+            if not entry or not entry.gui or not entry.gui.billboard or not entry.gui.billboard.Parent then
+                if allowMassBuild then
+                    local description = buildLabelDescription(part, data)
+                    local gui = createGui(part, part.Name, description, color, opcode)
+                    visualCache[part] = {
+                        partName = partName,
+                        version = version,
+                        classId = classId,
+                        gui = gui,
+                        generation = generation,
+                    }
+                end
+            elseif entry.partName ~= partName or entry.version ~= version or entry.classId ~= classId
+                or entry.gui.style ~= labelStyle then
+                local description = buildLabelDescription(part, data)
+                local gui
+                if entry.gui.style ~= labelStyle then
+                    -- Style changed: rebuild this billboard with the selected layout.
+                    gui = createGui(part, part.Name, description, color, opcode)
+                    entry.gui = gui
+                else
+                    -- Text-only change: update the existing labels instead of
+                    -- destroying and recreating a billboard for every block.
+                    gui = entry.gui
+                    local titleText = labelTitleText(part.Name, opcode, gui.style)
+                    if gui.title.Text ~= titleText then
+                        gui.title.Text = titleText
+                    end
+                    if gui.detail.Text ~= description then
+                        gui.detail.Text = description
+                    end
+                    gui.frame.BackgroundColor3 = color
+                    if gui.badge then
+                        gui.badge.BackgroundColor3 = labelBadgeColor(color)
+                    end
+                    if gui.badgeText then
+                        gui.badgeText.Text = labelShortName(opcode)
+                    end
+                    if gui.accent then
+                        gui.accent.BackgroundColor3 = color
+                    end
+                end
+                entry.partName = partName
+                entry.version = version
+                entry.classId = classId
+            end
+        end
+    end
+
+    for part, entry in pairs(visualCache) do
+        if not guisEnabled or entry.generation ~= generation then
+            if entry.gui and entry.gui.billboard and entry.gui.billboard.Parent then
+                entry.gui.billboard:Destroy()
+            end
+            visualCache[part] = nil
+        end
+    end
+
+    local wireCount = 0
+    if wiresEnabled then
+        local signature = wireSignature(parts, dataByPart, sequencerWiresEnabled)
+        if signature ~= lastWireSignature then
+            clearWireConnectors()
+            wireCount = createConnectors(parts, sequencerWiresEnabled, dataByPart)
+            lastWireSignature = signature
+            lastWireCount = wireCount
+        else
+            wireCount = lastWireCount
+        end
+    elseif lastWireSignature ~= nil then
+        clearWireConnectors()
+        lastWireSignature = nil
+        lastWireCount = 0
+    end
+
+    if lastStats.logicBlocks ~= logicCount or lastStats.renderedBlocks ~= #parts
+        or lastStats.wireCount ~= wireCount or lastStats.dataVersion ~= dataVersion then
+        -- Breakdown by opcode: tells you at a glance whether a build is mostly
+        -- arithmetic, compares or I/O before you start hunting for perf. The
+        -- decoded version catches an opcode swap that leaves the totals equal.
+        local byType = {}
+        for _, data in pairs(dataByPart) do
+            local opcode = type(data) == "table" and tonumber(data[1]) or nil
+            local key = opcode and (OPCODE_NAMES[opcode] or ("Opcode " .. opcode)) or "Unknown"
+            byType[key] = (byType[key] or 0) + 1
+        end
+        lastStats = {
+            logicBlocks = logicCount,
+            renderedBlocks = #parts,
+            wireCount = wireCount,
+            byType = byType,
+            dataVersion = dataVersion,
+        }
+        updateStats()
+    end
+end
+
+local function refreshLabelAppearance(rebuild)
+    local transparency = settings.labelBackgroundTransparency
+    local style = currentLabelStyle()
+    for part, entry in pairs(visualCache) do
+        local gui = entry.gui
+        local data = getData(part)
+        local opcode = type(data) == "table" and tonumber(data[1]) or nil
+        if (rebuild or (gui and gui.style ~= style)) and data then
+            local description = buildLabelDescription(part, data)
+            local color = COLORS[opcode] or Color3.new(1, 1, 1)
+            entry.gui = createGui(part, part.Name, description, color, opcode)
+        else
+            local billboard = gui and gui.billboard
+            if billboard and billboard.Parent then
+                billboard.Size = labelBillboardSize(style)
+                billboard.StudsOffset = labelBillboardOffset(style)
+                gui.frame.BackgroundTransparency = style == "Minimal" and 1 or transparency
+                -- ClassId visibility is part of the detail text, so rebuild only
+                -- that string; the payload parser itself is still cached.
+                if data then
+                    local description = buildLabelDescription(part, data)
+                    local titleText = labelTitleText(part.Name, opcode, gui.style)
+                    if gui.title.Text ~= titleText then
+                        gui.title.Text = titleText
+                    end
+                    if gui.detail.Text ~= description then
+                        gui.detail.Text = description
+                    end
+                    if gui.badgeText then
+                        gui.badgeText.Text = labelShortName(opcode)
+                    end
+                end
+            end
+        end
+    end
+end
+
+masInterpreter = {}
+masInterpreter.toggle = setVisuals
+
+if IS_MAS then
+VisualsTab:CreateToggle({
+    Name = "Wire connectors",
+    Default = wiresEnabled,
+    Callback = function(enabled)
+        wiresEnabled = enabled
+        settings.showWires = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        saveSettings(enabled and "Wire connectors shown" or "Wire connectors hidden")
+    end,
+})
+
+VisualsTab:CreateToggle({
+    Name = "Logic block labels",
+    Default = guisEnabled,
+    Callback = function(enabled)
+        guisEnabled = enabled
+        settings.showLabels = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        saveSettings(enabled and "Logic labels shown" or "Logic labels hidden")
+    end,
+})
+
+VisualsTab:CreateToggle({
+    Name = "Sequencer wires",
+    Default = sequencerWiresEnabled,
+    Callback = function(enabled)
+        sequencerWiresEnabled = enabled
+        settings.showSequencerWires = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        saveSettings(enabled and "Sequencer wires shown" or "Sequencer wires hidden")
+    end,
+})
+
+local renderDistanceInput = VisualsTab:CreateTextbox({
+    Name = "Max render distance (studs)",
+    Default = tostring(maxRenderDistance),
+    Placeholder = "500",
+})
+local maxRenderedInput = VisualsTab:CreateTextbox({
+    Name = "Max rendered logic blocks",
+    Default = tostring(maxRendered),
+    Placeholder = "200",
+})
+
+VisualsTab:CreateToggle({
+    Name = "Freeze visuals (stop auto rebuilds)",
+    Default = visualsFrozen,
+    Callback = function(enabled)
+        visualsFrozen = enabled
+        if not enabled then
+            partsDirty = true
+            scheduleVisualRefresh()
+        end
+    end,
+})
+
+VisualsTab:CreateButton({Name = "Rescan workspace now", Callback = function()
+    partsDirty = true
+    -- Force a wire rebuild too; the signature cache cannot see wires that were
+    -- deleted externally or by another script.
+    lastWireSignature = nil
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+end})
+
+-- ==========================================================================
+-- Settings tab. Controls here change live visuals immediately and persist to a
+-- small JSON file, so a new executor session starts with the same preferences.
+-- ==========================================================================
+SettingsTab:CreateLabel("Changes save automatically to " .. SETTINGS_FILE .. ".")
+settingsStatus = SettingsTab:CreateLabel(settingsLoadNote)
+
+SettingsTab:CreateLabel("Label appearance")
+local labelScaleInput = SettingsTab:CreateTextbox({
+    Name = "Label scale (0.5 - 2)",
+    Default = tostring(settings.labelScale),
+    Placeholder = "1",
+})
+local labelTransparencyInput = SettingsTab:CreateTextbox({
+    Name = "Label background transparency (0 - 1)",
+    Default = tostring(settings.labelBackgroundTransparency),
+    Placeholder = "0.5",
+})
+SettingsTab:CreateDropdown({
+    Name = "Label style",
+    Options = LABEL_STYLE_ORDER,
+    Default = settings.labelStyle,
+    Callback = function(style)
+        if not LABEL_STYLES[style] then
+            return
+        end
+        settings.labelStyle = style
+        refreshLabelAppearance(true)
+        saveSettings("Label style: " .. style)
+    end,
+})
+SettingsTab:CreateLabel("Detailed: full card  •  Compact: one line  •  Badge: type chip  •  Minimal: text only")
+SettingsTab:CreateButton({Name = "Apply label appearance", Callback = function()
+    settings.labelScale = clampSettingNumber(labelScaleInput:Get(), 0.5, 2, settings.labelScale)
+    settings.labelBackgroundTransparency = clampSettingNumber(
+        labelTransparencyInput:Get(), 0, 1, settings.labelBackgroundTransparency)
+    labelScaleInput:Set(tostring(settings.labelScale))
+    labelTransparencyInput:Set(tostring(settings.labelBackgroundTransparency))
+    refreshLabelAppearance()
+    saveSettings("Label appearance applied")
+end})
+
+SettingsTab:CreateToggle({
+    Name = "Show ClassId on labels",
+    Default = settings.showClassId,
+    Callback = function(enabled)
+        settings.showClassId = enabled
+        refreshLabelAppearance()
+        saveSettings(enabled and "ClassId shown" or "ClassId hidden")
+    end,
+})
+
+SettingsTab:CreateLabel("Wires")
+SettingsTab:CreateToggle({
+    Name = "Animate wire dots (turn off on low-end devices)",
+    Default = settings.wireAnimation,
+    Callback = function(enabled)
+        settings.wireAnimation = enabled
+        lastWireSignature = nil
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        saveSettings(enabled and "Wire animation enabled" or "Wire animation disabled")
+    end,
+})
+local wireWidthInput = SettingsTab:CreateTextbox({
+    Name = "Wire thickness (0.01 - 0.5)",
+    Default = tostring(settings.wireWidth),
+    Placeholder = "0.08",
+})
+SettingsTab:CreateButton({Name = "Apply wire thickness", Callback = function()
+    settings.wireWidth = clampSettingNumber(wireWidthInput:Get(), 0.01, 0.5, settings.wireWidth)
+    wireWidthInput:Set(tostring(settings.wireWidth))
+    lastWireSignature = nil
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    saveSettings("Wire thickness applied")
+end})
+
+SettingsTab:CreateLabel("Logic graph")
+SettingsTab:CreateToggle({
+    Name = "Show connection wires",
+    Default = settings.graphShowWires,
+    Callback = function(enabled)
+        settings.graphShowWires = enabled
+        if graphCurrent and graphCurrent.updateWireVisibility then
+            graphCurrent.updateWireVisibility()
+        end
+        saveSettings(enabled and "Graph wires shown" or "Graph wires hidden")
+    end,
+})
+SettingsTab:CreateToggle({
+    Name = "Animate graph backdrop",
+    Default = settings.graphAnimateBackground,
+    Callback = function(enabled)
+        settings.graphAnimateBackground = enabled
+        saveSettings(enabled and "Graph backdrop animated" or "Graph backdrop paused")
+    end,
+})
+local graphTransparencyInput = SettingsTab:CreateTextbox({
+    Name = "Background transparency (0 - 0.85)",
+    Default = tostring(settings.graphBackgroundTransparency),
+    Placeholder = "0",
+})
+SettingsTab:CreateButton({Name = "Apply graph transparency", Callback = function()
+    settings.graphBackgroundTransparency = clampSettingNumber(
+        graphTransparencyInput:Get(), 0, 0.85, settings.graphBackgroundTransparency)
+    graphTransparencyInput:Set(tostring(settings.graphBackgroundTransparency))
+    if graphCurrent and graphCurrent.background then
+        graphCurrent.background.BackgroundTransparency = settings.graphBackgroundTransparency
+    end
+    saveSettings("Graph transparency applied")
+end})
+SettingsTab:CreateToggle({
+    Name = "Remember graph layout",
+    Default = settings.graphRememberLayout,
+    Callback = function(enabled)
+        settings.graphRememberLayout = enabled
+        saveSettings(enabled and "Graph layout will be remembered" or "Graph layout will not be saved")
+    end,
+})
+SettingsTab:CreateButton({Name = "Reset graph layout", Callback = function()
+    settings.graphLayout = nil
+    graphPendingState = nil
+    if graphCurrent then
+        graphCurrent.background.Size = UDim2.new(0.9, 0, 0.85, 0)
+        graphCurrent.background.Position = UDim2.fromScale(0.5, 0.5)
+        graphCurrent.content.Position = UDim2.fromOffset(40, 40)
+        graphCurrent.scale.Scale = 1
+    end
+    saveSettings("Graph layout reset")
+end})
+
+SettingsTab:CreateLabel("Performance presets")
+local function applyPerformancePreset(distance, limit, name)
+    maxRenderDistance = distance
+    maxRendered = limit
+    settings.renderDistance = distance
+    settings.maxRendered = limit
+    renderDistanceInput:Set(tostring(distance))
+    maxRenderedInput:Set(tostring(limit))
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    saveSettings(name .. " preset applied")
+end
+SettingsTab:CreateButton({Name = "Low: 250 studs / 80 blocks", Callback = function()
+    applyPerformancePreset(250, 80, "Low")
+end})
+SettingsTab:CreateButton({Name = "Balanced: 500 studs / 200 blocks", Callback = function()
+    applyPerformancePreset(500, 200, "Balanced")
+end})
+SettingsTab:CreateButton({Name = "High: 1,000 studs / 500 blocks", Callback = function()
+    applyPerformancePreset(1000, 500, "High")
+end})
+
+SettingsTab:CreateButton({Name = "Save settings now", Callback = function()
+    saveSettings("Settings saved")
+end})
+
+-- Static checks over the current build. Nothing here needs the server: every
+-- signal id lives in the client-side attributes, so a full pass is instant.
+local validationRows = {}
+local validationIssues = {}
+local validationFocus = 0
+local validationStatus = ValidateTab:CreateLabel("Run validation to list problems in the current build.")
+
+-- The default Roblox camera scripts rewrite CurrentCamera.CFrame every frame,
+-- so a one-shot assignment is undone immediately. Switching to Scriptable for
+-- the duration of the fly-over is what makes the move actually visible.
+local focusToken = 0
+local focusMarkerToken = 0
+local focusMarkers = {}
+local focusRestoreType = Enum.CameraType.Custom
+
+local function clearFocusMarkers(token)
+    -- A timer left over from an earlier focus must not clear a newer highlight.
+    if token and token ~= focusMarkerToken then
+        return
+    end
+    for _, instance in ipairs(focusMarkers) do
+        if instance and instance.Parent then
+            instance:Destroy()
+        end
+    end
+    table.clear(focusMarkers)
+end
+
+local function markPart(part, text)
+    focusMarkerToken = focusMarkerToken + 1
+    local markerToken = focusMarkerToken
+    clearFocusMarkers()
+    -- Keep the mark until the next focus (or a minute), not eight seconds: the
+    -- old timer used to wipe a fresh highlight the moment it fired.
+    task.delay(60, function()
+        clearFocusMarkers(markerToken)
+    end)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "MASFocusHighlight"
+    highlight.Adornee = part
+    highlight.FillColor = Color3.fromRGB(255, 145, 30)
+    highlight.FillTransparency = 0.45
+    highlight.OutlineColor = Color3.fromRGB(255, 235, 150)
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = part
+    focusMarkers[#focusMarkers + 1] = highlight
+
+    -- Highlight alone is easy to miss on a small block, so the block also gets
+    -- a selection outline and a floating caption naming the problem.
+    local box = Instance.new("SelectionBox")
+    box.Name = "MASFocusBox"
+    box.Adornee = part
+    box.LineThickness = 0.08
+    box.SurfaceTransparency = 0.92
+    box.Color3 = Color3.fromRGB(255, 205, 90)
+    box.Parent = part
+    focusMarkers[#focusMarkers + 1] = box
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "MASFocusLabel"
+    billboard.Adornee = part
+    billboard.Size = UDim2.fromOffset(260, 34)
+    billboard.StudsOffset = Vector3.new(0, math.max(2.5, part.Size.Y * 0.6 + 1.5), 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 400
+    billboard.Parent = part
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    label.BackgroundTransparency = 0.1
+    label.BorderSizePixel = 0
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(255, 214, 130)
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamMedium
+    label.TextWrapped = true
+    label.Parent = billboard
+
+    local padding = Instance.new("UICorner")
+    padding.CornerRadius = UDim.new(0, 6)
+    padding.Parent = label
+
+    focusMarkers[#focusMarkers + 1] = billboard
+end
+
+focusCleanup = function()
+    focusToken = focusToken + 1
+    clearFocusMarkers()
+    local camera = workspace.CurrentCamera
+    if camera and camera.CameraType == Enum.CameraType.Scriptable then
+        camera.CameraType = focusRestoreType
+    end
+end
+
+local function focusPart(part, text)
+    local camera = workspace.CurrentCamera
+    if not (camera and part and part:IsDescendantOf(workspace)) then
+        return false, "that block is gone - run validation again"
+    end
+    focusToken = focusToken + 1
+    local token = focusToken
+    -- Never capture Scriptable as the type to restore to: a second click during
+    -- a fly-over would otherwise "restore" the camera into a permanent lock.
+    if camera.CameraType ~= Enum.CameraType.Scriptable then
+        focusRestoreType = camera.CameraType
+    end
+    local startCFrame = camera.CFrame
+    local targetCFrame = CFrame.lookAt(part.Position + Vector3.new(9, 9, 9), part.Position)
+    camera.CameraType = Enum.CameraType.Scriptable
+    local elapsed = 0
+    local connection
+    connection = game:GetService("RunService").RenderStepped:Connect(function(delta)
+        if token ~= focusToken then
+            connection:Disconnect()
+            return
+        end
+        elapsed = elapsed + delta
+        local alpha = math.min(elapsed / 0.35, 1)
+        alpha = alpha * alpha * (3 - 2 * alpha)
+        camera.CFrame = startCFrame:Lerp(targetCFrame, alpha)
+        if alpha >= 1 then
+            connection:Disconnect()
+        end
+    end)
+    -- Hold the view until the player actually looks away or walks off, with a
+    -- hard cap so a stuck character or idle session cannot leave the camera
+    -- locked. A short ignore window keeps a twitchy mouse from cancelling it.
+    local holdElapsed = 0
+    local holdConnection
+    holdConnection = game:GetService("RunService").RenderStepped:Connect(function(delta)
+        if token ~= focusToken then
+            holdConnection:Disconnect()
+            return
+        end
+        holdElapsed = holdElapsed + delta
+        if holdElapsed < 1.2 then
+            return
+        end
+        local mouseDelta = game:GetService("UserInputService"):GetMouseDelta()
+        local movedMouse = math.abs(mouseDelta.X) + math.abs(mouseDelta.Y) > 4
+        local walking = false
+        if type(game:GetService("UserInputService").IsKeyDown) == "function" then
+            local keys = game:GetService("UserInputService")
+            walking = keys:IsKeyDown(Enum.KeyCode.W) or keys:IsKeyDown(Enum.KeyCode.A)
+                or keys:IsKeyDown(Enum.KeyCode.S) or keys:IsKeyDown(Enum.KeyCode.D)
+                or keys:IsKeyDown(Enum.KeyCode.Space)
+        end
+        if movedMouse or walking or holdElapsed > 15 then
+            holdConnection:Disconnect()
+            if token == focusToken and camera.CameraType == Enum.CameraType.Scriptable then
+                camera.CameraType = focusRestoreType
+                if not camera.CameraSubject then
+                    local character = PlayersService.LocalPlayer and PlayersService.LocalPlayer.Character
+                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                    if humanoid then
+                        camera.CameraSubject = humanoid
+                    end
+                end
+            end
+        end
+    end)
+
+    -- A marker failure must never leave the camera locked in Scriptable.
+    pcall(markPart, part, text or ("ISSUE - " .. part.Name))
+    return true
+end
+
+local function runValidation()
+    local parts = getParts()
+    local dataByPart = {}
+    for _, part in ipairs(parts) do
+        dataByPart[part] = getData(part)
+    end
+    local matches = findMatchingInputs(parts, dataByPart, nil, false)
+    local issues = {}
+    local unconnected = 0
+    for _, part in ipairs(parts) do
+        local wanted = select(1, getPortCounts(part, dataByPart[part]))
+        if wanted > 0 then
+            local connected = 0
+            for _, match in ipairs(matches[part] or EMPTY_IDS) do
+                if match.source then
+                    connected = connected + 1
+                end
+            end
+            if connected < wanted then
+                unconnected = unconnected + 1
+                issues[#issues + 1] = {
+                    part = part,
+                    text = string.format("%s - %d/%d inputs connected", part.Name, connected, wanted),
+                }
+            end
+        end
+    end
+
+    local owners = {}
+    for _, part in ipairs(parts) do
+        -- A block can name the same output twice (for example both fields of a
+        -- two-output block). It is still one emitter, not a duplicate signal.
+        local seenIds = {}
+        for _, id in ipairs(getOutputSignalIds(dataByPart[part])) do
+            if not seenIds[id] then
+                seenIds[id] = true
+                owners[id] = owners[id] or {}
+                table.insert(owners[id], part)
+            end
+        end
+    end
+    local duplicateSignals = 0
+    local duplicateIds = {}
+    for id, list in pairs(owners) do
+        if #list > 1 then
+            duplicateSignals = duplicateSignals + 1
+            duplicateIds[#duplicateIds + 1] = id
+        end
+    end
+    -- pairs() over the owner map is unordered; sort so Focus next issue walks
+    -- duplicate signals in a stable, repeatable order.
+    table.sort(duplicateIds, function(a, b)
+        local numberA, numberB = tonumber(a), tonumber(b)
+        if numberA and numberB then
+            return numberA < numberB
+        elseif numberA then
+            return true
+        elseif numberB then
+            return false
+        end
+        return tostring(a) < tostring(b)
+    end)
+    for _, id in ipairs(duplicateIds) do
+        local list = owners[id]
+        issues[#issues + 1] = {
+            part = list[2],
+            text = string.format("signal %s emitted by %d blocks", id, #list),
+        }
+    end
+
+    validationIssues = issues
+    validationFocus = 0
+    local summary = string.format("%d blocks - %d unconnected-input blocks - %d duplicated signals",
+        #parts, unconnected, duplicateSignals)
+    validationStatus:Set(#issues == 0 and (summary .. " - no issues") or (summary .. " - press Focus next issue"))
+    local rows = {summary}
+    for index = 1, math.min(#issues, 12) do
+        rows[#rows + 1] = issues[index].text
+    end
+    if #issues > 12 then
+        rows[#rows + 1] = string.format("... %d more", #issues - 12)
+    end
+    for index, text in ipairs(rows) do
+        local row = validationRows[index]
+        if row then
+            row:Set(text)
+        else
+            validationRows[index] = ValidateTab:CreateLabel(text)
+        end
+    end
+    for index = #rows + 1, #validationRows do
+        validationRows[index]:Set("")
+    end
+end
+
+ValidateTab:CreateButton({
+    Name = "Run validation",
+    Callback = function()
+        local ok, err = pcall(runValidation)
+        if not ok then
+            validationStatus:Set("Validation failed: " .. tostring(err))
+        end
+    end,
+})
+ValidateTab:CreateButton({
+    Name = "Focus next issue",
+    Callback = function()
+        local ok, err = pcall(function()
+            if #validationIssues == 0 then
+                runValidation()
+            end
+            if #validationIssues == 0 then
+                validationStatus:Set("No issues to focus - the build passed both checks.")
+                return
+            end
+            validationFocus = validationFocus % #validationIssues + 1
+            local issue = validationIssues[validationFocus]
+            local focused, focusError = focusPart(issue.part, issue.text)
+            if focused then
+                validationStatus:Set(string.format("Issue %d/%d: %s", validationFocus, #validationIssues, issue.text))
+            else
+                validationStatus:Set(string.format("Issue %d/%d: %s (%s)", validationFocus, #validationIssues, issue.text, tostring(focusError)))
+            end
+        end)
+        if not ok then
+            validationStatus:Set("Focus failed: " .. tostring(err))
+        end
+    end,
+})
+
+StatsTab:CreateButton({Name = "Refresh stats", Callback = function()
+    -- Re-scan first: redrawing lastStats alone did nothing after a frozen or
+    -- missed refresh, which made the button look broken.
+    partsDirty = true
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    updateStats()
+end})
+
+VisualsTab:CreateButton({Name = "Apply render limits", Callback = function()
+    local distance = tonumber(renderDistanceInput:Get())
+    local count = tonumber(maxRenderedInput:Get())
+    if distance then
+        maxRenderDistance = clampSettingNumber(distance, 0, 1000000, maxRenderDistance)
+    end
+    if count then
+        maxRendered = math.floor(clampSettingNumber(count, 0, 1000000, maxRendered))
+    end
+    renderDistanceInput:Set(tostring(maxRenderDistance))
+    maxRenderedInput:Set(tostring(maxRendered))
+    settings.renderDistance = maxRenderDistance
+    settings.maxRendered = maxRendered
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    saveSettings("Render limits applied")
+end})
+
+VisualsTab:CreateButton({Name = "Destroy GUI", Callback = function()
+    if unloadInterpreter then
+        unloadInterpreter()
+    end
+end})
+end
+
+if IS_MAS then
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+end
+
+local refreshQueued = false
+local lastRefreshAt = 0
+local refreshSuppressed = false
+local function scheduleVisualRefresh()
+    if not IS_MAS or unloaded or refreshQueued or refreshSuppressed or visualsFrozen then
+        return
+    end
+
+    -- Coalesce bursts and cap the refresh rate so a build tool that rewrites
+    -- data every drag frame can never saturate a frame with visual work.
+    local delay = 0.2
+    local since = os.clock() - lastRefreshAt
+    if since < 0.4 then
+        delay = math.max(delay, 0.4 - since)
+    end
+
+    refreshQueued = true
+    task.delay(delay, function()
+        refreshQueued = false
+        if unloaded then
+            return
+        end
+        lastRefreshAt = os.clock()
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    end)
+end
+
+-- Visual watchers and the initial block count are MaS-only. In an
+-- arbitrary game the workspace can stream thousands of parts, and every
+-- part here would add three signals that are never disconnected: the
+-- client hitches on execute and can die outright. Outside MaS this
+-- build only needs the Export tab, so none of this runs.
+if IS_MAS then
+    local watchedParts = setmetatable({}, {__mode = "k"})
+    local watchedInsertedValues = setmetatable({}, {__mode = "k"})
+
+    local function watchInsertedValue(inserted)
+        if isGeneratedVisual(inserted) or watchedInsertedValues[inserted] then
+            return
+        end
+        watchedInsertedValues[inserted] = true
+        track(inserted.Changed:Connect(scheduleVisualRefresh))
+    end
+
+    local function watchPart(part)
+        if isGeneratedVisual(part) or watchedParts[part] then
+            return
+        end
+        watchedParts[part] = true
+        track(part:GetAttributeChangedSignal("ClassId"):Connect(scheduleVisualRefresh))
+        -- Renaming a block changes its label title, so refresh once per rename.
+        track(part:GetPropertyChangedSignal("Name"):Connect(scheduleVisualRefresh))
+        -- Moving a part does not need a rebuild: billboards are adorned to it and
+        -- wire attachments/beams follow it automatically. Watching CFrame here used
+        -- to trigger a full rebuild on every drag frame, which froze the game.
+
+        local inserted = getInserted(part)
+        if inserted and inserted:IsA("StringValue") then
+            watchInsertedValue(inserted)
+        end
+    end
+
+    -- getParts already holds every base part, so reuse that traversal instead
+    -- of walking the whole workspace again just to attach watchers. watchPart
+    -- also subscribes to that part's Inserted value, which covers the old
+    -- Inserted branch for parts that are not blocks yet.
+    local initialParts = getParts()
+    for _, part in ipairs(initialParts) do
+        watchPart(part)
+    end
+
+    track(workspace.DescendantAdded:Connect(function(instance)
+        if isGeneratedVisual(instance) then
+            return
+        end
+        if instance:IsA("BasePart") then
+            watchPart(instance)
+            partsDirty = true
+            if getData(instance) or instance:GetAttribute("ClassId") ~= nil then
+                scheduleVisualRefresh()
+            end
+        elseif instance.Name == "Inserted" and instance:IsA("StringValue")
+            and instance.Parent and instance.Parent:IsA("BasePart") then
+            watchInsertedValue(instance)
+            scheduleVisualRefresh()
+        end
+    end))
+
+    track(workspace.DescendantRemoving:Connect(function(instance)
+        if isGeneratedVisual(instance) then
+            return
+        end
+        if instance:IsA("BasePart") then
+            -- getParts can reuse its cache until the next refresh instead of
+            -- checking IsDescendantOf for every block; the removal already
+            -- tells us the list changed.
+            partsDirty = true
+            if getData(instance) or instance:GetAttribute("ClassId") ~= nil then
+                scheduleVisualRefresh()
+            end
+        elseif instance.Name == "Inserted" and instance:IsA("StringValue") then
+            scheduleVisualRefresh()
+        end
+    end))
+
+    -- The initial setVisuals call above already counted every block; walking
+    -- the whole workspace a second time just for this print doubled startup.
+    print("MAS: displayed " .. lastStats.logicBlocks .. " logic blocks")
+    print("MAS: wire connectors created: " .. lastStats.wireCount)
+end
+
+-- ==========================================================================
+-- Model export / import: saves the workspace build to a local JSON file and
+-- rebuilds it through the game's own build remotes (no game save/load used).
+-- ==========================================================================
+local function setupModelTab()
+local PlayersService = game:GetService("Players")
+local MODEL_FOLDER = "MAS_Models"
+local MODEL_FORMAT = "MAS_MODEL_V1"
+
+local function modelEnum(enumType, name, default)
+    if type(name) ~= "string" then
+        return default
+    end
+    local ok, value = pcall(function()
+        return enumType[name]
+    end)
+    if ok and value then
+        return value
+    end
+    return default
+end
+
+local function modelEncodeCFrame(cf)
+    local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+    return {x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22}
+end
+
+local function modelDecodeCFrame(data)
+    if type(data) ~= "table" or #data < 12 then
+        return CFrame.new()
+    end
+    return CFrame.new(data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11], data[12])
+end
+
+local function modelEncodeColor(color)
+    return {math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255)}
+end
+
+local function modelDecodeColor(data, fallback)
+    if type(data) == "table" and #data >= 3 then
+        return Color3.fromRGB(data[1], data[2], data[3])
+    end
+    return fallback or Color3.new(1, 1, 1)
+end
+
+local function modelEncodeVector(vector)
+    return {vector.X, vector.Y, vector.Z}
+end
+
+local function modelDecodeVector(data, fallback)
+    if type(data) == "table" and #data >= 3 then
+        return Vector3.new(data[1], data[2], data[3])
+    end
+    return fallback or Vector3.new(1, 1, 1)
+end
+
+local function modelSafeName(name)
+    local text = tostring(name or ""):gsub("[^%w%-_ ]", "_"):gsub("%s+", "_")
+    if text == "" then
+        text = "build_" .. tostring(game.PlaceId)
+    end
+    return text:sub(1, 60)
+end
+
+local cachedSyncRemote
+local function modelSyncRemote()
+    -- Imports invoke this remote hundreds of times; resolving the tool chain on
+    -- every call was a measurable slice of the import time.
+    local cached = cachedSyncRemote
+    if cached and cached.Parent then
+        return cached
+    end
+    cachedSyncRemote = nil
+    local lp = PlayersService.LocalPlayer
+    if not lp then
+        return nil
+    end
+    local tool = lp.Character and lp.Character:FindFirstChild("Building Tools")
+    if not tool then
+        local backpack = lp:FindFirstChild("Backpack")
+        tool = backpack and backpack:FindFirstChild("Building Tools")
+    end
+    local api = tool and tool:FindFirstChild("SyncAPI")
+    cachedSyncRemote = api and api:FindFirstChild("ServerEndpoint") or nil
+    return cachedSyncRemote
+end
+
+local BUILD_TOOL_NAME = "Building Tools"
+
+-- Import goes through the server build remotes, so a server-sided "Building
+-- Tools" tool has to exist. It is equipped on demand (exactly one copy) and the
+-- caller waits for SyncAPI to replicate before giving up.
+local function modelEnsureBuildTool(timeout)
+    local lp = PlayersService.LocalPlayer
+    if not lp then
+        return nil, "no local player"
+    end
+    local character = lp.Character
+    local equipped = character and character:FindFirstChild(BUILD_TOOL_NAME)
+    if equipped then
+        if modelSyncRemote() then
+            return equipped
+        end
+        -- The tool can replicate before its SyncAPI remote does. Wait for it
+        -- instead of failing an import just because the tool was already held.
+        local equippedDeadline = os.clock() + (timeout or 3)
+        repeat
+            if modelSyncRemote() then
+                return equipped
+            end
+            task.wait(0.1)
+        until os.clock() > equippedDeadline
+        return nil, "Building Tools equipped but SyncAPI never appeared (server-sided build tool required)"
+    end
+    local backpack = lp:FindFirstChild("Backpack")
+    local tool = backpack and backpack:FindFirstChild(BUILD_TOOL_NAME)
+    if not tool then
+        return nil, "no server-sided Building Tools in your inventory (backpack)"
+    end
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then
+        return nil, "no character to equip Building Tools on"
+    end
+    local copies = 0
+    for _, item in ipairs(character:GetChildren()) do
+        if item:IsA("Tool") and item.Name == BUILD_TOOL_NAME then
+            copies = copies + 1
+        end
+    end
+    if copies == 0 then
+        local ok, err = pcall(humanoid.EquipTool, humanoid, tool)
+        if not ok then
+            return nil, "could not equip Building Tools: " .. tostring(err)
+        end
+    end
+    local deadline = os.clock() + (timeout or 3)
+    repeat
+        if modelSyncRemote() then
+            return tool
+        end
+        task.wait(0.1)
+    until os.clock() > deadline
+    return nil, "Building Tools equipped but SyncAPI never appeared (server-sided build tool required)"
+end
+
+local function modelInvoke(action, ...)
+    local remote = modelSyncRemote()
+    if not remote then
+        return nil, "Building Tools not found (equip the build tool)"
+    end
+    local ok, result = pcall(remote.InvokeServer, remote, action, ...)
+    if not ok then
+        return nil, tostring(result)
+    end
+    return result
+end
+
+local function modelEnsureFolder()
+    if type(makefolder) == "function" then
+        pcall(makefolder, MODEL_FOLDER)
+    end
+end
+
+local function modelWorkspaceFolder()
+    if type(getworkspacefolder) ~= "function" then
+        return nil
+    end
+    local ok, folder = pcall(getworkspacefolder)
+    if ok and type(folder) == "string" and folder ~= "" then
+        return folder
+    end
+    return nil
+end
+
+local function modelKindOf(part)
+    if part:IsA("TrussPart") then
+        return "Truss"
+    end
+    if part:IsA("CornerWedgePart") then
+        return "Corner"
+    end
+    if part:IsA("WedgePart") then
+        return "Wedge"
+    end
+    if part:IsA("VehicleSeat") then
+        return "Vehicle Seat"
+    end
+    if part:IsA("Seat") then
+        return "Seat"
+    end
+    if part:IsA("Part") then
+        if part.Shape == Enum.PartType.Ball then
+            return "Ball"
+        end
+        if part.Shape == Enum.PartType.Cylinder then
+            return "Cylinder"
+        end
+        if part.Shape == Enum.PartType.Wedge then
+            return "Wedge"
+        end
+        if part.Shape == Enum.PartType.CornerWedge then
+            return "Corner"
+        end
+    end
+    return "Normal"
+end
+
+-- RBXM uses the same build entries as the JSON backup, but packs them into
+-- Roblox's binary model format. Export is deliberately uncompressed: every
+-- chunk gets a zero compressed length, which the Studio deserializer accepts
+-- and which avoids shipping a compressor to mobile executors. Import still
+-- understands the LZ4 chunks that Studio normally writes.
+local RBXM_MAGIC = string.char(0x3C, 0x72, 0x6F, 0x62, 0x6C, 0x6F, 0x78, 0x21, 0x89, 0xFF, 0x0D, 0x0A, 0x1A, 0x0A)
+local RBXM_MAX_BYTES = 32 * 1024 * 1024
+local RBXM_TYPE = {
+    String = 0x01, Bool = 0x02, Int = 0x03, Float = 0x04, Double = 0x05,
+    UDim = 0x06, UDim2 = 0x07, Ray = 0x08, Faces = 0x09, Axes = 0x0A,
+    BrickColor = 0x0B, Color3 = 0x0C, Vector2 = 0x0D, Vector3 = 0x0E,
+    Vector2int16 = 0x0F, CFrame = 0x10, CFrameQuat = 0x11, Enum = 0x12,
+    Ref = 0x13, Vector3int16 = 0x14, NumberSequence = 0x15,
+    ColorSequence = 0x16, NumberRange = 0x17, Rect = 0x18,
+    PhysicalProperties = 0x19, Color3uint8 = 0x1A, Int64 = 0x1B,
+    SharedString = 0x1C, Optional = 0x1E, UniqueId = 0x1F, Font = 0x20,
+}
+local RBXM_ROTATIONS = {
+    [0x02] = {1,0,0, 0,1,0, 0,0,1}, [0x03] = {1,0,0, 0,0,-1, 0,1,0},
+    [0x05] = {1,0,0, 0,-1,0, 0,0,-1}, [0x06] = {1,0,0, 0,0,1, 0,-1,0},
+    [0x07] = {0,1,0, 1,0,0, 0,0,-1}, [0x09] = {0,0,1, 1,0,0, 0,1,0},
+    [0x0A] = {0,-1,0, 1,0,0, 0,0,1}, [0x0C] = {0,0,-1, 1,0,0, 0,-1,0},
+    [0x0D] = {0,1,0, 0,0,1, 1,0,0}, [0x0E] = {0,0,-1, 0,1,0, 1,0,0},
+    [0x10] = {0,-1,0, 0,0,-1, 1,0,0}, [0x11] = {0,0,1, 0,-1,0, 1,0,0},
+    [0x14] = {-1,0,0, 0,1,0, 0,0,-1}, [0x15] = {-1,0,0, 0,0,1, 0,1,0},
+    [0x17] = {-1,0,0, 0,-1,0, 0,0,1}, [0x18] = {-1,0,0, 0,0,-1, 0,-1,0},
+    [0x19] = {0,1,0, -1,0,0, 0,0,1}, [0x1B] = {0,0,-1, -1,0,0, 0,1,0},
+    [0x1C] = {0,-1,0, -1,0,0, 0,0,-1}, [0x1E] = {0,0,1, -1,0,0, 0,-1,0},
+    [0x1F] = {0,1,0, 0,0,-1, -1,0,0}, [0x20] = {0,0,1, 0,1,0, -1,0,0},
+    [0x22] = {0,-1,0, 0,0,1, -1,0,0}, [0x23] = {0,0,-1, 0,-1,0, -1,0,0},
+}
+local function rbxmU32BEString(value)
+    value = value % 4294967296
+    return string.char(
+        math.floor(value / 16777216) % 256,
+        math.floor(value / 65536) % 256,
+        math.floor(value / 256) % 256,
+        value % 256
+    )
+end
+local function rbxmZigzag32(value)
+    value = value % 4294967296
+    local shifted = bit32.lshift(value, 1)
+    local sign = value >= 2147483648 and 0xFFFFFFFF or 0
+    return bit32.bxor(shifted, sign)
+end
+local function rbxmUnzigzag32(value)
+    local decoded = bit32.rshift(value, 1)
+    if bit32.band(value, 1) == 1 then
+        decoded = bit32.bnot(decoded)
+    end
+    if decoded >= 2147483648 then
+        decoded = decoded - 4294967296
+    end
+    return decoded
+end
+local function rbxmF32LE(value)
+    local temp = buffer.create(4)
+    buffer.writef32(temp, 0, value)
+    return buffer.readstring(temp, 0, 4)
+end
+local function rbxmF64LE(value)
+    local temp = buffer.create(8)
+    buffer.writef64(temp, 0, value)
+    return buffer.readstring(temp, 0, 8)
+end
+local function rbxmRotatedF32(value)
+    local temp = buffer.create(4)
+    buffer.writef32(temp, 0, value)
+    local bits = buffer.readu32(temp, 0)
+    bits = bit32.bor(bit32.lshift(bits, 1), bit32.rshift(bits, 31))
+    return rbxmU32BEString(bits)
+end
+local function rbxmVector3Raw(vector)
+    return rbxmRotatedF32(vector.X) .. rbxmRotatedF32(vector.Y) .. rbxmRotatedF32(vector.Z)
+end
+local function rbxmColor3Raw(color)
+    local r = math.floor(math.max(0, math.min(255, color.R * 255 + 0.5)))
+    local g = math.floor(math.max(0, math.min(255, color.G * 255 + 0.5)))
+    local b = math.floor(math.max(0, math.min(255, color.B * 255 + 0.5)))
+    return string.char(r, g, b)
+end
+local function rbxmWriter()
+    local data = buffer.create(4096)
+    local length = 0
+    local api = {}
+    local function reserve(count)
+        if length + count <= buffer.len(data) then
+            return
+        end
+        local capacity = math.max(buffer.len(data) * 2, length + count + 1024)
+        local grown = buffer.create(capacity)
+        buffer.copy(grown, 0, data, 0, length)
+        data = grown
+    end
+    function api:u8(value)
+        reserve(1)
+        buffer.writeu8(data, length, value % 256)
+        length = length + 1
+    end
+    function api:u16le(value)
+        value = value % 65536
+        self:u8(value % 256)
+        self:u8(math.floor(value / 256) % 256)
+    end
+    function api:u32le(value)
+        value = value % 4294967296
+        self:u8(value % 256)
+        self:u8(math.floor(value / 256) % 256)
+        self:u8(math.floor(value / 65536) % 256)
+        self:u8(math.floor(value / 16777216) % 256)
+    end
+    function api:i32le(value)
+        self:u32le(value % 4294967296)
+    end
+    function api:u32be(value)
+        self:raw(rbxmU32BEString(value))
+    end
+    function api:f32le(value)
+        self:raw(rbxmF32LE(value))
+    end
+    function api:f64le(value)
+        self:raw(rbxmF64LE(value))
+    end
+    function api:raw(value)
+        local count = #value
+        reserve(count)
+        buffer.writestring(data, length, value)
+        length = length + count
+    end
+    function api:str(value)
+        value = tostring(value or "")
+        self:u32le(#value)
+        self:raw(value)
+    end
+    function api:finish()
+        return buffer.readstring(data, 0, length)
+    end
+    return api
+end
+local function rbxmWriteInterleaved(writer, raws, stride)
+    for plane = 1, stride do
+        for index = 1, #raws do
+            writer:u8(string.byte(raws[index], plane))
+        end
+    end
+end
+local function rbxmWriteProperty(writer, typeId, values)
+    local count = #values
+    if typeId == RBXM_TYPE.String then
+        for index = 1, count do writer:str(values[index]) end
+    elseif typeId == RBXM_TYPE.Bool then
+        for index = 1, count do writer:u8(values[index] and 1 or 0) end
+    elseif typeId == RBXM_TYPE.Float then
+        local raws = {}
+        for index = 1, count do raws[index] = rbxmRotatedF32(values[index]) end
+        rbxmWriteInterleaved(writer, raws, 4)
+    elseif typeId == RBXM_TYPE.Double then
+        for index = 1, count do writer:f64le(values[index]) end
+    elseif typeId == RBXM_TYPE.Color3uint8 then
+        local raws = {}
+        for index = 1, count do raws[index] = rbxmColor3Raw(values[index]) end
+        rbxmWriteInterleaved(writer, raws, 3)
+    elseif typeId == RBXM_TYPE.Vector3 then
+        local raws = {}
+        for index = 1, count do raws[index] = rbxmVector3Raw(values[index]) end
+        rbxmWriteInterleaved(writer, raws, 12)
+    elseif typeId == RBXM_TYPE.Color3 then
+        local raws = {}
+        for index = 1, count do
+            local color = values[index]
+            raws[index] = rbxmRotatedF32(color.R) .. rbxmRotatedF32(color.G) .. rbxmRotatedF32(color.B)
+        end
+        rbxmWriteInterleaved(writer, raws, 12)
+    elseif typeId == RBXM_TYPE.Enum then
+        local raws = {}
+        for index = 1, count do raws[index] = rbxmU32BEString(values[index]) end
+        rbxmWriteInterleaved(writer, raws, 4)
+    elseif typeId == RBXM_TYPE.CFrame then
+        for index = 1, count do
+            local cframe = values[index]
+            local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cframe:GetComponents()
+            writer:u8(0)
+            writer:f32le(r00); writer:f32le(r01); writer:f32le(r02)
+            writer:f32le(r10); writer:f32le(r11); writer:f32le(r12)
+            writer:f32le(r20); writer:f32le(r21); writer:f32le(r22)
+        end
+        local raws = {}
+        for index = 1, count do raws[index] = rbxmVector3Raw(values[index].Position) end
+        rbxmWriteInterleaved(writer, raws, 12)
+    else
+        error("RBXM writer cannot encode property type " .. tostring(typeId))
+    end
+end
+local function rbxmNewInstance(className, name)
+    return { className = className, name = name or className, props = {}, children = {} }
+end
+local function rbxmSet(instance, name, typeId, value)
+    instance.props[name] = { typeId = typeId, value = value }
+end
+local function rbxmSetEnum(instance, name, enumType, value, fallback)
+    local item = modelEnum(enumType, value, fallback)
+    if item then
+        rbxmSet(instance, name, RBXM_TYPE.Enum, item.Value)
+    end
+end
+local function rbxmClassForEntry(entry)
+    local kind = tostring(entry.kind or "Normal")
+    if entry.className == "MeshPart" and type(entry.mesh) == "table" then return "MeshPart" end
+    if entry.className == "TrussPart" or kind == "Truss" then return "TrussPart" end
+    if kind == "Wedge" then return "WedgePart" end
+    if kind == "Corner" then return "CornerWedgePart" end
+    if kind == "Seat" then return "Seat" end
+    if kind == "Vehicle Seat" then return "VehicleSeat" end
+    return "Part"
+end
+local function rbxmBuildPartInstance(entry)
+    local className = rbxmClassForEntry(entry)
+    local instance = rbxmNewInstance(className, tostring(entry.name or "Part"))
+    rbxmSet(instance, "CFrame", RBXM_TYPE.CFrame, modelDecodeCFrame(entry.cframe))
+    rbxmSet(instance, "size", RBXM_TYPE.Vector3, modelDecodeVector(entry.size, Vector3.new(1, 1, 1)))
+    rbxmSet(instance, "Color3uint8", RBXM_TYPE.Color3uint8, modelDecodeColor(entry.color))
+    rbxmSetEnum(instance, "Material", Enum.Material, entry.material, Enum.Material.Plastic)
+    rbxmSet(instance, "MaterialVariant", RBXM_TYPE.String, tostring(entry.materialVariant or ""))
+    rbxmSet(instance, "Transparency", RBXM_TYPE.Float, tonumber(entry.transparency) or 0)
+    rbxmSet(instance, "Reflectance", RBXM_TYPE.Float, tonumber(entry.reflectance) or 0)
+    rbxmSet(instance, "Anchored", RBXM_TYPE.Bool, entry.anchored ~= false)
+    rbxmSet(instance, "CanCollide", RBXM_TYPE.Bool, entry.canCollide ~= false)
+    rbxmSet(instance, "Massless", RBXM_TYPE.Bool, entry.massless == true)
+    rbxmSet(instance, "CastShadow", RBXM_TYPE.Bool, entry.castShadow ~= false)
+    local surfaces = entry.surfaces or {}
+    rbxmSetEnum(instance, "TopSurface", Enum.SurfaceType, surfaces.top, Enum.SurfaceType.Smooth)
+    rbxmSetEnum(instance, "BottomSurface", Enum.SurfaceType, surfaces.bottom, Enum.SurfaceType.Smooth)
+    rbxmSetEnum(instance, "LeftSurface", Enum.SurfaceType, surfaces.left, Enum.SurfaceType.Smooth)
+    rbxmSetEnum(instance, "RightSurface", Enum.SurfaceType, surfaces.right, Enum.SurfaceType.Smooth)
+    rbxmSetEnum(instance, "FrontSurface", Enum.SurfaceType, surfaces.front, Enum.SurfaceType.Smooth)
+    rbxmSetEnum(instance, "BackSurface", Enum.SurfaceType, surfaces.back, Enum.SurfaceType.Smooth)
+    if className == "Part" then
+        local shapeName = tostring(entry.shape or "")
+        if shapeName == "" then
+            local kind = tostring(entry.kind or "Normal")
+            if kind == "Ball" or kind == "Cylinder" or kind == "Wedge" or kind == "Corner" then
+                shapeName = kind
+            end
+        end
+        if shapeName == "" then shapeName = "Block" end
+        rbxmSetEnum(instance, "shape", Enum.PartType, shapeName, Enum.PartType.Block)
+    elseif className == "MeshPart" then
+        local mesh = entry.mesh or {}
+        rbxmSet(instance, "MeshId", RBXM_TYPE.String, tostring(mesh.meshId or ""))
+        rbxmSet(instance, "TextureID", RBXM_TYPE.String, tostring(mesh.textureId or ""))
+    end
+    if className ~= "MeshPart" and type(entry.mesh) == "table" then
+        local mesh = rbxmNewInstance("SpecialMesh", "Mesh")
+        rbxmSet(mesh, "MeshId", RBXM_TYPE.String, tostring(entry.mesh.meshId or ""))
+        rbxmSet(mesh, "TextureId", RBXM_TYPE.String, tostring(entry.mesh.textureId or ""))
+        rbxmSet(mesh, "Scale", RBXM_TYPE.Vector3, modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)))
+        rbxmSet(mesh, "Offset", RBXM_TYPE.Vector3, modelDecodeVector(entry.mesh.offset, Vector3.new()))
+        rbxmSet(mesh, "VertexColor", RBXM_TYPE.Color3, modelDecodeColor(entry.mesh.vertexColor))
+        mesh.parent = instance
+        instance.children[#instance.children + 1] = mesh
+    end
+    for _, light in ipairs(entry.lights or {}) do
+        local lightType = tostring(light.lightType or "PointLight")
+        if lightType == "PointLight" or lightType == "SpotLight" or lightType == "SurfaceLight" then
+            local child = rbxmNewInstance(lightType, lightType)
+            rbxmSet(child, "Color", RBXM_TYPE.Color3, modelDecodeColor(light.color))
+            rbxmSet(child, "Brightness", RBXM_TYPE.Float, tonumber(light.brightness) or 1)
+            rbxmSet(child, "Range", RBXM_TYPE.Float, tonumber(light.range) or 8)
+            rbxmSet(child, "Shadows", RBXM_TYPE.Bool, light.shadows == true)
+            if lightType == "SpotLight" then
+                rbxmSet(child, "Angle", RBXM_TYPE.Float, tonumber(light.angle) or 90)
+            elseif lightType == "SurfaceLight" then
+                rbxmSet(child, "Angle", RBXM_TYPE.Float, tonumber(light.angle) or 90)
+                rbxmSetEnum(child, "Face", Enum.NormalId, light.face, Enum.NormalId.Front)
+            end
+            child.parent = instance
+            instance.children[#instance.children + 1] = child
+        end
+    end
+    for _, decoration in ipairs(entry.decorations or {}) do
+        local kind = tostring(decoration.decorationType or "Fire")
+        if kind == "Fire" or kind == "Smoke" or kind == "Sparkles" then
+            local child = rbxmNewInstance(kind, kind)
+            rbxmSet(child, "Color", RBXM_TYPE.Color3, modelDecodeColor(decoration.color))
+            if kind == "Fire" then
+                rbxmSet(child, "SecondaryColor", RBXM_TYPE.Color3, modelDecodeColor(decoration.secondaryColor))
+                rbxmSet(child, "Size", RBXM_TYPE.Float, tonumber(decoration.size) or 5)
+                rbxmSet(child, "Heat", RBXM_TYPE.Float, tonumber(decoration.heat) or 9)
+            elseif kind == "Smoke" then
+                rbxmSet(child, "Size", RBXM_TYPE.Float, tonumber(decoration.size) or 1)
+                rbxmSet(child, "Opacity", RBXM_TYPE.Float, tonumber(decoration.opacity) or 0.5)
+                rbxmSet(child, "RiseVelocity", RBXM_TYPE.Float, tonumber(decoration.riseVelocity) or 1)
+            else
+                rbxmSet(child, "SparkleColor", RBXM_TYPE.Color3, modelDecodeColor(decoration.sparkleColor))
+            end
+            child.parent = instance
+            instance.children[#instance.children + 1] = child
+        end
+    end
+    for _, texture in ipairs(entry.textures or {}) do
+        local kind = tostring(texture.textureType or "Decal")
+        if kind == "Decal" or kind == "Texture" then
+            local child = rbxmNewInstance(kind, kind)
+            rbxmSetEnum(child, "Face", Enum.NormalId, texture.face, Enum.NormalId.Front)
+            rbxmSet(child, "Texture", RBXM_TYPE.String, tostring(texture.texture or ""))
+            rbxmSet(child, "Transparency", RBXM_TYPE.Float, tonumber(texture.transparency) or 0)
+            if kind == "Texture" then
+                rbxmSet(child, "StudsPerTileU", RBXM_TYPE.Float, tonumber(texture.studsPerTileU) or 0)
+                rbxmSet(child, "StudsPerTileV", RBXM_TYPE.Float, tonumber(texture.studsPerTileV) or 0)
+            end
+            child.parent = instance
+            instance.children[#instance.children + 1] = child
+        end
+    end
+    return instance
+end
+local function rbxmEncodeWorkspace(entries, exportName)
+    local root = rbxmNewInstance("Model", tostring(exportName or "MAS Export"))
+    local instances, classMap, classOrder = {}, {}, {}
+    local function register(instance, parent)
+        instance.parent = parent
+        instance.id = #instances
+        instances[#instances + 1] = instance
+        local list = classMap[instance.className]
+        if not list then
+            list = {}
+            classMap[instance.className] = list
+            classOrder[#classOrder + 1] = instance.className
+        end
+        list[#list + 1] = instance
+        for _, child in ipairs(instance.children) do
+            register(child, instance)
+        end
+    end
+    register(root, nil)
+    for index, entry in ipairs(entries or {}) do
+        if type(entry) == "table" then
+            local part = rbxmBuildPartInstance(entry)
+            root.children[#root.children + 1] = part
+            register(part, root)
+        end
+        if index % 200 == 0 then task.wait() end
+    end
+    table.sort(classOrder)
+    local classIds = {}
+    for id, className in ipairs(classOrder) do classIds[className] = id - 1 end
+    local writer = rbxmWriter()
+    writer:raw(RBXM_MAGIC)
+    writer:u16le(0)
+    writer:u32le(#classOrder)
+    writer:u32le(#instances)
+    for _ = 1, 8 do writer:u8(0) end
+    local function refs(target, values)
+        local previous, raws = 0, {}
+        for index = 1, #values do
+            raws[index] = rbxmU32BEString(rbxmZigzag32(values[index] - previous))
+            previous = values[index]
+        end
+        rbxmWriteInterleaved(target, raws, 4)
+    end
+    local function chunk(name, payload)
+        writer:raw(name)
+        writer:u32le(0)
+        writer:u32le(#payload)
+        writer:u32le(0)
+        writer:raw(payload)
+    end
+    for _, className in ipairs(classOrder) do
+        local list = classMap[className]
+        local ids = {}
+        for index, instance in ipairs(list) do ids[index] = instance.id end
+        local payload = rbxmWriter()
+        payload:i32le(classIds[className])
+        payload:str(className)
+        payload:u8(0)
+        payload:u32le(#ids)
+        local previous, raws = 0, {}
+        for index = 1, #ids do
+            raws[index] = rbxmU32BEString(rbxmZigzag32(ids[index] - previous))
+            previous = ids[index]
+        end
+        rbxmWriteInterleaved(payload, raws, 4)
+        chunk("INST", payload:finish())
+    end
+    for _, className in ipairs(classOrder) do
+        local list = classMap[className]
+        local propertyNames, seen = {}, { Name = true }
+        propertyNames[1] = "Name"
+        for _, instance in ipairs(list) do
+            for name in pairs(instance.props) do
+                if not seen[name] then
+                    seen[name] = true
+                    propertyNames[#propertyNames + 1] = name
+                end
+            end
+        end
+        table.sort(propertyNames)
+        for _, propertyName in ipairs(propertyNames) do
+            local typeId
+            if propertyName ~= "Name" then
+                for _, instance in ipairs(list) do
+                    local descriptor = instance.props[propertyName]
+                    if descriptor then
+                        typeId = descriptor.typeId
+                        break
+                    end
+                end
+            end
+            if not typeId then typeId = RBXM_TYPE.String end
+            local values = {}
+            for index, instance in ipairs(list) do
+                if propertyName == "Name" then
+                    values[index] = instance.name
+                else
+                    local descriptor = instance.props[propertyName]
+                    if descriptor then
+                        values[index] = descriptor.value
+                    elseif typeId == RBXM_TYPE.String then
+                        values[index] = ""
+                    elseif typeId == RBXM_TYPE.Bool then
+                        values[index] = false
+                    elseif typeId == RBXM_TYPE.Vector3 then
+                        values[index] = Vector3.new()
+                    elseif typeId == RBXM_TYPE.CFrame then
+                        values[index] = CFrame.new()
+                    elseif typeId == RBXM_TYPE.Color3 or typeId == RBXM_TYPE.Color3uint8 then
+                        values[index] = Color3.new(1, 1, 1)
+                    else
+                        values[index] = 0
+                    end
+                end
+            end
+            local payload = rbxmWriter()
+            payload:i32le(classIds[className])
+            payload:str(propertyName)
+            payload:u8(typeId)
+            rbxmWriteProperty(payload, typeId, values)
+            chunk("PROP", payload:finish())
+        end
+    end
+    local childIds, parentIds = {}, {}
+    for _, instance in ipairs(instances) do
+        if instance.parent then
+            childIds[#childIds + 1] = instance.id
+            parentIds[#parentIds + 1] = instance.parent.id
+        end
+    end
+    local parentPayload = rbxmWriter()
+    parentPayload:u8(0)
+    parentPayload:u32le(#childIds)
+    refs(parentPayload, childIds)
+    refs(parentPayload, parentIds)
+    chunk("PRNT", parentPayload:finish())
+    chunk("END\0", "</roblox>")
+    local encoded = writer:finish()
+    if #encoded > RBXM_MAX_BYTES then
+        return nil, "RBXM is too large for the mobile executor (" .. tostring(math.floor(#encoded / 1024)) .. " KB)"
+    end
+    return encoded, #instances
+end
+local function rbxmReader(data)
+    local source = buffer.fromstring(data)
+    local position, size = 0, buffer.len(source)
+    local api = {}
+    function api:remaining()
+        return size - position
+    end
+    function api:u8()
+        if position + 1 > size then error("unexpected end of RBXM data") end
+        local value = buffer.readu8(source, position)
+        position = position + 1
+        return value
+    end
+    function api:u16le()
+        local a, b = self:u8(), self:u8()
+        return a + b * 256
+    end
+    function api:u32le()
+        local a, b, c, d = self:u8(), self:u8(), self:u8(), self:u8()
+        return a + b * 256 + c * 65536 + d * 16777216
+    end
+    function api:i32le()
+        local value = self:u32le()
+        if value >= 2147483648 then value = value - 4294967296 end
+        return value
+    end
+    function api:u32be()
+        local a, b, c, d = self:u8(), self:u8(), self:u8(), self:u8()
+        return a * 16777216 + b * 65536 + c * 256 + d
+    end
+    function api:f32le()
+        local raw = self:raw(4)
+        local temp = buffer.fromstring(raw)
+        return buffer.readf32(temp, 0)
+    end
+    function api:f64le()
+        local raw = self:raw(8)
+        local temp = buffer.fromstring(raw)
+        return buffer.readf64(temp, 0)
+    end
+    function api:raw(count)
+        if count < 0 or position + count > size then error("truncated RBXM data") end
+        local value = buffer.readstring(source, position, count)
+        position = position + count
+        return value
+    end
+    function api:str()
+        return self:raw(self:u32le())
+    end
+    return api
+end
+local function rbxmU32BEFromRaw(raw)
+    local a, b, c, d = string.byte(raw, 1, 4)
+    return a * 16777216 + b * 65536 + c * 256 + d
+end
+local function rbxmDecodeRotatedF32(raw)
+    local bits = rbxmU32BEFromRaw(raw)
+    bits = bit32.bor(bit32.rshift(bits, 1), bit32.lshift(bits, 31))
+    local temp = buffer.create(4)
+    buffer.writeu32(temp, 0, bits)
+    return buffer.readf32(temp, 0)
+end
+local function rbxmReadInterleaved(reader, count, stride)
+    local planes = {}
+    for plane = 1, stride do planes[plane] = reader:raw(count) end
+    local values = {}
+    for index = 1, count do
+        local bytes = {}
+        for plane = 1, stride do bytes[plane] = string.sub(planes[plane], index, index) end
+        values[index] = table.concat(bytes)
+    end
+    return values
+end
+local function rbxmReadReferences(reader, count)
+    local raws = rbxmReadInterleaved(reader, count, 4)
+    local values, previous = {}, 0
+    for index = 1, count do
+        previous = previous + rbxmUnzigzag32(rbxmU32BEFromRaw(raws[index]))
+        values[index] = previous
+    end
+    return values
+end
+local function rbxmLz4Decompress(data, expected)
+    if expected < 0 or expected > RBXM_MAX_BYTES then
+        error("RBXM chunk is too large")
+    end
+    local source = buffer.fromstring(data)
+    local sourceSize = buffer.len(source)
+    local output = buffer.create(expected)
+    local inputPosition, outputPosition = 0, 0
+    while inputPosition < sourceSize do
+        local token = buffer.readu8(source, inputPosition)
+        inputPosition = inputPosition + 1
+        local literals = math.floor(token / 16)
+        if literals == 15 then
+            while true do
+                if inputPosition >= sourceSize then error("truncated LZ4 literals") end
+                local extra = buffer.readu8(source, inputPosition)
+                inputPosition = inputPosition + 1
+                literals = literals + extra
+                if extra ~= 255 then break end
+            end
+        end
+        if literals > 0 then
+            if inputPosition + literals > sourceSize or outputPosition + literals > expected then
+                error("LZ4 literal overrun")
+            end
+            buffer.copy(output, outputPosition, source, inputPosition, literals)
+            inputPosition = inputPosition + literals
+            outputPosition = outputPosition + literals
+        end
+        if inputPosition >= sourceSize then break end
+        if inputPosition + 2 > sourceSize then error("truncated LZ4 offset") end
+        local offset = buffer.readu8(source, inputPosition) + buffer.readu8(source, inputPosition + 1) * 256
+        inputPosition = inputPosition + 2
+        local match = token % 16
+        if match == 15 then
+            while true do
+                if inputPosition >= sourceSize then error("truncated LZ4 match") end
+                local extra = buffer.readu8(source, inputPosition)
+                inputPosition = inputPosition + 1
+                match = match + extra
+                if extra ~= 255 then break end
+            end
+        end
+        match = match + 4
+        if offset == 0 or offset > outputPosition then error("invalid LZ4 offset") end
+        if outputPosition + match > expected then error("LZ4 output overrun") end
+        for _ = 1, match do
+            buffer.writeu8(output, outputPosition, buffer.readu8(output, outputPosition - offset))
+            outputPosition = outputPosition + 1
+        end
+    end
+    if outputPosition ~= expected then error("LZ4 size mismatch") end
+    return buffer.readstring(output, 0, expected)
+end
+local function rbxmChunkPayload(payload, compressedLength, uncompressedLength)
+    if compressedLength == 0 then
+        return payload
+    end
+    if payload:sub(1, 4) == string.char(0x28, 0xB5, 0x2F, 0xFD) then
+        error("RBXM uses Zstd compression; re-save it with Studio or use a JSON backup")
+    end
+    return rbxmLz4Decompress(payload, uncompressedLength)
+end
+local function rbxmReadValues(reader, typeId, count, sharedStrings)
+    local values = {}
+    if typeId == RBXM_TYPE.String then
+        for index = 1, count do values[index] = reader:str() end
+    elseif typeId == RBXM_TYPE.Bool then
+        for index = 1, count do values[index] = reader:u8() ~= 0 end
+    elseif typeId == RBXM_TYPE.Int then
+        local raws = rbxmReadInterleaved(reader, count, 4)
+        for index = 1, count do values[index] = rbxmUnzigzag32(rbxmU32BEFromRaw(raws[index])) end
+    elseif typeId == RBXM_TYPE.Float then
+        local raws = rbxmReadInterleaved(reader, count, 4)
+        for index = 1, count do values[index] = rbxmDecodeRotatedF32(raws[index]) end
+    elseif typeId == RBXM_TYPE.Double then
+        for index = 1, count do values[index] = reader:f64le() end
+    elseif typeId == RBXM_TYPE.UDim then
+        local raws = rbxmReadInterleaved(reader, count, 8)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = UDim.new(rbxmDecodeRotatedF32(string.sub(raw, 1, 4)), rbxmUnzigzag32(rbxmU32BEFromRaw(string.sub(raw, 5, 8))))
+        end
+    elseif typeId == RBXM_TYPE.UDim2 then
+        local raws = rbxmReadInterleaved(reader, count, 16)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = UDim2.new(
+                rbxmDecodeRotatedF32(string.sub(raw, 1, 4)), rbxmUnzigzag32(rbxmU32BEFromRaw(string.sub(raw, 5, 8))),
+                rbxmDecodeRotatedF32(string.sub(raw, 9, 12)), rbxmUnzigzag32(rbxmU32BEFromRaw(string.sub(raw, 13, 16)))
+            )
+        end
+    elseif typeId == RBXM_TYPE.Ray then
+        for index = 1, count do
+            local origin = Vector3.new(reader:f32le(), reader:f32le(), reader:f32le())
+            local direction = Vector3.new(reader:f32le(), reader:f32le(), reader:f32le())
+            values[index] = Ray.new(origin, direction)
+        end
+    elseif typeId == RBXM_TYPE.Faces or typeId == RBXM_TYPE.Axes then
+        for index = 1, count do values[index] = reader:u8() end
+    elseif typeId == RBXM_TYPE.BrickColor then
+        local raws = rbxmReadInterleaved(reader, count, 4)
+        for index = 1, count do values[index] = rbxmU32BEFromRaw(raws[index]) end
+    elseif typeId == RBXM_TYPE.Color3 then
+        local raws = rbxmReadInterleaved(reader, count, 12)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = Color3.new(
+                rbxmDecodeRotatedF32(string.sub(raw, 1, 4)),
+                rbxmDecodeRotatedF32(string.sub(raw, 5, 8)),
+                rbxmDecodeRotatedF32(string.sub(raw, 9, 12))
+            )
+        end
+    elseif typeId == RBXM_TYPE.Vector2 then
+        local raws = rbxmReadInterleaved(reader, count, 8)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = Vector2.new(rbxmDecodeRotatedF32(string.sub(raw, 1, 4)), rbxmDecodeRotatedF32(string.sub(raw, 5, 8)))
+        end
+    elseif typeId == RBXM_TYPE.Vector3 then
+        local raws = rbxmReadInterleaved(reader, count, 12)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = Vector3.new(
+                rbxmDecodeRotatedF32(string.sub(raw, 1, 4)),
+                rbxmDecodeRotatedF32(string.sub(raw, 5, 8)),
+                rbxmDecodeRotatedF32(string.sub(raw, 9, 12))
+            )
+        end
+    elseif typeId == RBXM_TYPE.Vector2int16 then
+        for index = 1, count do
+            local x, y = reader:u16le(), reader:u16le()
+            if x >= 32768 then x = x - 65536 end
+            if y >= 32768 then y = y - 65536 end
+            values[index] = Vector2.new(x, y)
+        end
+    elseif typeId == RBXM_TYPE.Vector3int16 then
+        for index = 1, count do
+            local x, y, z = reader:u16le(), reader:u16le(), reader:u16le()
+            if x >= 32768 then x = x - 65536 end
+            if y >= 32768 then y = y - 65536 end
+            if z >= 32768 then z = z - 65536 end
+            values[index] = Vector3.new(x, y, z)
+        end
+    elseif typeId == RBXM_TYPE.CFrame or typeId == RBXM_TYPE.CFrameQuat then
+        local rotations = {}
+        for index = 1, count do
+            local rotationId = reader:u8()
+            if rotationId == 0 then
+                if typeId == RBXM_TYPE.CFrameQuat then
+                    local qx, qy, qz, qw = reader:f32le(), reader:f32le(), reader:f32le(), reader:f32le()
+                    local xx, yy, zz = qx * qx, qy * qy, qz * qz
+                    local xy, xz, yz, wx, wy, wz = qx * qy, qx * qz, qy * qz, qw * qx, qw * qy, qw * qz
+                    rotations[index] = {
+                        1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy),
+                        2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx),
+                        2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy),
+                    }
+                else
+                    local matrix = {}
+                    for component = 1, 9 do matrix[component] = reader:f32le() end
+                    rotations[index] = matrix
+                end
+            else
+                rotations[index] = RBXM_ROTATIONS[rotationId] or RBXM_ROTATIONS[0x02]
+            end
+        end
+        local raws = rbxmReadInterleaved(reader, count, 12)
+        for index = 1, count do
+            local raw = raws[index]
+            local position = Vector3.new(
+                rbxmDecodeRotatedF32(string.sub(raw, 1, 4)),
+                rbxmDecodeRotatedF32(string.sub(raw, 5, 8)),
+                rbxmDecodeRotatedF32(string.sub(raw, 9, 12))
+            )
+            local matrix = rotations[index]
+            values[index] = CFrame.new(position.X, position.Y, position.Z,
+                matrix[1], matrix[2], matrix[3], matrix[4], matrix[5], matrix[6], matrix[7], matrix[8], matrix[9])
+        end
+    elseif typeId == RBXM_TYPE.Enum then
+        local raws = rbxmReadInterleaved(reader, count, 4)
+        for index = 1, count do values[index] = rbxmU32BEFromRaw(raws[index]) end
+    elseif typeId == RBXM_TYPE.Ref then
+        values = rbxmReadReferences(reader, count)
+    elseif typeId == RBXM_TYPE.NumberSequence then
+        for index = 1, count do
+            local length = reader:u32le()
+            for _ = 1, length do reader:f32le(); reader:f32le(); reader:f32le() end
+            values[index] = false
+        end
+    elseif typeId == RBXM_TYPE.ColorSequence then
+        for index = 1, count do
+            local length = reader:u32le()
+            for _ = 1, length do
+                reader:f32le(); reader:f32le(); reader:f32le(); reader:f32le(); reader:f32le()
+            end
+            values[index] = false
+        end
+    elseif typeId == RBXM_TYPE.NumberRange then
+        for index = 1, count do values[index] = NumberRange.new(reader:f32le(), reader:f32le()) end
+    elseif typeId == RBXM_TYPE.Rect then
+        local raws = rbxmReadInterleaved(reader, count, 16)
+        for index = 1, count do
+            local raw = raws[index]
+            values[index] = Rect.new(
+                Vector2.new(rbxmDecodeRotatedF32(string.sub(raw, 1, 4)), rbxmDecodeRotatedF32(string.sub(raw, 5, 8))),
+                Vector2.new(rbxmDecodeRotatedF32(string.sub(raw, 9, 12)), rbxmDecodeRotatedF32(string.sub(raw, 13, 16)))
+            )
+        end
+    elseif typeId == RBXM_TYPE.PhysicalProperties then
+        for index = 1, count do
+            local hasCustom = reader:u8() ~= 0
+            if hasCustom then
+                for _ = 1, 5 do reader:f32le() end
+            end
+            values[index] = false
+        end
+    elseif typeId == RBXM_TYPE.Color3uint8 then
+        local raws = rbxmReadInterleaved(reader, count, 3)
+        for index = 1, count do
+            local r, g, b = string.byte(raws[index], 1, 3)
+            values[index] = Color3.fromRGB(r, g, b)
+        end
+    elseif typeId == RBXM_TYPE.Int64 then
+        rbxmReadInterleaved(reader, count, 8)
+        for index = 1, count do values[index] = false end
+    elseif typeId == RBXM_TYPE.SharedString then
+        local raws = rbxmReadInterleaved(reader, count, 4)
+        for index = 1, count do
+            values[index] = sharedStrings[rbxmU32BEFromRaw(raws[index])] or ""
+        end
+    elseif typeId == RBXM_TYPE.Optional then
+        local nestedType = reader:u8()
+        local nested = rbxmReadValues(reader, nestedType, count, sharedStrings)
+        for index = 1, count do
+            local present = reader:u8() ~= 0
+            values[index] = present and nested[index] or false
+        end
+    elseif typeId == RBXM_TYPE.UniqueId then
+        for index = 1, count do reader:raw(16); values[index] = false end
+    elseif typeId == RBXM_TYPE.Font then
+        for index = 1, count do reader:str(); reader:u16le(); reader:u8(); reader:str(); values[index] = false end
+    else
+        error("unsupported RBXM property type " .. tostring(typeId))
+    end
+    return values
+end
+local function rbxmParse(data)
+    local reader = rbxmReader(data)
+    if reader:raw(14) ~= RBXM_MAGIC then return nil, "not a binary RBXM file" end
+    local version = reader:u16le()
+    local classCount = reader:u32le()
+    local instanceCount = reader:u32le()
+    reader:raw(8)
+    local classes, instances, byId, roots = {}, {}, {}, {}
+    local sharedStrings = {}
+    while reader:remaining() > 0 do
+        local chunkName = reader:raw(4)
+        local compressedLength = reader:u32le()
+        local uncompressedLength = reader:u32le()
+        reader:u32le()
+        local storedLength = compressedLength > 0 and compressedLength or uncompressedLength
+        local payload = reader:raw(storedLength)
+        if compressedLength > 0 then
+            payload = rbxmChunkPayload(payload, compressedLength, uncompressedLength)
+        end
+        if chunkName == "INST" then
+            local chunk = rbxmReader(payload)
+            local classId = chunk:i32le()
+            local className = chunk:str()
+            chunk:u8()
+            local count = chunk:u32le()
+            local ids = rbxmReadReferences(chunk, count)
+            local list = classes[classId]
+            if not list then list = {}; classes[classId] = list end
+            for index = 1, count do
+                local instance = { id = ids[index], className = className, name = className, props = {}, children = {} }
+                list[#list + 1] = instance
+                instances[#instances + 1] = instance
+                byId[ids[index]] = instance
+            end
+        elseif chunkName == "PROP" then
+            local chunk = rbxmReader(payload)
+            local classId = chunk:i32le()
+            local propertyName = chunk:str()
+            local typeId = chunk:u8()
+            local list = classes[classId]
+            if not list then error("RBXM property references an unknown class") end
+            local values = rbxmReadValues(chunk, typeId, #list, sharedStrings)
+            for index, instance in ipairs(list) do instance.props[propertyName] = values[index] end
+        elseif chunkName == "PRNT" then
+            local chunk = rbxmReader(payload)
+            chunk:u8()
+            local count = chunk:u32le()
+            local childIds = rbxmReadReferences(chunk, count)
+            local parentIds = rbxmReadReferences(chunk, count)
+            for index = 1, count do
+                local child = byId[childIds[index]]
+                local parent = byId[parentIds[index]]
+                if child and parent then
+                    child.parent = parent
+                    parent.children[#parent.children + 1] = child
+                end
+            end
+        elseif chunkName == "SSTR" then
+            local chunk = rbxmReader(payload)
+            chunk:i32le()
+            local count = chunk:u32le()
+            for index = 1, count do chunk:raw(16); sharedStrings[index] = chunk:str() end
+        elseif chunkName == "END\0" then
+            break
+        end
+    end
+    for _, instance in ipairs(instances) do
+        instance.name = tostring(instance.props.Name or instance.className)
+        if not instance.parent then roots[#roots + 1] = instance end
+    end
+    return { version = version, classCount = classCount, instanceCount = instanceCount, instances = instances, roots = roots, sharedStrings = sharedStrings }
+end
+local function rbxmProp(instance, ...)
+    for _, name in ipairs({ ... }) do
+        local value = instance.props[name]
+        if value ~= nil then return value end
+    end
+    return nil
+end
+local function rbxmEnumItem(enumType, token, fallback)
+    if type(token) ~= "number" then return fallback end
+    for _, item in ipairs(enumType:GetEnumItems()) do
+        if item.Value == token then return item end
+    end
+    return fallback
+end
+local function rbxmEnumName(enumType, token, fallback)
+    local item = rbxmEnumItem(enumType, token, nil)
+    return item and item.Name or fallback
+end
+local function rbxmPartKind(instance)
+    local className = instance.className
+    if className == "WedgePart" then return "Wedge" end
+    if className == "CornerWedgePart" then return "Corner" end
+    if className == "Seat" then return "Seat" end
+    if className == "VehicleSeat" then return "Vehicle Seat" end
+    if className == "TrussPart" then return "Truss" end
+    if className == "Part" then
+        local shape = rbxmEnumName(Enum.PartType, rbxmProp(instance, "shape", "Shape"), "Block")
+        if shape == "Ball" then return "Ball" end
+        if shape == "Cylinder" then return "Cylinder" end
+        if shape == "Wedge" then return "Wedge" end
+        if shape == "CornerWedge" then return "Corner" end
+    end
+    return "Normal"
+end
+local function rbxmEntryFromInstance(instance)
+    local className = instance.className
+    local cframe = rbxmProp(instance, "CFrame")
+    if typeof(cframe) ~= "CFrame" then cframe = CFrame.new() end
+    local size = rbxmProp(instance, "Size", "size")
+    if typeof(size) ~= "Vector3" then size = Vector3.new(1, 1, 1) end
+    local color = rbxmProp(instance, "Color3uint8", "Color", "Color3")
+    if typeof(color) ~= "Color3" then color = Color3.new(1, 1, 1) end
+    local entry = {
+        kind = rbxmPartKind(instance),
+        className = className,
+        name = instance.name,
+        cframe = modelEncodeCFrame(cframe),
+        size = modelEncodeVector(size),
+        color = modelEncodeColor(color),
+        material = rbxmEnumName(Enum.Material, rbxmProp(instance, "Material"), "Plastic"),
+        materialVariant = tostring(rbxmProp(instance, "MaterialVariant") or ""),
+        transparency = tonumber(rbxmProp(instance, "Transparency")) or 0,
+        reflectance = tonumber(rbxmProp(instance, "Reflectance")) or 0,
+        anchored = rbxmProp(instance, "Anchored") == true,
+        canCollide = rbxmProp(instance, "CanCollide") ~= false,
+        massless = rbxmProp(instance, "Massless") == true,
+        castShadow = rbxmProp(instance, "CastShadow") ~= false,
+        surfaces = {
+            top = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "TopSurface"), "Smooth"),
+            bottom = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "BottomSurface"), "Smooth"),
+            left = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "LeftSurface"), "Smooth"),
+            right = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "RightSurface"), "Smooth"),
+            front = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "FrontSurface"), "Smooth"),
+            back = rbxmEnumName(Enum.SurfaceType, rbxmProp(instance, "BackSurface"), "Smooth"),
+        },
+    }
+    if className == "Part" then
+        entry.shape = rbxmEnumName(Enum.PartType, rbxmProp(instance, "shape", "Shape"), "Block")
+    end
+    if className == "MeshPart" then
+        entry.mesh = {
+            meshId = tostring(rbxmProp(instance, "MeshId") or ""),
+            textureId = tostring(rbxmProp(instance, "TextureID", "TextureId") or ""),
+            scale = { 1, 1, 1 }, offset = { 0, 0, 0 }, vertexColor = { 255, 255, 255 },
+        }
+    end
+    local lights, decorations, textures = {}, {}, {}
+    for _, child in ipairs(instance.children) do
+        local childClass = child.className
+        if childClass == "PointLight" or childClass == "SpotLight" or childClass == "SurfaceLight" then
+            local color3 = rbxmProp(child, "Color")
+            if typeof(color3) ~= "Color3" then color3 = Color3.new(1, 1, 1) end
+            lights[#lights + 1] = {
+                lightType = childClass,
+                color = modelEncodeColor(color3),
+                brightness = tonumber(rbxmProp(child, "Brightness")) or 1,
+                range = tonumber(rbxmProp(child, "Range")) or 8,
+                shadows = rbxmProp(child, "Shadows") == true,
+                angle = tonumber(rbxmProp(child, "Angle")) or 90,
+                face = rbxmEnumName(Enum.NormalId, rbxmProp(child, "Face"), "Front"),
+            }
+        elseif childClass == "Fire" then
+            decorations[#decorations + 1] = {
+                decorationType = "Fire",
+                size = tonumber(rbxmProp(child, "Size")) or 5,
+                heat = tonumber(rbxmProp(child, "Heat")) or 9,
+                color = modelEncodeColor(rbxmProp(child, "Color") or Color3.new(1, 1, 1)),
+                secondaryColor = modelEncodeColor(rbxmProp(child, "SecondaryColor") or Color3.new(1, 1, 1)),
+            }
+        elseif childClass == "Smoke" then
+            decorations[#decorations + 1] = {
+                decorationType = "Smoke",
+                size = tonumber(rbxmProp(child, "Size")) or 1,
+                opacity = tonumber(rbxmProp(child, "Opacity")) or 0.5,
+                riseVelocity = tonumber(rbxmProp(child, "RiseVelocity")) or 1,
+                color = modelEncodeColor(rbxmProp(child, "Color") or Color3.new(1, 1, 1)),
+            }
+        elseif childClass == "Sparkles" then
+            decorations[#decorations + 1] = {
+                decorationType = "Sparkles",
+                color = modelEncodeColor(rbxmProp(child, "Color") or Color3.new(1, 1, 1)),
+                sparkleColor = modelEncodeColor(rbxmProp(child, "SparkleColor") or Color3.new(1, 1, 1)),
+            }
+        elseif childClass == "Decal" or childClass == "Texture" then
+            textures[#textures + 1] = {
+                textureType = childClass,
+                face = rbxmEnumName(Enum.NormalId, rbxmProp(child, "Face"), "Front"),
+                texture = tostring(rbxmProp(child, "Texture") or ""),
+                transparency = tonumber(rbxmProp(child, "Transparency")) or 0,
+                studsPerTileU = tonumber(rbxmProp(child, "StudsPerTileU")) or 0,
+                studsPerTileV = tonumber(rbxmProp(child, "StudsPerTileV")) or 0,
+            }
+        elseif childClass == "SpecialMesh" and className ~= "MeshPart" then
+            entry.mesh = {
+                meshId = tostring(rbxmProp(child, "MeshId") or ""),
+                textureId = tostring(rbxmProp(child, "TextureId", "TextureID") or ""),
+                scale = modelEncodeVector(rbxmProp(child, "Scale") or Vector3.new(1, 1, 1)),
+                offset = modelEncodeVector(rbxmProp(child, "Offset") or Vector3.new()),
+                vertexColor = modelEncodeColor(rbxmProp(child, "VertexColor") or Color3.new(1, 1, 1)),
+            }
+        elseif childClass == "StringValue" and child.name == "Inserted" then
+            entry.inserted = tostring(rbxmProp(child, "Value") or "")
+        end
+    end
+    if #lights > 0 then entry.lights = lights end
+    if #decorations > 0 then entry.decorations = decorations end
+    if #textures > 0 then entry.textures = textures end
+    return entry
+end
+local function rbxmIsPartClass(className)
+    return className == "Part" or className == "WedgePart" or className == "CornerWedgePart"
+        or className == "Seat" or className == "VehicleSeat" or className == "MeshPart"
+        or className == "TrussPart" or className == "SpawnLocation"
+end
+local function rbxmCollectParts(roots)
+    local parts, skipped = {}, 0
+    local function visit(instance)
+        if rbxmIsPartClass(instance.className) then
+            local ok, entry = pcall(rbxmEntryFromInstance, instance)
+            if ok and entry then parts[#parts + 1] = entry else skipped = skipped + 1 end
+        end
+        for _, child in ipairs(instance.children) do visit(child) end
+    end
+    for _, root in ipairs(roots) do visit(root) end
+    return parts, skipped
+end
+local function rbxmDecodeModel(contents)
+    if type(contents) ~= "string" then return nil, "RBXM contents are not a string" end
+    if #contents > RBXM_MAX_BYTES then return nil, "RBXM is too large for this executor" end
+    local ok, parsed, parseError = pcall(rbxmParse, contents)
+    if not ok then
+        local message = tostring(parsed)
+        if message:find("RBXM uses Zstd", 1, true) then return nil, message end
+        return nil, "invalid RBXM: " .. message
+    end
+    if not parsed then return nil, parseError end
+    if #parsed.roots == 0 then return nil, "RBXM contains no root instance" end
+    local collected, parts, skipped = pcall(rbxmCollectParts, parsed.roots)
+    if not collected then
+        return nil, "invalid RBXM: " .. tostring(parts)
+    end
+    if #parts == 0 then return nil, "RBXM contains no supported parts" end
+    return {
+        format = MODEL_FORMAT,
+        sourceFormat = "rbxm",
+        rootName = tostring(parsed.roots[1].name or "Model"),
+        count = #parts,
+        parts = parts,
+        skipped = skipped,
+    }
+end
+
+local function modelEncodePart(part)
+    local entry = {
+        kind = modelKindOf(part),
+        className = part.ClassName,
+        name = part.Name,
+        cframe = modelEncodeCFrame(part.CFrame),
+        size = modelEncodeVector(part.Size),
+        color = modelEncodeColor(part.Color),
+        material = part.Material.Name,
+        materialVariant = part.MaterialVariant,
+        transparency = part.Transparency,
+        reflectance = part.Reflectance,
+        anchored = part.Anchored,
+        canCollide = part.CanCollide,
+        massless = part.Massless,
+        castShadow = part.CastShadow,
+    }
+
+    local surfaceOk, surfaces = pcall(function()
+        return {
+            top = part.TopSurface.Name,
+            bottom = part.BottomSurface.Name,
+            left = part.LeftSurface.Name,
+            right = part.RightSurface.Name,
+            front = part.FrontSurface.Name,
+            back = part.BackSurface.Name,
+        }
+    end)
+    entry.surfaces = surfaceOk and surfaces or {
+        top = "Smooth", bottom = "Smooth", left = "Smooth",
+        right = "Smooth", front = "Smooth", back = "Smooth",
+    }
+
+    if part:IsA("Part") then
+        entry.shape = part.Shape.Name
+    end
+
+    if part:IsA("MeshPart") then
+        entry.mesh = {
+            meshId = part.MeshId,
+            textureId = part.TextureID,
+            scale = {1, 1, 1},
+            offset = {0, 0, 0},
+            vertexColor = {255, 255, 255},
+        }
+    end
+
+    local attributes = {}
+    for key, value in pairs(part:GetAttributes()) do
+        local valueType = typeof(value)
+        if valueType == "string" or valueType == "number" or valueType == "boolean" then
+            attributes[key] = value
+        end
+    end
+    if next(attributes) then
+        entry.attributes = attributes
+    end
+
+    -- Scripts stay in the live workspace. Exported models are shared files, so
+    -- the Inserted payload is deliberately never serialized here.
+
+    local lights, decorations, textures = {}, {}, {}
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("Light") then
+            lights[#lights + 1] = {
+                lightType = child.ClassName,
+                color = modelEncodeColor(child.Color),
+                brightness = child.Brightness,
+                range = child.Range,
+                shadows = child.Shadows,
+                angle = child.Angle,
+                face = child:IsA("SurfaceLight") and child.Face.Name or nil,
+            }
+        elseif child:IsA("Fire") then
+            decorations[#decorations + 1] = {
+                decorationType = "Fire",
+                size = child.Size,
+                heat = child.Heat,
+                color = modelEncodeColor(child.Color),
+                secondaryColor = modelEncodeColor(child.SecondaryColor),
+            }
+        elseif child:IsA("Smoke") then
+            decorations[#decorations + 1] = {
+                decorationType = "Smoke",
+                size = child.Size,
+                opacity = child.Opacity,
+                riseVelocity = child.RiseVelocity,
+                color = modelEncodeColor(child.Color),
+            }
+        elseif child:IsA("Sparkles") then
+            decorations[#decorations + 1] = {
+                decorationType = "Sparkles",
+                color = modelEncodeColor(child.Color),
+                sparkleColor = modelEncodeColor(child.SparkleColor),
+            }
+        elseif child:IsA("Decal") or child:IsA("Texture") then
+            textures[#textures + 1] = {
+                textureType = child.ClassName,
+                face = child.Face.Name,
+                texture = child.Texture,
+                transparency = child.Transparency,
+                studsPerTileU = child:IsA("Texture") and child.StudsPerTileU or nil,
+                studsPerTileV = child:IsA("Texture") and child.StudsPerTileV or nil,
+            }
+        end
+    end
+    if #lights > 0 then entry.lights = lights end
+    if #decorations > 0 then entry.decorations = decorations end
+    if #textures > 0 then entry.textures = textures end
+
+    return entry
+end
+
+-- Only BaseParts are exported. Scripts/LocalScripts are never copied into the
+-- model file, and modelEncodePart deliberately omits each part's Inserted source.
+local function modelCollectParts()
+    local list = {}
+    for _, part in ipairs(workspace:GetDescendants()) do
+        if part:IsA("BasePart") and not part:IsA("Terrain") and not isGeneratedVisual(part) then
+            local ancestorModel = part:FindFirstAncestorOfClass("Model")
+            local owner = ancestorModel and PlayersService:GetPlayerFromCharacter(ancestorModel)
+            if not owner then
+                list[#list + 1] = part
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        return a:GetFullName() < b:GetFullName()
+    end)
+    return list
+end
+
+local function modelCollectEntries(progress)
+    progress = progress or function() end
+    local parts = modelCollectParts()
+    local entries, skipped = {}, 0
+    local total = #parts
+    for index, part in ipairs(parts) do
+        local ok, entry = pcall(modelEncodePart, part)
+        if ok and entry then
+            entries[#entries + 1] = entry
+        else
+            skipped = skipped + 1
+        end
+        if index % 25 == 0 or index >= total then
+            progress(index, total)
+            -- Encoding is pure client work, so the loop never yields on its own
+            -- and the status label would jump from nothing to finished.
+            if index % 100 == 0 then
+                task.wait()
+            end
+        end
+    end
+    progress(total, total)
+    return entries, skipped
+end
+
+local function exportWorkspaceModel(fileName, progress)
+    local entries, skipped = modelCollectEntries(progress)
+    local payload = {
+        format = MODEL_FORMAT,
+        placeId = game.PlaceId,
+        createdAt = os.time(),
+        count = #entries,
+        parts = entries,
+    }
+    local encoded, json = pcall(function()
+        return HttpService:JSONEncode(payload)
+    end)
+    if not encoded or type(json) ~= "string" then
+        return nil, "could not encode model: " .. tostring(json)
+    end
+    if type(writefile) ~= "function" then
+        return nil, "executor does not expose writefile"
+    end
+
+    modelEnsureFolder()
+    local name = modelSafeName(fileName)
+    local path = MODEL_FOLDER .. "/" .. name .. ".json"
+    local wrote, writeError = pcall(writefile, path, json)
+    if not wrote then
+        return nil, "write failed: " .. tostring(writeError)
+    end
+    pcall(writefile, MODEL_FOLDER .. "/last.txt", path)
+    return #entries, #json, path, skipped
+end
+
+local function exportWorkspaceModelRbxm(fileName, progress)
+    local entries, skipped = modelCollectEntries(progress)
+    if #entries == 0 then
+        return nil, "nothing to export (no parts outside player characters)"
+    end
+    if type(writefile) ~= "function" then
+        return nil, "executor does not expose writefile"
+    end
+    local name = modelSafeName(fileName)
+    local ok, bytes, countOrError = pcall(rbxmEncodeWorkspace, entries, name)
+    if not ok then
+        return nil, "RBXM encode failed: " .. tostring(bytes)
+    end
+    if not bytes then
+        return nil, tostring(countOrError)
+    end
+    modelEnsureFolder()
+    local path = MODEL_FOLDER .. "/" .. name .. ".rbxm"
+    local wrote, writeError = pcall(writefile, path, bytes)
+    if not wrote then
+        return nil, "write failed: " .. tostring(writeError)
+    end
+    pcall(writefile, MODEL_FOLDER .. "/last.txt", path)
+    return #entries, #bytes, path, skipped
+end
+
+local function modelParseOffset(text)
+    local x, y, z = tostring(text or ""):match("([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)")
+    return Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+end
+
+local function modelReadText(path)
+    if type(readfile) ~= "function" then
+        return nil, "executor does not expose readfile"
+    end
+    local ok, contents = pcall(readfile, path)
+    if not ok then
+        return nil, "read failed: " .. tostring(contents)
+    end
+    if typeof(contents) == "buffer" then
+        local converted, text = pcall(buffer.tostring, contents)
+        if not converted then
+            return nil, "read failed: " .. tostring(text)
+        end
+        contents = text
+    end
+    return contents
+end
+
+-- Games without the MaS build remotes cannot be asked to create parts, so the
+-- model is rebuilt with plain client instances. Those parts exist for this
+-- session only (the game does not save them), which is what makes an export
+-- usable in any other place.
+local function modelBuildLocalPart(entry, offset)
+    local kind = tostring(entry.kind or "Normal")
+    local class = "Part"
+    if kind == "Wedge" then
+        class = "WedgePart"
+    elseif kind == "Corner" then
+        class = "CornerWedgePart"
+    elseif kind == "Seat" then
+        class = "Seat"
+    elseif kind == "Vehicle Seat" then
+        class = "VehicleSeat"
+    end
+
+    local part = Instance.new(class)
+    part.Name = tostring(entry.name or "Part")
+    part.Size = modelDecodeVector(entry.size, Vector3.new(1, 1, 1))
+    part.CFrame = modelDecodeCFrame(entry.cframe) + offset
+    part.Color = modelDecodeColor(entry.color)
+    part.Material = modelEnum(Enum.Material, entry.material, Enum.Material.Plastic)
+    part.MaterialVariant = tostring(entry.materialVariant or "")
+    part.Transparency = tonumber(entry.transparency) or 0
+    part.Reflectance = tonumber(entry.reflectance) or 0
+    part.Anchored = entry.anchored ~= false
+    part.CanCollide = entry.canCollide ~= false
+    part.Massless = entry.massless == true
+    part.CastShadow = entry.castShadow ~= false
+
+    local surfaces = entry.surfaces or {}
+    part.TopSurface = modelEnum(Enum.SurfaceType, surfaces.top, Enum.SurfaceType.Smooth)
+    part.BottomSurface = modelEnum(Enum.SurfaceType, surfaces.bottom, Enum.SurfaceType.Smooth)
+    part.LeftSurface = modelEnum(Enum.SurfaceType, surfaces.left, Enum.SurfaceType.Smooth)
+    part.RightSurface = modelEnum(Enum.SurfaceType, surfaces.right, Enum.SurfaceType.Smooth)
+    part.FrontSurface = modelEnum(Enum.SurfaceType, surfaces.front, Enum.SurfaceType.Smooth)
+    part.BackSurface = modelEnum(Enum.SurfaceType, surfaces.back, Enum.SurfaceType.Smooth)
+
+    if class == "Part" then
+        local shape = modelEnum(Enum.PartType, tostring(entry.shape or ""), nil)
+        if shape then
+            part.Shape = shape
+        end
+    end
+
+    for key, value in pairs(entry.attributes or {}) do
+        local valueType = type(value)
+        if type(key) == "string" and (valueType == "string" or valueType == "number" or valueType == "boolean") then
+            pcall(function()
+                part:SetAttribute(key, value)
+            end)
+        end
+    end
+
+    if type(entry.inserted) == "string" and entry.inserted ~= "" then
+        local inserted = Instance.new("StringValue")
+        inserted.Name = "Inserted"
+        inserted.Value = entry.inserted
+        inserted.Parent = part
+    end
+
+    if type(entry.mesh) == "table" then
+        local mesh = Instance.new("SpecialMesh")
+        mesh.MeshType = Enum.MeshType.FileMesh
+        mesh.MeshId = tostring(entry.mesh.meshId or "")
+        mesh.TextureId = tostring(entry.mesh.textureId or "")
+        mesh.Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1))
+        mesh.Offset = modelDecodeVector(entry.mesh.offset, Vector3.new())
+        mesh.VertexColor = modelDecodeColor(entry.mesh.vertexColor)
+        mesh.Parent = part
+    end
+
+    for _, light in ipairs(entry.lights or {}) do
+        local lightType = tostring(light.lightType or "PointLight")
+        if lightType == "PointLight" or lightType == "SpotLight" or lightType == "SurfaceLight" then
+            local made = Instance.new(lightType)
+            made.Color = modelDecodeColor(light.color)
+            made.Brightness = tonumber(light.brightness) or 1
+            made.Range = tonumber(light.range) or 8
+            made.Shadows = light.shadows == true
+            if made:IsA("SpotLight") then
+                made.Angle = tonumber(light.angle) or 90
+            elseif made:IsA("SurfaceLight") then
+                made.Angle = tonumber(light.angle) or 90
+                made.Face = modelEnum(Enum.NormalId, light.face, Enum.NormalId.Front)
+            end
+            made.Parent = part
+        end
+    end
+
+    for _, decoration in ipairs(entry.decorations or {}) do
+        local decorationType = tostring(decoration.decorationType or "Fire")
+        if decorationType == "Fire" or decorationType == "Smoke" or decorationType == "Sparkles" then
+            local made = Instance.new(decorationType)
+            if decoration.color then
+                made.Color = modelDecodeColor(decoration.color)
+            end
+            if decoration.secondaryColor and made:IsA("Fire") then
+                made.SecondaryColor = modelDecodeColor(decoration.secondaryColor)
+            end
+            if decoration.sparkleColor and made:IsA("Sparkles") then
+                made.SparkleColor = modelDecodeColor(decoration.sparkleColor)
+            end
+            if decoration.size then
+                made.Size = tonumber(decoration.size) or made.Size
+            end
+            if decoration.heat and made:IsA("Fire") then
+                made.Heat = tonumber(decoration.heat) or made.Heat
+            end
+            if decoration.opacity and made:IsA("Smoke") then
+                made.Opacity = tonumber(decoration.opacity) or made.Opacity
+            end
+            if decoration.riseVelocity and made:IsA("Smoke") then
+                made.RiseVelocity = tonumber(decoration.riseVelocity) or made.RiseVelocity
+            end
+            made.Parent = part
+        end
+    end
+
+    for _, texture in ipairs(entry.textures or {}) do
+        local textureType = tostring(texture.textureType or "Decal")
+        if textureType == "Decal" or textureType == "Texture" then
+            local made = Instance.new(textureType)
+            made.Face = modelEnum(Enum.NormalId, texture.face, Enum.NormalId.Front)
+            made.Texture = tostring(texture.texture or "")
+            made.Transparency = tonumber(texture.transparency) or 0
+            if textureType == "Texture" then
+                made.StudsPerTileU = tonumber(texture.studsPerTileU) or 0
+                made.StudsPerTileV = tonumber(texture.studsPerTileV) or 0
+            end
+            made.Parent = part
+        end
+    end
+
+    return part
+end
+
+local function importModelLocally(data, offset, progress)
+    offset = offset or Vector3.new()
+    progress = progress or function() end
+
+    local model = Instance.new("Model")
+    model.Name = "Imported " .. os.date("%H:%M:%S")
+
+    local created, failed = 0, 0
+    local total = #data.parts
+
+    for index, entry in ipairs(data.parts) do
+        if type(entry) == "table" then
+            local ok, part = pcall(modelBuildLocalPart, entry, offset)
+            if ok and part then
+                part.Parent = model
+                created = created + 1
+            else
+                failed = failed + 1
+            end
+        else
+            failed = failed + 1
+        end
+        if index % 10 == 0 then
+            progress(index, total)
+            -- The local rebuild uses no remotes, so nothing yields inside this
+            -- loop; without this the status label can never repaint.
+            if index % 25 == 0 then
+                task.wait()
+            end
+        end
+    end
+
+    progress(total, total)
+
+    if created == 0 then
+        model:Destroy()
+        return nil, "no parts could be rebuilt"
+    end
+
+    model.Parent = workspace
+    partsDirty = true
+    scheduleVisualRefresh()
+
+    return created, failed, model, skipped
+end
+
+-- Runs fn over list with a fixed pool of workers. Every entry is independent,
+-- so the only limit is how many calls the build tool will pipeline.
+local function modelParallelEach(list, workerCount, fn)
+    local nextIndex = 1
+    local total = #list
+    local workerTotal = math.min(workerCount, math.max(1, total))
+    local active = workerTotal
+    for _ = 1, workerTotal do
+        task.spawn(function()
+            local ok = pcall(function()
+                while true do
+                    local index = nextIndex
+                    nextIndex = index + 1
+                    local item = list[index]
+                    if not item then
+                        return
+                    end
+                    fn(item, index)
+                end
+            end)
+            if not ok then
+                nextIndex = math.huge
+            end
+            active = active - 1
+        end)
+    end
+    while active > 0 do
+        task.wait(0.02)
+    end
+end
+
+-- Position key at a half-stud grid: a re-imported model lands on the exact
+-- same CFrames, so equal keys are the duplicates worth skipping.
+local function importSpatialKey(position)
+    return string.format("%d,%d,%d", math.floor(position.X * 2 + 0.5), math.floor(position.Y * 2 + 0.5), math.floor(position.Z * 2 + 0.5))
+end
+
+local function modelDataFromContents(path, contents)
+    if type(contents) ~= "string" then
+        return nil, "model contents are not a string"
+    end
+    local lowerPath = string.lower(tostring(path or ""))
+    local extension = lowerPath:match("%.([%w]+)$")
+    if contents:sub(1, #RBXM_MAGIC) == RBXM_MAGIC then
+        return rbxmDecodeModel(contents)
+    end
+    if extension == "rbxm" then
+        return nil, "not a binary RBXM file"
+    end
+    local decoded, data = pcall(function()
+        return HttpService:JSONDecode(contents)
+    end)
+    if not decoded or type(data) ~= "table" or type(data.parts) ~= "table" then
+        return nil, "not a valid model file"
+    end
+    if data.format ~= MODEL_FORMAT then
+        return nil, "unsupported model format"
+    end
+    data.sourceFormat = "json"
+    return data
+end
+
+local function importModelFileImpl(path, offset, progress, options)
+    if type(isfile) == "function" then
+        local exists = false
+        pcall(function()
+            exists = isfile(path)
+        end)
+        if not exists then
+            return nil, "file not found: " .. tostring(path)
+        end
+    end
+    local contents, readError = modelReadText(path)
+    if not contents then
+        return nil, readError
+    end
+    local data, dataError = modelDataFromContents(path, contents)
+    if not data then
+        return nil, dataError
+    end
+    offset = offset or Vector3.new()
+    progress = progress or function() end
+    options = options or {}
+    local skipExisting = options.skipExisting == true
+    local skipped = 0
+    local existingAt = {}
+    if skipExisting then
+        for _, part in ipairs(findAllBasePartsRecursive()) do
+            existingAt[importSpatialKey(part.Position)] = true
+        end
+    end
+
+    -- No local fallback any more: importing without the server build tool only
+    -- produced client-side parts the server did not know about.
+    local buildTool, toolError = modelEnsureBuildTool(3)
+    if not buildTool then
+        return nil, "import refused: " .. tostring(toolError)
+    end
+
+    local placed = {}
+    local partsOnly = {}
+    local pending = {}
+    local failed = 0
+
+    local function flush()
+        if #pending == 0 then
+            return
+        end
+        -- Several workers can be in flight, and every invoke below yields, so
+        -- the batch has to be detached before the first call: otherwise a
+        -- second worker flushes the same parts again and the final clear wipes
+        -- whatever the other workers queued in the meantime.
+        local batch = pending
+        pending = {}
+        local resize, color, appearance, behavior = {}, {}, {}, {}
+        for _, item in ipairs(batch) do
+            local part, entry = item.part, item.entry
+            local surfaces = entry.surfaces or {}
+            resize[#resize + 1] = {Part = part, Size = modelDecodeVector(entry.size), CFrame = modelDecodeCFrame(entry.cframe) + offset}
+            color[#color + 1] = {Part = part, Color = modelDecodeColor(entry.color)}
+            appearance[#appearance + 1] = {
+                Part = part,
+                Material = modelEnum(Enum.Material, entry.material, Enum.Material.Plastic),
+                MaterialVariant = tostring(entry.materialVariant or ""),
+                Transparency = tonumber(entry.transparency) or 0,
+                Reflectance = tonumber(entry.reflectance) or 0,
+                TopSurface = modelEnum(Enum.SurfaceType, surfaces.top, Enum.SurfaceType.Smooth),
+                BottomSurface = modelEnum(Enum.SurfaceType, surfaces.bottom, Enum.SurfaceType.Smooth),
+                LeftSurface = modelEnum(Enum.SurfaceType, surfaces.left, Enum.SurfaceType.Smooth),
+                RightSurface = modelEnum(Enum.SurfaceType, surfaces.right, Enum.SurfaceType.Smooth),
+                FrontSurface = modelEnum(Enum.SurfaceType, surfaces.front, Enum.SurfaceType.Smooth),
+                BackSurface = modelEnum(Enum.SurfaceType, surfaces.back, Enum.SurfaceType.Smooth),
+            }
+            behavior[#behavior + 1] = {
+                Part = part,
+                Anchored = entry.anchored ~= false,
+                CanCollide = entry.canCollide ~= false,
+                Massless = entry.massless == true,
+                CastShadow = entry.castShadow ~= false,
+            }
+        end
+        modelInvoke("SyncResize1", resize)
+        modelInvoke("SyncColor1", color)
+        modelInvoke("SyncAppearance1", appearance)
+        modelInvoke("SyncBehavior1", behavior)
+    end
+
+    -- Creating a hundred parts fires a hundred DescendantAdded events; the
+    -- visuals cannot show anything useful until the batch settles, so skip the
+    -- intermediate refreshes and refresh once at the end of the import.
+    refreshSuppressed = true
+
+    local total = #data.parts
+    local finished = 0
+
+    -- Naming is a second round trip on the part. It runs on its own workers so
+    -- a creation worker can move straight on to the next part instead of
+    -- waiting for the name to come back.
+    local nameQueue = {}
+    local nameHead = 1
+    local named = 0
+    local namesClosed = false
+    local function nameWorker()
+        while true do
+            local item = nameQueue[nameHead]
+            if not item then
+                if namesClosed then
+                    return
+                end
+                task.wait()
+            else
+                nameHead = nameHead + 1
+                -- A failed SetName1 must still count as finished, or the
+                -- wait-for-names loop below could spin forever.
+                pcall(modelInvoke, "SetName1", {item.part}, tostring(item.entry.name or "Part"))
+                named = named + 1
+            end
+        end
+    end
+
+    for _ = 1, math.min(8, math.max(1, total)) do
+        task.spawn(nameWorker)
+    end
+
+    local function buildEntry(entry)
+        local cframe = modelDecodeCFrame(entry.cframe) + offset
+        local key = skipExisting and importSpatialKey(cframe.Position) or nil
+        if key and existingAt[key] then
+            -- Merge mode: a part is already sitting on this spot, so leave it.
+            skipped = skipped + 1
+            finished = finished + 1
+            if finished % 10 == 0 or finished >= total then
+                progress(finished, total)
+            end
+            return
+        end
+        local part = modelInvoke("CreatePart1", entry.kind or "Normal", cframe, workspace)
+        if part then
+            placed[#placed + 1] = {part = part, entry = entry}
+            partsOnly[#partsOnly + 1] = part
+            if key then
+                existingAt[key] = true
+            end
+            pending[#pending + 1] = {part = part, entry = entry}
+            nameQueue[#nameQueue + 1] = {part = part, entry = entry}
+            if #pending >= 40 then
+                flush()
+            end
+        else
+            failed = failed + 1
+        end
+        finished = finished + 1
+        if finished % 10 == 0 or finished >= total then
+            progress(finished, total)
+        end
+    end
+
+    -- Every CreatePart1 is a full server round trip, so a sequential loop is
+    -- latency-bound no matter how fast anything else is. A dozen workers keep
+    -- that many invokes in flight; the build tool still processes them one at a
+    -- time, so nothing here is re-entrant.
+    local function importPartList(list)
+        if #list == 0 then
+            return
+        end
+        modelParallelEach(list, 12, function(entry)
+            if type(entry) == "table" then
+                if not pcall(buildEntry, entry) then
+                    failed = failed + 1
+                    finished = finished + 1
+                end
+            else
+                failed = failed + 1
+                finished = finished + 1
+            end
+        end)
+    end
+
+    -- Anchor the structural parts before any loose part exists. The flush is a
+    -- hard barrier: it applies SyncBehavior1 so the anchored parts are truly
+    -- fixed before the first falling part is created. Original order is kept
+    -- inside each group.
+    local anchoredParts, looseParts = {}, {}
+    for _, entry in ipairs(data.parts) do
+        if type(entry) == "table" and entry.anchored ~= false then
+            anchoredParts[#anchoredParts + 1] = entry
+        else
+            looseParts[#looseParts + 1] = entry
+        end
+    end
+    importPartList(anchoredParts)
+    flush()
+    importPartList(looseParts)
+
+    namesClosed = true
+    while named < #placed do
+        task.wait(0.02)
+    end
+
+    flush()
+    refreshSuppressed = false
+    progress(total, total)
+
+    -- Meshes, lights, decorations, textures and the ClassId configuration each
+    -- cost their own round trip. They are independent per part, so the same
+    -- trick applies again: keep eight of them in flight instead of walking the
+    -- list one round trip at a time.
+    local function finalizeItem(item)
+        local part, entry = item.part, item.entry
+
+        local classData = entry.attributes and entry.attributes.ClassId
+        if type(classData) == "string" then
+            local decodedIds, ids = pcall(function()
+                return HttpService:JSONDecode(classData)
+            end)
+            if decodedIds and type(ids) == "table" then
+                for _, id in ipairs(ids) do
+                    if type(id) == "number" then
+                        modelInvoke("SyncConfigure", {{Part = part, ClassId = math.floor(id)}})
+                    end
+                end
+            end
+        end
+
+        if entry.mesh then
+            local mesh = modelInvoke("CreateMeshes1", {{Part = part}})
+            if type(mesh) == "table" and mesh[1] then
+                modelInvoke("SyncMesh1", {{
+                    Part = part,
+                    MeshId = tostring(entry.mesh.meshId or ""),
+                    TextureId = tostring(entry.mesh.textureId or ""),
+                    MeshType = Enum.MeshType.FileMesh,
+                    Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)),
+                    Offset = modelDecodeVector(entry.mesh.offset, Vector3.new()),
+                    VertexColor = modelDecodeColor(entry.mesh.vertexColor),
+                }})
+            end
+        end
+
+        for _, light in ipairs(entry.lights or {}) do
+            local lightType = tostring(light.lightType or "PointLight")
+            local made = modelInvoke("CreateLights1", {{Part = part, LightType = lightType}})
+            if made then
+                local info = {
+                    Part = part,
+                    LightType = lightType,
+                    Color = modelDecodeColor(light.color),
+                    Brightness = tonumber(light.brightness),
+                    Range = tonumber(light.range),
+                    Shadows = light.shadows == true,
+                    Angle = tonumber(light.angle),
+                }
+                if lightType == "SurfaceLight" and type(light.face) == "string" then
+                    info.Face = modelEnum(Enum.NormalId, light.face, Enum.NormalId.Front)
+                end
+                modelInvoke("SyncLighting1", {info})
+            end
+        end
+
+        for _, decoration in ipairs(entry.decorations or {}) do
+            local decorationType = tostring(decoration.decorationType or "Fire")
+            local made = modelInvoke("CreateDecorations1", {{Part = part, DecorationType = decorationType}})
+            if made then
+                local info = {Part = part, DecorationType = decorationType}
+                if decoration.color then info.Color = modelDecodeColor(decoration.color) end
+                if decoration.secondaryColor then info.SecondaryColor = modelDecodeColor(decoration.secondaryColor) end
+                if decoration.sparkleColor then info.SparkleColor = modelDecodeColor(decoration.sparkleColor) end
+                if decoration.size then info.Size = tonumber(decoration.size) end
+                if decoration.heat then info.Heat = tonumber(decoration.heat) end
+                if decoration.opacity then info.Opacity = tonumber(decoration.opacity) end
+                if decoration.riseVelocity then info.RiseVelocity = tonumber(decoration.riseVelocity) end
+                modelInvoke("SyncDecorate1", {info})
+            end
+        end
+
+        for _, texture in ipairs(entry.textures or {}) do
+            local textureType = tostring(texture.textureType or "Decal")
+            local face = modelEnum(Enum.NormalId, texture.face, Enum.NormalId.Front)
+            local made = modelInvoke("CreateTextures1", {{Part = part, TextureType = textureType, Face = face}})
+            if made then
+                modelInvoke("SyncTexture1", {{
+                    Part = part,
+                    TextureType = textureType,
+                    Face = face,
+                    Texture = tostring(texture.texture or ""),
+                    Transparency = tonumber(texture.transparency) or 0,
+                    StudsPerTileU = tonumber(texture.studsPerTileU),
+                    StudsPerTileV = tonumber(texture.studsPerTileV),
+                }})
+            end
+        end
+    end
+
+    modelParallelEach(placed, 8, finalizeItem)
+
+    local model = modelInvoke("CreateGroup1", "Model", workspace, partsOnly)
+    if model then
+        modelInvoke("SetName1", {model}, "Imported " .. os.date("%H:%M:%S"))
+    end
+
+    -- Attributes and the Inserted code payload are client-side data. Apply them
+    -- after the server finishes replicating the new parts, otherwise the empty
+    -- server attribute set can overwrite the local writes.
+    task.wait(0.25)
+    for _, item in ipairs(placed) do
+        local part, entry = item.part, item.entry
+        for key, value in pairs(entry.attributes or {}) do
+            pcall(function()
+                part:SetAttribute(key, value)
+            end)
+        end
+        if type(entry.inserted) == "string" and entry.inserted ~= "" and not part:FindFirstChild("Inserted") then
+            local inserted = Instance.new("StringValue")
+            inserted.Name = "Inserted"
+            inserted.Value = entry.inserted
+            inserted.Parent = part
+        end
+    end
+
+    partsDirty = true
+    scheduleVisualRefresh()
+
+    return #partsOnly, failed, model
+end
+
+-- Wrap the implementation so an unexpected throw cannot leave the visual
+-- refresh suppress flag stuck on (the UI callbacks also reset it, but this
+-- covers the exposed masInterpreter.importModel path).
+local function importModelFile(...)
+    local results = table.pack(pcall(importModelFileImpl, ...))
+    if not results[1] then
+        refreshSuppressed = false
+        return nil, tostring(results[2])
+    end
+    return table.unpack(results, 2, results.n)
+end
+
+local function modelLastPath()
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local exists = false
+        pcall(function()
+            exists = isfile(MODEL_FOLDER .. "/last.txt")
+        end)
+        if exists then
+            local ok, contents = pcall(readfile, MODEL_FOLDER .. "/last.txt")
+            if ok and type(contents) == "string" and contents ~= "" then
+                return contents
+            end
+        end
+    end
+    return MODEL_FOLDER .. "/last.txt"
+end
+
+local modelBusy = false
+local refreshModelList
+local modelStatus = ModelTab:CreateLabel(IS_MAS
+    and "Backs up every build part to JSON or RBXM in MAS_Models without script payloads, then rebuilds it with the game's own build remotes."
+    or "Exports the parts in this place to JSON or RBXM. Set Backup name for the file; importing only exists inside Make a Server!.")
+local modelNameBox, modelImportBox
+local modelSelection
+-- The name is not MaS-specific: export works everywhere, so the field must too.
+modelNameBox = ModelTab:CreateTextbox({
+    Name = "Backup name",
+    Default = "build_" .. tostring(game.PlaceId),
+    Placeholder = "my_build",
+    MaxWidth = 200,
+})
+local exportButton
+local exportLabel
+local exportLabelColor
+
+local function formatEta(seconds)
+    if seconds ~= seconds or seconds < 1 then
+        return "<1s"
+    end
+    if seconds < 60 then
+        return string.format("%ds", math.floor(seconds + 0.5))
+    end
+    return string.format("%d:%02d", math.floor(seconds / 60), math.floor(seconds % 60))
+end
+
+-- VLib exposes no enable/disable on its buttons, so the underlying element is
+-- locked (Active = false stops Activated) and dimmed while work runs.
+local function setButtonBusy(button, label, idleColor, busy, busyText, idleText)
+    if not (button and button.Instance) then
+        return
+    end
+    local element = button.Instance
+    element.Active = not busy
+    element.BackgroundTransparency = busy and 0.55 or 0
+    if label then
+        label.Text = busy and busyText or idleText
+        label.TextColor3 = busy and Color3.fromRGB(128, 138, 150) or idleColor
+    end
+end
+
+local function runModelExport(button, label, idleColor, kind)
+    if modelBusy then
+        return
+    end
+    local rbxm = kind == "rbxm"
+    local idleText = rbxm and "Export workspace RBXM" or "Export workspace JSON"
+    local exporter = rbxm and exportWorkspaceModelRbxm or exportWorkspaceModel
+    modelBusy = true
+    setButtonBusy(button, label, idleColor, true, "Exporting...", idleText)
+    modelStatus:Set(rbxm and "Packing workspace into RBXM..." or "Exporting workspace build...")
+    local exportStartedAt = os.clock()
+    task.spawn(function()
+        local name = modelNameBox and modelNameBox:Get() or ("build_" .. tostring(game.PlaceId))
+        local finished, count, bytes, path, skipped = pcall(exporter, name, function(index, total)
+            if index < total and index % 25 ~= 0 then
+                return
+            end
+            local elapsed = math.max(os.clock() - exportStartedAt, 0.001)
+            if index >= total then
+                modelStatus:Set(string.format("Exported %d parts - writing %s...", index, rbxm and "RBXM" or "JSON"))
+                return
+            end
+            local rate = index / elapsed
+            local eta = rate > 0 and (total - index) / rate or 0
+            modelStatus:Set(string.format("Exporting %d / %d (%d%%) - %d parts/s - ETA %s",
+                index, total, math.floor(index / total * 100), math.floor(rate + 0.5), formatEta(eta)))
+        end)
+        if not finished then
+            count, bytes = nil, count
+        end
+        local elapsed = math.max(os.clock() - exportStartedAt, 0.001)
+        if count then
+            local folder = modelWorkspaceFolder()
+            local shown = path
+            if folder then
+                shown = folder .. "\\" .. path:gsub("/", "\\")
+            else
+                shown = path .. " (in your executor's Workspace folder)"
+            end
+            local message = string.format("Exported %d parts (%.1f KB) as %s in %.1fs to %s",
+                count, bytes / 1024, rbxm and "RBXM" or "JSON", elapsed, shown)
+            if skipped > 0 then
+                message = message .. string.format(" (%d skipped)", skipped)
+            end
+            modelStatus:Set(message)
+            if refreshModelList then
+                refreshModelList()
+            end
+            if modelImportBox then
+                modelImportBox:Set(path)
+            end
+        else
+            modelStatus:Set("Export failed: " .. tostring(bytes))
+        end
+        modelBusy = false
+        setButtonBusy(button, label, idleColor, false, "Exporting...", idleText)
+    end)
+end
+
+exportButton = ModelTab:CreateButton({
+    Name = "Export workspace JSON",
+    Callback = function() runModelExport(exportButton, exportLabel, exportLabelColor, "json") end,
+})
+exportLabel = exportButton.Instance and exportButton.Instance:FindFirstChildOfClass("TextLabel")
+if exportLabel then
+    exportLabelColor = exportLabel.TextColor3
+end
+local exportRbxmButton, exportRbxmLabel, exportRbxmColor
+exportRbxmButton = ModelTab:CreateButton({
+    Name = "Export workspace RBXM",
+    Callback = function() runModelExport(exportRbxmButton, exportRbxmLabel, exportRbxmColor, "rbxm") end,
+})
+exportRbxmLabel = exportRbxmButton.Instance and exportRbxmButton.Instance:FindFirstChildOfClass("TextLabel")
+exportRbxmColor = exportRbxmLabel and exportRbxmLabel.TextColor3 or nil
+ModelTab:CreateButton({
+    Name = "Copy backup folder path",
+    Callback = function()
+        local folder = modelWorkspaceFolder()
+        local text = folder and (folder .. "\\" .. MODEL_FOLDER) or MODEL_FOLDER
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, text)
+            modelStatus:Set("Copied: " .. text)
+        end
+    end,
+})
+
+if IS_MAS then
+modelImportBox = ModelTab:CreateTextbox({
+    Name = "Import file",
+    Default = modelLastPath(),
+    Placeholder = "MAS_Models/build.json or .rbxm",
+    MaxWidth = 240,
+    Callback = function()
+        -- Typing a path takes priority over an old dropdown selection.
+        modelSelection = nil
+    end,
+})
+local modelOffsetBox = ModelTab:CreateTextbox({
+    Name = "Offset X,Y,Z",
+    Default = "0,0,0",
+    Placeholder = "0,0,0",
+    MaxWidth = 120,
+})
+
+-- Every backup written by this tab lands in MODEL_FOLDER, so the dropdown can
+-- just list that folder instead of making you retype a filename.
+local modelDropdown
+local modelFileDropdown
+local modelFilterBox
+local modelOptionPaths = {}
+
+local function modelNormalizePath(path)
+    return (tostring(path):gsub("\\", "/"))
+end
+
+local function modelScanJoin(root, item)
+    local path = modelNormalizePath(item)
+    if path == "." or path == ".." or path == "" then
+        return nil
+    end
+    if path:find("/", 1, true) then
+        return path
+    end
+    return modelNormalizePath(root):gsub("/+$", "") .. "/" .. path
+end
+
+local function modelRelativeScanPath(root, path)
+    local rootPath = modelNormalizePath(root):gsub("/+$", "")
+    local prefix = rootPath .. "/"
+    if path:sub(1, #prefix) == prefix then
+        return path:sub(#prefix + 1)
+    end
+    -- listfiles may return an absolute path while MODEL_FOLDER is relative.
+    local marker = "/" .. rootPath .. "/"
+    local at = path:find(marker, 1, true)
+    if at then
+        return path:sub(at + #marker)
+    end
+    return path
+end
+
+local function collectSavedModels(filter)
+    local names = {}
+    modelOptionPaths = {}
+    if type(listfiles) ~= "function" then
+        return names
+    end
+    local root = MODEL_FOLDER
+    local limit = 400
+    local seen = {}
+    local needle = type(filter) == "string"
+        and filter:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
+
+    local function walk(folder, depth)
+        if depth > 3 or #names >= limit then
+            return
+        end
+        local ok, items = pcall(listfiles, folder)
+        if not ok or type(items) ~= "table" then
+            return
+        end
+        for _, item in ipairs(items) do
+            if #names >= limit then
+                return
+            end
+            local path = modelScanJoin(folder, item)
+            if path then
+                local lower = path:lower()
+                if lower:match("%.json$") or lower:match("%.rbxm$") then
+                    local key = lower
+                    if not seen[key] then
+                        seen[key] = true
+                        local rel = modelRelativeScanPath(root, path)
+                        if needle == "" or rel:lower():find(needle, 1, true) then
+                            modelOptionPaths[rel] = path
+                            names[#names + 1] = rel
+                        end
+                    end
+                elseif depth < 3 and type(isfolder) == "function" then
+                    local folderOk, isDir = pcall(isfolder, path)
+                    if folderOk and isDir then
+                        walk(path, depth + 1)
+                    end
+                end
+            end
+        end
+    end
+
+    walk(root, 0)
+    table.sort(names)
+    return names
+end
+
+refreshModelList = function()
+    local filter = modelFilterBox and modelFilterBox:Get() or ""
+    local names = collectSavedModels(filter)
+    local count = #names
+    local filtered = filter:gsub("^%s+", ""):gsub("%s+$", "") ~= ""
+    if modelDropdown then
+        -- VLib renders an empty option list as a 44px blank panel, so give it
+        -- one inert row to make the empty state obvious.
+        modelDropdown:Refresh(count > 0 and names or { filtered and "No matching models" or "No saved models yet" })
+    end
+    if modelFileDropdown then
+        modelFileDropdown:Refresh(count > 0 and names or { filtered and "No matching files" or "No model files found" })
+    end
+    return count
+end
+
+local queueSelection = {}
+modelDropdown = ModelTab:CreateDropdown({
+    Name = "Saved models",
+    Options = {},
+    Multi = true,
+    Callback = function(selection)
+        queueSelection = type(selection) == "table" and selection or {}
+        if #queueSelection == 1 then
+            local path = modelOptionPaths[queueSelection[1]]
+            if path then
+                modelSelection = queueSelection[1]
+                modelImportBox:Set(path)
+            end
+        end
+        if #queueSelection == 0 then
+            modelStatus:Set("No model selected.")
+        else
+            modelStatus:Set(string.format("%d model(s) selected - press Import selected, or one model then Import model", #queueSelection))
+        end
+    end,
+})
+
+modelFileDropdown = ModelTab:CreateDropdown({
+    Name = "Pick import file",
+    Options = {},
+    Callback = function(choice)
+        if type(choice) ~= "string" then
+            return
+        end
+        local path = modelOptionPaths[choice]
+        if not path then
+            modelStatus:Set("No model file selected.")
+            return
+        end
+        modelSelection = choice
+        modelImportBox:Set(path)
+        modelStatus:Set("Selected " .. choice .. " - press Import model")
+    end,
+})
+
+modelFilterBox = ModelTab:CreateTextbox({
+    Name = "Filter models",
+    Placeholder = "name or folder",
+    MaxWidth = 180,
+    Callback = function()
+        local count = refreshModelList()
+        modelStatus:Set(count > 0 and string.format("%d model file(s) match", count) or "No model files match that filter.")
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Import selected models",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        local paths = {}
+        for _, name in ipairs(queueSelection) do
+            local path = modelOptionPaths[name]
+            if path then
+                paths[#paths + 1] = path
+            end
+        end
+        if #paths == 0 then
+            modelStatus:Set("Tick one or more models in the Saved models dropdown first.")
+            return
+        end
+        local buildTool, toolError = modelEnsureBuildTool(3)
+        if not buildTool then
+            modelStatus:Set("Import refused: " .. tostring(toolError))
+            return
+        end
+        modelBusy = true
+        task.spawn(function()
+            local totalCreated = 0
+            for index, path in ipairs(paths) do
+                local started = os.clock()
+                local ok, created, failed, model, skipped = pcall(importModelFile, path, modelParseOffset(modelOffsetBox:Get()), function(partIndex, total)
+                    if partIndex % 25 == 0 or partIndex >= total then
+                        modelStatus:Set(string.format("Queue %d/%d - %d / %d parts", index, #paths, partIndex, total))
+                    end
+                end, {skipExisting = mergeEnabled})
+                if not (ok and type(created) == "number") then
+                    -- importModelFile suppresses auto refresh while it batches;
+                    -- if it threw, that flag would otherwise stay on forever.
+                    refreshSuppressed = false
+                    -- A thrown error arrives as created; a normal refusal returns
+                    -- nil plus the message in failed.
+                    local reason = (not ok and created) or failed or created
+                    modelStatus:Set(string.format("Queue stopped at %d/%d: %s", index, #paths, tostring(reason)))
+                    modelBusy = false
+                    return
+                end
+                totalCreated = totalCreated + created
+                modelStatus:Set(string.format("Queue %d/%d done: %d parts in %.1fs", index, #paths, created, os.clock() - started))
+            end
+            modelBusy = false
+            refreshModelList()
+            modelStatus:Set(string.format("Queue finished: %d parts from %d model(s)", totalCreated, #paths))
+        end)
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Refresh model list",
+    Callback = function()
+        local filter = modelFilterBox and modelFilterBox:Get() or ""
+        filter = filter:gsub("^%s+", ""):gsub("%s+$", "")
+        local count = refreshModelList()
+        if count > 0 then
+            if filter ~= "" then
+                modelStatus:Set(string.format("%d model file(s) match %q", count, filter))
+            else
+                modelStatus:Set(string.format("%d saved model(s) in %s and its subfolders", count, MODEL_FOLDER))
+            end
+        elseif filter ~= "" then
+            modelStatus:Set("No model files match that filter.")
+        else
+            modelStatus:Set("No saved models yet - export one first (" .. MODEL_FOLDER .. ")")
+        end
+    end,
+})
+
+refreshModelList()
+local modelRenameBox = ModelTab:CreateTextbox({
+    Name = "New name",
+    Placeholder = "my_build",
+    MaxWidth = 200,
+})
+local pendingDeleteAt = 0
+local pendingDeletePath = nil
+
+local function selectedModel()
+    local typed = modelImportBox and modelImportBox:Get() or ""
+    typed = typed:gsub("^%s+", ""):gsub("%s+$", "")
+    if modelSelection and modelOptionPaths[modelSelection] then
+        local selectedPath = modelOptionPaths[modelSelection]
+        -- A path typed after picking from the dropdown wins over the stale
+        -- selection; otherwise an empty box means "use the picked file".
+        if typed == "" or modelNormalizePath(typed):lower() == modelNormalizePath(selectedPath):lower() then
+            return selectedPath, modelSelection
+        end
+    end
+    if typed == "" then
+        return nil
+    end
+    if not typed:find("[/\\]") then
+        typed = MODEL_FOLDER .. "/" .. typed
+    end
+    if not typed:lower():match("%.json$") and not typed:lower():match("%.rbxm$") then
+        -- Typed short names keep the old JSON default; saved entries always
+        -- carry an explicit extension.
+        typed = typed .. ".json"
+    end
+    return typed, typed:match("([^/\\]+)$") or typed
+end
+
+local function modelFileExists(path)
+    if type(isfile) ~= "function" then
+        return false
+    end
+    local ok, exists = pcall(isfile, path)
+    return ok and exists == true
+end
+
+local function modelRemoveFile(path)
+    if type(delfile) == "function" then
+        local ok = pcall(delfile, path)
+        if ok then
+            return true
+        end
+    end
+    return false
+end
+
+ModelTab:CreateButton({
+    Name = "Model info",
+    Callback = function()
+        local path, name = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model first.")
+            return
+        end
+        local text, readError = modelReadText(path)
+        if not text then
+            modelStatus:Set("Info failed: " .. tostring(readError))
+            return
+        end
+        local data, dataError = modelDataFromContents(path, text)
+        if not data then
+            modelStatus:Set("Info: " .. tostring(dataError))
+            return
+        end
+        local kinds = {}
+        for _, entry in ipairs(data.parts) do
+            local key = tostring(entry.kind or "part")
+            kinds[key] = (kinds[key] or 0) + 1
+        end
+        local bits = {}
+        for key, count in pairs(kinds) do
+            bits[#bits + 1] = count .. " " .. key
+        end
+        table.sort(bits)
+        modelStatus:Set(string.format("%s: %d parts (%.1f KB) - %s", name, #data.parts, #text / 1024, table.concat(bits, ", ")))
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Copy selected path",
+    Callback = function()
+        local path = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model first.")
+            return
+        end
+        if type(setclipboard) ~= "function" then
+            modelStatus:Set("Clipboard unavailable in this executor.")
+            return
+        end
+        if pcall(setclipboard, path) then
+            modelStatus:Set("Copied path: " .. path)
+        else
+            modelStatus:Set("Could not copy the model path.")
+        end
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Rename selected",
+    Callback = function()
+        local path, name = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model first.")
+            return
+        end
+        local newName = modelRenameBox and modelRenameBox:Get() or ""
+        newName = newName:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[^%w_%- ]", "")
+        if newName == "" then
+            modelStatus:Set("Type a new name first.")
+            return
+        end
+        local extension = path:lower():match("%.([%w]+)$") or "json"
+        if extension ~= "json" and extension ~= "rbxm" then extension = "json" end
+        local folder = path:match("^(.*)[/\\][^/\\]+$") or MODEL_FOLDER
+        folder = modelNormalizePath(folder)
+        local target = folder .. "/" .. newName .. "." .. extension
+        if modelNormalizePath(target):lower() == modelNormalizePath(path):lower() then
+            modelStatus:Set("That is already the file name.")
+            return
+        end
+        if modelFileExists(target) then
+            modelStatus:Set("A model named " .. newName .. " already exists.")
+            return
+        end
+        local renamed = false
+        if type(renamefile) == "function" then
+            local ok = pcall(renamefile, path, target)
+            renamed = ok and modelFileExists(target)
+        end
+        if not renamed then
+            local text = modelReadText(path)
+            if not text then
+                modelStatus:Set("Rename failed: could not read " .. name .. ".")
+                return
+            end
+            local wrote = pcall(writefile, target, text)
+            if not wrote or not modelRemoveFile(path) then
+                modelStatus:Set("Rename failed: copy to " .. newName .. " did not complete.")
+                return
+            end
+        end
+        modelImportBox:Set(target)
+        modelSelection = nil
+        refreshModelList()
+        modelStatus:Set("Renamed " .. name .. " -> " .. newName)
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Duplicate selected",
+    Callback = function()
+        local path, name = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model first.")
+            return
+        end
+        local text = modelReadText(path)
+        if not text then
+            modelStatus:Set("Duplicate failed: could not read " .. name .. ".")
+            return
+        end
+        local extension = path:lower():match("%.([%w]+)$") or "json"
+        if extension ~= "json" and extension ~= "rbxm" then extension = "json" end
+        local folder = path:match("^(.*)[/\\][^/\\]+$") or MODEL_FOLDER
+        folder = modelNormalizePath(folder)
+        local baseFile = path:match("([^/\\]+)$") or name
+        local baseName = baseFile:gsub("%.[%w]+$", "")
+        local copyName = baseName .. "_copy"
+        local index = 2
+        while modelFileExists(folder .. "/" .. copyName .. "." .. extension)
+            or modelFileExists(folder .. "/" .. copyName .. ".json")
+            or modelFileExists(folder .. "/" .. copyName .. ".rbxm") do
+            copyName = baseName .. "_copy" .. index
+            index = index + 1
+        end
+        local target = folder .. "/" .. copyName .. "." .. extension
+        if not pcall(writefile, target, text) then
+            modelStatus:Set("Duplicate failed: could not write " .. copyName .. ".")
+            return
+        end
+        modelImportBox:Set(target)
+        refreshModelList()
+        modelStatus:Set("Duplicated " .. name .. " -> " .. copyName)
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Delete selected",
+    Callback = function()
+        local path, name = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model first.")
+            return
+        end
+        if path ~= pendingDeletePath or os.clock() - pendingDeleteAt > 5 then
+            -- Two clicks on the same file within five seconds: a single
+            -- misclick never deletes, and changing the selection re-arms.
+            pendingDeleteAt = os.clock()
+            pendingDeletePath = path
+            modelStatus:Set("Click Delete selected again within 5s to remove " .. name)
+            return
+        end
+        pendingDeleteAt = 0
+        pendingDeletePath = nil
+        if modelRemoveFile(path) then
+            modelSelection = nil
+            refreshModelList()
+            modelStatus:Set("Deleted " .. name)
+        else
+            modelStatus:Set("Delete failed: delfile unavailable.")
+        end
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Copy build to clipboard",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        if type(setclipboard) ~= "function" then
+            modelStatus:Set("Clipboard unavailable in this executor.")
+            return
+        end
+        modelBusy = true
+        modelStatus:Set("Encoding build for the clipboard...")
+        task.spawn(function()
+            local tempName = "clipboard_build"
+            local count, bytes, path = exportWorkspaceModel(tempName)
+            if not count then
+                modelBusy = false
+                modelStatus:Set("Clipboard export failed: " .. tostring(bytes))
+                return
+            end
+            local text = modelReadText(path)
+            if text and pcall(setclipboard, text) then
+                modelStatus:Set(string.format("%d parts (%.1f KB) copied to clipboard", count, bytes / 1024))
+            else
+                modelStatus:Set("Clipboard export failed: could not copy the file.")
+            end
+            modelRemoveFile(path)
+            modelBusy = false
+        end)
+    end,
+})
+
+ModelTab:CreateButton({
+    Name = "Import from clipboard",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        if type(getclipboard) ~= "function" then
+            modelStatus:Set("Clipboard unavailable in this executor.")
+            return
+        end
+        local text = getclipboard()
+        if type(text) ~= "string" or text == "" then
+            modelStatus:Set("Clipboard is empty.")
+            return
+        end
+        local data, dataError = modelDataFromContents("clipboard", text)
+        if not data then
+            modelStatus:Set("Clipboard is not a model: " .. tostring(dataError))
+            return
+        end
+        local extension = data.sourceFormat == "rbxm" and "rbxm" or "json"
+        local target = MODEL_FOLDER .. "/clipboard_import." .. extension
+        if not pcall(writefile, target, text) then
+            modelStatus:Set("Could not write " .. target)
+            return
+        end
+        modelImportBox:Set(target)
+        modelStatus:Set(string.format("Clipboard model (%d parts) saved - press Import model", #data.parts))
+        refreshModelList()
+    end,
+})
+
+local mergeEnabled = false
+ModelTab:CreateToggle({
+    Name = "Merge (skip parts already there)",
+    Default = false,
+    Callback = function(enabled)
+        mergeEnabled = enabled
+    end,
+})
+
+local modelUrlBox = ModelTab:CreateTextbox({
+    Name = "Model URL",
+    Placeholder = "https://example.com/model.rbxm",
+    MaxWidth = 240,
+})
+ModelTab:CreateButton({
+    Name = "Download model from URL",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        local url = (modelUrlBox:Get() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if not url:match("^https?://") then
+            modelStatus:Set("Enter an http(s) URL first.")
+            return
+        end
+        modelBusy = true
+        modelStatus:Set("Downloading model...")
+        task.spawn(function()
+            local ok, body = pcall(HttpService.GetAsync, HttpService, url, true)
+            if not ok or type(body) ~= "string" then
+                modelBusy = false
+                modelStatus:Set("Download failed: " .. tostring(body))
+                return
+            end
+            local data, dataError = modelDataFromContents(url, body)
+            if not data then
+                modelBusy = false
+                modelStatus:Set("URL did not return a valid model: " .. tostring(dataError))
+                return
+            end
+            local extension = data.sourceFormat == "rbxm" and "rbxm" or "json"
+            local target = MODEL_FOLDER .. "/url_import." .. extension
+            local wrote, writeError = pcall(writefile, target, body)
+            if not wrote then
+                modelBusy = false
+                modelStatus:Set("Download saved in memory, write failed: " .. tostring(writeError))
+                return
+            end
+            modelImportBox:Set(target)
+            refreshModelList()
+            modelBusy = false
+            modelStatus:Set(string.format("Downloaded %d parts as %s - press Import model", #data.parts, extension:upper()))
+        end)
+    end,
+})
+
+-- Snapshots reuse the export encoder, so an autosave is byte-identical to a
+-- manual export and can be restored straight from the dropdown.
+local autosaveEnabled = false
+local function pruneAutosaves(keep)
+    if type(listfiles) ~= "function" then
+        return
+    end
+    local ok, files = pcall(listfiles, MODEL_FOLDER)
+    if not ok or type(files) ~= "table" then
+        return
+    end
+    local snapshots = {}
+    for _, file in ipairs(files) do
+        local name = tostring(file):match("([^/\\]+)%.json$")
+        if name and name:match("^auto_%d+_%d+$") then
+            snapshots[#snapshots + 1] = name
+        end
+    end
+    table.sort(snapshots)
+    for index = 1, #snapshots - keep do
+        modelRemoveFile(MODEL_FOLDER .. "/" .. snapshots[index] .. ".json")
+    end
+end
+
+local function writeSnapshot()
+    if modelBusy then
+        return
+    end
+    modelBusy = true
+    local count = exportWorkspaceModel("auto_" .. os.date("%Y%m%d_%H%M%S"))
+    modelBusy = false
+    if count then
+        pruneAutosaves(8)
+        modelStatus:Set("Autosaved " .. count .. " parts")
+        refreshModelList()
+    end
+end
+
+ModelTab:CreateButton({
+    Name = "Snapshot build now",
+    Callback = function()
+        task.spawn(writeSnapshot)
+    end,
+})
+
+ModelTab:CreateToggle({
+    Name = "Auto snapshot every 5 min",
+    Default = false,
+    Callback = function(enabled)
+        autosaveEnabled = enabled
+        if not enabled then
+            return
+        end
+        task.spawn(function()
+            while autosaveEnabled and not unloaded do
+                task.wait(300)
+                if autosaveEnabled and not unloaded then
+                    writeSnapshot()
+                end
+            end
+        end)
+    end,
+})
+
+local importButton
+local importLabel
+local importLabelColor
+
+importButton = ModelTab:CreateButton({
+    Name = "Import model",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        local buildTool, toolError = modelEnsureBuildTool(3)
+        if not buildTool then
+            modelStatus:Set("Import refused: " .. tostring(toolError))
+            return
+        end
+        local path = selectedModel()
+        if not path then
+            modelStatus:Set("Pick a saved model or enter a file path first.")
+            return
+        end
+        modelBusy = true
+        setButtonBusy(importButton, importLabel, importLabelColor, true, "Importing...", "Import model")
+        modelStatus:Set("Reading " .. path)
+        local importStartedAt = os.clock()
+        task.spawn(function()
+            local ok, created, failed, model, skipped = pcall(importModelFile, path, modelParseOffset(modelOffsetBox:Get()), function(index, total)
+                if index < total and index % 10 ~= 0 then
+                    return
+                end
+                local elapsed = math.max(os.clock() - importStartedAt, 0.001)
+                local rate = index / elapsed
+                local eta = rate > 0 and math.max(total - index, 0) / rate or 0
+                if index >= total then
+                    modelStatus:Set(string.format("Imported %d / %d (100%%) in %.1fs - %d parts/s - finalizing...",
+                        index, total, elapsed, math.floor(rate + 0.5)))
+                else
+                    local percent = total > 0 and math.floor(index / total * 100) or 100
+                    modelStatus:Set(string.format("Importing %d / %d (%d%%) - %d parts/s - ETA %s",
+                        index, total, percent, math.floor(rate + 0.5), formatEta(eta)))
+                end
+            end, {skipExisting = mergeEnabled})
+            local elapsed = math.max(os.clock() - importStartedAt, 0.001)
+            if ok and type(created) == "number" then
+                local summary = string.format("Imported %d parts in %.1fs (%d parts/s, %d failed) into %s",
+                    created, elapsed, math.floor(created / elapsed + 0.5), failed or 0, model and model.Name or "a model")
+                if (skipped or 0) > 0 then
+                    summary = summary .. string.format(" - %d skipped (already there)", skipped)
+                end
+                modelStatus:Set(summary)
+            else
+                refreshSuppressed = false
+                local reason = (not ok and created) or failed or created
+                modelStatus:Set("Import failed: " .. tostring(reason))
+            end
+            modelBusy = false
+            setButtonBusy(importButton, importLabel, importLabelColor, false, "Importing...", "Import model")
+        end)
+    end,
+})
+importLabel = importButton.Instance and importButton.Instance:FindFirstChildOfClass("TextLabel")
+if importLabel then
+    importLabelColor = importLabel.TextColor3
+end
+end
+
+if type(masInterpreter) == "table" then
+    masInterpreter.exportModel = exportWorkspaceModel
+    masInterpreter.exportModelRbxm = exportWorkspaceModelRbxm
+    if IS_MAS then
+        masInterpreter.importModel = importModelFile
+    end
+        masInterpreter.openGraph = openLogicGraph
+    masInterpreter.refreshGraph = refreshLogicGraph
+end
+end
+
+setupModelTab()
+
+-- ==========================================================================
+-- External script loaders. These run third-party code with the executor's full
+-- permissions, so nothing loads until the user presses the button. The URL can
+-- be replaced with any direct HTTPS source, and presets keep the common tools
+-- one click away.
+-- ==========================================================================
+local function setupScriptsTab()
+    if not ScriptsTab then
+        return
+    end
+
+    local presets = {
+        {
+            name = "Infinite Yield",
+            url = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
+            wrap = true,
+            note = "Admin command line (450+ commands). Loads with loadstring(game:HttpGet(...)).",
+        },
+        {
+            name = "Dark Dex",
+            url = "https://raw.githubusercontent.com/Babyhamsta/RBLX_Scripts/main/Universal/BypassedDarkDexV3.lua",
+            wrap = true,
+            note = "Bypassed Dark Dex V3 instance explorer; needs cloneref/getgenv support.",
+        },
+        {
+            name = "Dex++",
+            url = "https://github.com/AZYsGithub/DexPlusPlus/releases/latest/download/out.lua",
+            wrap = true,
+            note = "Dex++ explorer by AZY: mobile support, saveinstance, and decompiler fallbacks.",
+        },
+        {
+            name = "Cobalt Spy",
+            url = "https://github.com/notpoiu/cobalt/releases/latest/download/Cobalt.luau",
+            note = "Remote spy. The author notes it may not run on Xeno/Solara.",
+        },
+        {
+            name = "Hydroxide",
+            code = [=[local function webImport(file)
+    return loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/" .. file .. ".lua"), file .. ".lua")()
+end
+webImport("init")
+webImport("ui/main")]=],
+            note = "Remote spy. Uses Hydroxide's official multi-file loader.",
+        },
+        {
+            name = "SimpleSpy",
+            url = "https://raw.githubusercontent.com/exxtremestuffs/SimpleSpySource/master/SimpleSpy.lua",
+            note = "Remote spy with a small event log UI.",
+        },
+        {
+            name = "Custom URL",
+            url = "",
+            note = "Paste a direct HTTPS URL to a Lua source, then press Load script.",
+        },
+    }
+    local byName = {}
+    local options = {}
+    for _, preset in ipairs(presets) do
+        byName[preset.name] = preset
+        options[#options + 1] = preset.name
+    end
+    local selected = presets[1]
+    local busy = false
+    local urlBox
+    local noteLabel
+    local statusLabel
+
+    local function setStatus(text)
+        if statusLabel and not unloaded then
+            statusLabel:Set(text)
+        end
+    end
+
+    local function trim(text)
+        return tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    end
+
+    local function choose(preset)
+        if not preset then
+            return
+        end
+        selected = preset
+        if urlBox then
+            urlBox:Set(preset.url or "")
+        end
+        if noteLabel then
+            noteLabel:Set(preset.note or "")
+        end
+        setStatus(preset.name .. " selected.")
+    end
+
+    local canLoad = type(loadstring) == "function"
+    local http = game.HttpGet or game.HttpGetAsync
+    local canFetch = type(http) == "function"
+    ScriptsTab:CreateLabel("External loaders")
+    ScriptsTab:CreateLabel("Only run scripts from sources you trust. They execute with the executor's full permissions and can change the place, your character, or the UI.")
+    ScriptsTab:CreateLabel(string.format("Capabilities: loadstring %s  -  HttpGet %s", canLoad and "available" or "MISSING", canFetch and "available" or "MISSING"))
+
+    ScriptsTab:CreateDropdown({
+        Name = "Loader preset",
+        Options = options,
+        Default = selected.name,
+        Callback = function(name)
+            choose(byName[name])
+        end,
+    })
+
+    urlBox = ScriptsTab:CreateTextbox({
+        Name = "Loader URL",
+        Default = selected.url or "",
+        Placeholder = "https://example.com/loader.lua",
+        MaxWidth = 260,
+    })
+    noteLabel = ScriptsTab:CreateLabel(selected.note or "")
+    statusLabel = ScriptsTab:CreateLabel("Ready. Pick a preset or paste a direct URL.")
+
+    local function codeFor(preset, url)
+        if preset.code then
+            return preset.code
+        end
+        url = trim(url)
+        if url == "" then
+            return nil, "Enter a loader URL first."
+        end
+        if not url:lower():match("^https://") then
+            return nil, "Only direct https:// URLs are accepted."
+        end
+        return string.format('loadstring(game:HttpGet(%q))()', url)
+    end
+
+    local function compileAndRun(source, label)
+        if type(loadstring) ~= "function" then
+            busy = false
+            setStatus("This executor does not expose loadstring.")
+            return
+        end
+        local compiled, chunk, compileError = pcall(loadstring, source, "MAS_External_" .. label:gsub("[^%w_]", "_"))
+        if not compiled or not chunk then
+            busy = false
+            setStatus("Compile failed: " .. tostring(compiled and compileError or chunk))
+            return
+        end
+        busy = false
+        setStatus("Running " .. label .. "...")
+        task.spawn(function()
+            local ok, runError = pcall(chunk)
+            if unloaded then
+                return
+            end
+            if ok then
+                setStatus(label .. " returned.")
+            else
+                setStatus(label .. " error: " .. tostring(runError))
+            end
+        end)
+    end
+
+    local function loadSelected()
+        if busy then
+            return
+        end
+        if selected.wrap then
+            if type(loadstring) ~= "function" then
+                setStatus("This executor does not expose loadstring.")
+                return
+            end
+            if type(game.HttpGet) ~= "function" then
+                setStatus("This loader needs game:HttpGet.")
+                return
+            end
+            local wrapped, wrapError = codeFor(selected, urlBox:Get())
+            if not wrapped then
+                setStatus(wrapError)
+                return
+            end
+            busy = true
+            compileAndRun(wrapped, selected.name)
+            return
+        end
+        if selected.code then
+            busy = true
+            compileAndRun(selected.code, selected.name)
+            return
+        end
+        if type(loadstring) ~= "function" then
+            setStatus("This executor does not expose loadstring.")
+            return
+        end
+        local usedHttp = game.HttpGet or game.HttpGetAsync
+        if type(usedHttp) ~= "function" then
+            setStatus("This executor does not expose game:HttpGet.")
+            return
+        end
+        local sourceCode, codeError = codeFor(selected, urlBox:Get())
+        if not sourceCode then
+            setStatus(codeError)
+            return
+        end
+        local url = trim(urlBox:Get())
+        busy = true
+        setStatus("Downloading " .. selected.name .. "...")
+        task.spawn(function()
+            local ok, source = pcall(usedHttp, game, url)
+            if not ok or type(source) ~= "string" then
+                busy = false
+                setStatus("Download failed: " .. tostring(source))
+                return
+            end
+            if unloaded then
+                busy = false
+                return
+            end
+            setStatus("Downloaded " .. string.format("%.1f KB", #source / 1024) .. " - running...")
+            compileAndRun(source, selected.name)
+        end)
+    end
+
+    local function copyLoader()
+        local code, codeError = codeFor(selected, urlBox:Get())
+        if not code then
+            setStatus(codeError)
+            return
+        end
+        if type(setclipboard) ~= "function" then
+            setStatus("Clipboard unavailable in this executor.")
+            return
+        end
+        if pcall(setclipboard, code) then
+            setStatus("Loader code copied to the clipboard.")
+        else
+            setStatus("Could not copy the loader code.")
+        end
+    end
+
+    ScriptsTab:CreateButton({Name = "Load script", Callback = loadSelected})
+    ScriptsTab:CreateButton({Name = "Copy loader code", Callback = copyLoader})
+    ScriptsTab:CreateLabel("Hydroxide uses a multi-file loader; its URL box is intentionally blank. Cobalt and some other tools may need a different executor or a key.")
+    ScriptsTab:CreateLabel("Destroy GUI closes this window but does not stop a loader that is already running.")
+end
+setupScriptsTab()
+
+
+-- ==========================================================================
+-- Multi-file Luau editor
+--
+-- Layout follows the Aether reference: open-file tabs, a breadcrumb with a
+-- modified badge, a line-number gutter, and a status bar. Files are ordinary
+-- executor files in MAS_Code (or any path you type); nothing is written until
+-- Save/Save As is pressed.
+-- ==========================================================================
+local EDITOR_ROOT = "MAS_Code"
+local EDITOR_TEXT_EXTENSIONS = {
+    lua = true, luau = true, txt = true, md = true, json = true, toml = true,
+    cfg = true, ini = true, yaml = true, yml = true, xml = true, html = true,
+    css = true, js = true, ts = true, py = true, sh = true, bat = true, ps1 = true,
+}
+
+local function editorNormalizePath(path)
+    local text = tostring(path or ""):gsub("\\", "/")
+    if text == "" then
+        return ""
+    end
+    text = text:gsub("/+", "/")
+
+    -- Keep the drive/root prefix separate, then resolve . and .. segments.
+    local prefix = ""
+    local rest = text
+    local drive = rest:match("^(%a:)/")
+    if drive then
+        prefix = drive .. "/"
+        rest = rest:sub(4)
+    elseif rest:sub(1, 1) == "/" then
+        prefix = "/"
+        rest = rest:sub(2)
+    end
+
+    local parts = {}
+    for part in rest:gmatch("[^/]+") do
+        if part == "." then
+            -- no-op
+        elseif part == ".." then
+            if #parts > 0 and parts[#parts] ~= ".." then
+                table.remove(parts)
+            elseif prefix == "" then
+                table.insert(parts, "..")
+            end
+        else
+            table.insert(parts, part)
+        end
+    end
+
+    local body = table.concat(parts, "/")
+    if prefix ~= "" then
+        if body == "" then
+            return prefix
+        end
+        return prefix .. body
+    end
+    return body
+end
+
+local function editorPathParent(path)
+    path = editorNormalizePath(path)
+    if path == "" or path == "/" or path:match("^%a:/$") then
+        return nil
+    end
+    local parent = path:match("^(.*)/[^/]+$")
+    if parent == "" then
+        return "/"
+    end
+    if not parent then
+        return nil
+    end
+    if parent:match("^%a:$") then
+        return parent .. "/"
+    end
+    return parent
+end
+
+local function editorPathBase(path)
+    path = editorNormalizePath(path)
+    if path == "/" or path:match("^%a:/$") then
+        return path
+    end
+    return path:match("([^/]+)$") or path
+end
+
+local function editorJoinPath(folder, name)
+    name = editorNormalizePath(name)
+    if name == "" then
+        return editorNormalizePath(folder)
+    end
+    if name:sub(1, 1) == "/" or name:match("^%a:/") then
+        return name
+    end
+    folder = editorNormalizePath(folder)
+    if folder == "" then
+        return editorNormalizePath(name)
+    end
+    if folder == "/" then
+        return editorNormalizePath("/" .. name)
+    end
+    if folder:sub(-1) == "/" then
+        return editorNormalizePath(folder .. name)
+    end
+    return editorNormalizePath(folder .. "/" .. name)
+end
+
+local function editorResolvePath(path, folder)
+    local text = tostring(path or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    text = editorNormalizePath(text)
+    if text == "" then
+        return nil
+    end
+    if text:sub(1, 1) == "/" or text:match("^%a:/") then
+        return text
+    end
+    local joined = editorJoinPath(folder, text)
+    if joined == "" then
+        return nil
+    end
+    return joined
+end
+
+local function editorHasExtension(path)
+    return editorPathBase(path):match("%.[%w]+$") ~= nil
+end
+
+local function editorEnsureExtension(path, extension)
+    if editorHasExtension(path) then
+        return path
+    end
+    return path .. extension
+end
+
+local function editorIsTextFile(name)
+    local extension = tostring(name or ""):lower():match("%.([%w]+)$")
+    return extension ~= nil and EDITOR_TEXT_EXTENSIONS[extension] == true
+end
+
+local function setupEditorTab()
+    if not EditorTab or not EditorTab._page then
+        return
+    end
+
+    local T = VLib.Theme or {
+        Background = Color3.fromRGB(16, 16, 16),
+        Secondary = Color3.fromRGB(27, 27, 27),
+        Element = Color3.fromRGB(34, 34, 34),
+        ElementHover = Color3.fromRGB(42, 42, 42),
+        Stroke = Color3.fromRGB(171, 171, 171),
+        Text = Color3.fromRGB(255, 255, 255),
+        SubText = Color3.fromRGB(175, 175, 175),
+        Accent = Color3.fromRGB(100, 160, 255),
+    }
+
+    local PANEL_BG = Color3.fromRGB(10, 12, 15)
+    local PANEL_SOFT = Color3.fromRGB(13, 16, 20)
+    local EDITOR_BG = Color3.fromRGB(8, 10, 13)
+    local SIDEBAR_BG = Color3.fromRGB(11, 13, 17)
+    local GUTTER_BG = Color3.fromRGB(13, 16, 20)
+    local ELEMENT = Color3.fromRGB(19, 23, 29)
+    local ELEMENT_HOVER = Color3.fromRGB(27, 32, 40)
+    local BORDER = Color3.fromRGB(36, 42, 51)
+    local TEXT = T.Text or Color3.fromRGB(255, 255, 255)
+    local MUTED = T.SubText or Color3.fromRGB(175, 175, 175)
+    local FAINT = Color3.fromRGB(112, 122, 136)
+    local ACCENT = T.Accent or Color3.fromRGB(100, 160, 255)
+    local ERROR_COLOR = Color3.fromRGB(255, 118, 118)
+    local WARN_COLOR = Color3.fromRGB(255, 184, 107)
+    local CODE_FONT = Enum.Font.Code
+    local UI_FONT = Enum.Font.Gotham
+    local UI_FONT_BOLD = Enum.Font.GothamSemibold
+    local LINE_HEIGHT = 18
+    local MAX_FILE_BYTES = 2 * 1024 * 1024
+
+    ----------------------------------------------------------------
+    -- Luau syntax highlighting
+    -- A RichText label sits on top of the TextBox and paints the same
+    -- glyphs in token colours. The TextBox keeps its plain text, so the
+    -- native caret, selection and scrolling keep working untouched.
+    ----------------------------------------------------------------
+    local SYN_KEYWORD = "#C792EA"
+    local SYN_STRING = "#C3E88D"
+    local SYN_NUMBER = "#F78C6C"
+    local SYN_COMMENT = "#6B7A8F"
+    local SYN_GLOBAL = "#82AAFF"
+    local SYN_TYPE = "#FFCB6B"
+    local SYN_OPERATOR = "#89DDFF"
+    -- Past this many characters a full re-tokenise is too slow per keystroke,
+    -- so the layer simply stops colouring instead of stuttering the editor.
+    local HIGHLIGHT_LIMIT = 60000
+    local HIGHLIGHT_EAGER = 12000
+
+    local SYN_KEYWORDS = {}
+    local SYN_GLOBALS = {}
+    local SYN_TYPES = {}
+
+    local function fillWordSet(target, words)
+        for word in string.gmatch(words, "%S+") do
+            target[word] = true
+        end
+    end
+
+    fillWordSet(SYN_KEYWORDS, "and break continue do else elseif end export false for function if in local nil not or repeat return then true type until while")
+    fillWordSet(SYN_GLOBALS, "assert collectgarbage error getfenv getmetatable ipairs load loadstring newproxy next pairs pcall print rawequal rawget rawlen rawset require select setfenv setmetatable tonumber tostring typeof unpack warn xpcall tick time task coroutine debug math os string table utf8 bit32 buffer game workspace script shared Enum Instance getgenv hookfunction getconnections firesignal identifyexecutor writefile readfile appendfile listfiles isfile isfolder makefolder delfile delfolder getcustomasset setclipboard getclipboard request syn cloneref checkcaller firetouchinterest")
+    fillWordSet(SYN_TYPES, "Vector2 Vector3 Vector2int16 Vector3int16 CFrame Color3 ColorSequence ColorSequenceKeypoint NumberRange NumberSequence NumberSequenceKeypoint Ray RaycastParams Rect Region3 Region3int16 TweenInfo UDim UDim2 BrickColor Random DateTime PhysicalProperties OverlapParams Font Axes Faces PathWaypoint CatalogSearchParams")
+
+    local SYN_OPERATORS = {
+        ["+"] = true, ["-"] = true, ["*"] = true, ["/"] = true, ["%"] = true, ["^"] = true, ["#"] = true,
+        ["="] = true, ["<"] = true, [">"] = true, ["~"] = true, ["."] = true, [".."] = true, ["..."] = true,
+        ["//"] = true, ["=="] = true, ["~="] = true, ["<="] = true, [">="] = true, ["+="] = true, ["-="] = true,
+        ["*="] = true, ["/="] = true, ["%="] = true, ["^="] = true, ["::"] = true, ["->"] = true, ["//="] = true,
+    }
+    local SYN_ESCAPES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }
+
+    local function synEscape(text)
+        return (string.gsub(text, "[&<>]", SYN_ESCAPES))
+    end
+
+    local function synIsDigit(byte)
+        return byte ~= nil and byte >= 48 and byte <= 57
+    end
+
+    local function synIsIdentStart(byte)
+        return byte ~= nil and ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95)
+    end
+
+    local function synIsIdent(byte)
+        return synIsIdentStart(byte) or synIsDigit(byte)
+    end
+
+    -- Converts Luau source into RichText: every token that has a colour is
+    -- wrapped in a font tag, everything else stays escaped plain text.
+    local function syntaxHighlight(source)
+        local pieces = {}
+        local length = #source
+
+        local function push(text, color)
+            if text == "" then
+                return
+            end
+            if color then
+                pieces[#pieces + 1] = "<font color=\"" .. color .. "\">" .. synEscape(text) .. "</font>"
+            else
+                pieces[#pieces + 1] = synEscape(text)
+            end
+        end
+
+        local index = 1
+        while index <= length do
+            local byte = string.byte(source, index)
+            local char = string.sub(source, index, index)
+            if char == "-" and string.sub(source, index + 1, index + 1) == "-" then
+                local equals = string.match(source, "^%-%-%[(=*)%[", index)
+                local stop
+                if equals then
+                    local closing = "]" .. equals .. "]"
+                    local found = string.find(source, closing, index + 4 + #equals, true)
+                    stop = found and (found + #closing - 1) or length
+                else
+                    local newline = string.find(source, "\n", index, true)
+                    stop = (newline and newline - 1) or length
+                    if stop < index then
+                        stop = index + 1
+                    end
+                end
+                push(string.sub(source, index, stop), SYN_COMMENT)
+                index = stop + 1
+            elseif char == "\"" or char == "'" then
+                local cursor = index + 1
+                while cursor <= length do
+                    local current = string.sub(source, cursor, cursor)
+                    if current == "\\" then
+                        cursor = cursor + 2
+                    elseif current == char or current == "\n" then
+                        break
+                    else
+                        cursor = cursor + 1
+                    end
+                end
+                local stop = cursor
+                if stop > length then
+                    stop = length
+                end
+                push(string.sub(source, index, stop), SYN_STRING)
+                index = stop + 1
+            elseif char == "[" and string.match(source, "^%[(=*)%[", index) then
+                local equals = string.match(source, "^%[(=*)%[", index)
+                local closing = "]" .. equals .. "]"
+                local found = string.find(source, closing, index + 2 + #equals, true)
+                local stop = found and (found + #closing - 1) or length
+                push(string.sub(source, index, stop), SYN_STRING)
+                index = stop + 1
+            elseif synIsDigit(byte) then
+                local cursor = index
+                while cursor <= length do
+                    local current = string.byte(source, cursor)
+                    if synIsIdent(current) or current == 46 then
+                        cursor = cursor + 1
+                    else
+                        break
+                    end
+                end
+                push(string.sub(source, index, cursor - 1), SYN_NUMBER)
+                index = cursor
+            elseif synIsIdentStart(byte) then
+                local cursor = index
+                while cursor <= length and synIsIdent(string.byte(source, cursor)) do
+                    cursor = cursor + 1
+                end
+                local word = string.sub(source, index, cursor - 1)
+                local color = nil
+                if SYN_KEYWORDS[word] then
+                    color = SYN_KEYWORD
+                elseif SYN_TYPES[word] then
+                    color = SYN_TYPE
+                elseif SYN_GLOBALS[word] then
+                    color = SYN_GLOBAL
+                else
+                    local peek = cursor
+                    while peek <= length and string.sub(source, peek, peek) == " " do
+                        peek = peek + 1
+                    end
+                    if string.sub(source, peek, peek) == "(" then
+                        color = SYN_GLOBAL
+                    end
+                end
+                push(word, color)
+                index = cursor
+            else
+                local three = string.sub(source, index, index + 2)
+                local two = string.sub(source, index, index + 1)
+                local token = nil
+                if SYN_OPERATORS[three] then
+                    token = three
+                elseif SYN_OPERATORS[two] then
+                    token = two
+                elseif SYN_OPERATORS[char] then
+                    token = char
+                end
+                if token then
+                    push(token, SYN_OPERATOR)
+                    index = index + #token
+                else
+                    push(char)
+                    index = index + 1
+                end
+            end
+        end
+        return table.concat(pieces)
+    end
+
+    -- Editor state lives above the controls: callbacks close over these locals.
+    local currentFolder = EDITOR_ROOT
+    local buffers = {}
+    local bufferOrder = {}
+    local activePath = nil
+    local selectedPath = nil
+    local loadingEditor = false
+    local lastDeleteAt = 0
+    local lastDeletePath = nil
+    local closeArmedPath = nil
+    local closeArmedAt = 0
+    local statusMessageUntil = 0
+    local layoutLines = -1
+    local editor
+    local codeLayer
+
+    local function make(className, props)
+        local instance = Instance.new(className)
+        local parent = nil
+        for key, value in pairs(props or {}) do
+            if key == "Parent" then
+                parent = value
+            else
+                instance[key] = value
+            end
+        end
+        if parent then
+            instance.Parent = parent
+        end
+        return instance
+    end
+
+    local function rounded(parent, radius)
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, radius or 4)
+        corner.Parent = parent
+        return corner
+    end
+
+    local function outline(parent, color, transparency)
+        local line = Instance.new("UIStroke")
+        line.Color = color or BORDER
+        line.Transparency = transparency or 0.75
+        line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        line.Parent = parent
+        return line
+    end
+
+    -- Forward declarations: the controls below close over these names, and the
+    -- implementations follow after the panel has been assembled.
+    local refreshTabs, refreshFileList, setStatus, updateChrome, updateEditorLayout
+    local applyHighlight, scheduleHighlight
+    local showBuffer, openFile, closeBuffer, saveActive, saveAs, newBuffer, newFolder
+    local renameSelection, deleteSelection, goToPath, checkSyntax, runActive, updateEditorPaths
+
+    local function makeButton(parent, text, callback, accent)
+        local base = accent and ACCENT or ELEMENT
+        local hover = accent and Color3.fromRGB(132, 184, 255) or ELEMENT_HOVER
+        local button = make("TextButton", {
+            Text = text or "",
+            AutoButtonColor = false,
+            BackgroundColor3 = base,
+            BorderSizePixel = 0,
+            Font = UI_FONT_BOLD,
+            TextSize = 10,
+            TextColor3 = accent and PANEL_BG or TEXT,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Parent = parent,
+        })
+        rounded(button, 4)
+        outline(button, BORDER, accent and 0.55 or 0.7)
+        button.MouseEnter:Connect(function()
+            button.BackgroundColor3 = hover
+        end)
+        button.MouseLeave:Connect(function()
+            button.BackgroundColor3 = base
+        end)
+        button.Activated:Connect(function()
+            if not callback then
+                return
+            end
+            local ok, err = pcall(callback)
+            if not ok then
+                if setStatus then
+                    setStatus("Editor action failed: " .. tostring(err), true)
+                end
+            end
+        end)
+        return button
+    end
+
+    local function makeTextInput(parent, placeholder, font)
+        local wrap = make("Frame", {
+            BackgroundColor3 = EDITOR_BG,
+            BorderSizePixel = 0,
+            Parent = parent,
+        })
+        rounded(wrap, 4)
+        local line = outline(wrap, BORDER, 0.7)
+        local box = make("TextBox", {
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = "",
+            PlaceholderText = placeholder or "",
+            PlaceholderColor3 = FAINT,
+            Font = font or UI_FONT,
+            TextColor3 = TEXT,
+            TextSize = 10,
+            ClearTextOnFocus = false,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            Size = UDim2.new(1, -10, 1, 0),
+            Position = UDim2.new(0, 5, 0, 0),
+            Parent = wrap,
+        })
+        box.Focused:Connect(function()
+            line.Color = ACCENT
+            line.Transparency = 0.15
+        end)
+        box.FocusLost:Connect(function()
+            line.Color = BORDER
+            line.Transparency = 0.7
+        end)
+        return box, wrap
+    end
+
+    EditorTab._order = (EditorTab._order or 0) + 1
+    local panel = make("Frame", {
+        Name = "MAS_CodeEditor",
+        Size = UDim2.new(1, 0, 0, 520),
+        BackgroundColor3 = PANEL_BG,
+        BorderSizePixel = 0,
+        LayoutOrder = EditorTab._order,
+        ClipsDescendants = true,
+        Parent = EditorTab._page,
+    })
+    rounded(panel, 6)
+    outline(panel, BORDER, 0.45)
+
+    ----------------------------------------------------------------
+    -- Open-file tabs
+    ----------------------------------------------------------------
+    local tabsRow = make("Frame", {
+        Name = "Tabs",
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = PANEL_BG,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    local tabsScroll = make("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -32, 1, 0),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.X,
+        ScrollingDirection = Enum.ScrollingDirection.X,
+        ScrollBarThickness = 0,
+        ClipsDescendants = true,
+        Parent = tabsRow,
+    })
+    make("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 0),
+        Parent = tabsScroll,
+    })
+    make("UIPadding", { PaddingLeft = UDim.new(0, 4), Parent = tabsScroll })
+    local tabAdd = make("TextButton", {
+        Text = "+",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Font = UI_FONT,
+        TextSize = 17,
+        TextColor3 = FAINT,
+        Position = UDim2.new(1, -30, 0, 0),
+        Size = UDim2.new(0, 30, 1, 0),
+        Parent = tabsRow,
+    })
+    tabAdd.MouseEnter:Connect(function()
+        tabAdd.TextColor3 = ACCENT
+    end)
+    tabAdd.MouseLeave:Connect(function()
+        tabAdd.TextColor3 = FAINT
+    end)
+    tabAdd.Activated:Connect(function()
+        newBuffer(false)
+    end)
+
+    ----------------------------------------------------------------
+    -- Breadcrumb and editor tools
+    ----------------------------------------------------------------
+    local crumb = make("Frame", {
+        Name = "Breadcrumb",
+        Position = UDim2.new(0, 0, 0, 34),
+        Size = UDim2.new(1, 0, 0, 32),
+        BackgroundColor3 = PANEL_BG,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    make("Frame", {
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = UDim2.new(0, 0, 1, -1),
+        BackgroundColor3 = BORDER,
+        BorderSizePixel = 0,
+        Parent = crumb,
+    })
+    local crumbLeft = make("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -270, 1, 0),
+        ClipsDescendants = true,
+        Parent = crumb,
+    })
+    make("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 6),
+        Parent = crumbLeft,
+    })
+    make("TextLabel", {
+        Text = "workspace",
+        Font = UI_FONT_BOLD,
+        TextSize = 9,
+        TextColor3 = FAINT,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = crumbLeft,
+    })
+    make("TextLabel", {
+        Text = "›",
+        Font = UI_FONT,
+        TextSize = 11,
+        TextColor3 = BORDER,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = crumbLeft,
+    })
+    local breadcrumbFile = make("TextLabel", {
+        Text = "No file open",
+        Font = UI_FONT,
+        TextSize = 10,
+        TextColor3 = MUTED,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0, 160, 1, 0),
+        Parent = crumbLeft,
+    })
+    local modifiedPill = make("TextLabel", {
+        Text = "MODIFIED",
+        Font = CODE_FONT,
+        TextSize = 7,
+        TextColor3 = WARN_COLOR,
+        BackgroundColor3 = Color3.fromRGB(47, 36, 23),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 58, 0, 15),
+        Visible = false,
+        Parent = crumbLeft,
+    })
+    rounded(modifiedPill, 3)
+
+    local crumbTools = make("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -258, 0, 0),
+        Size = UDim2.new(0, 250, 1, 0),
+        Parent = crumb,
+    })
+    make("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = crumbTools,
+    })
+    local saveButton = makeButton(crumbTools, "Save", function() saveActive() end)
+    saveButton.Size = UDim2.new(0, 44, 0, 20)
+    saveButton.LayoutOrder = 1
+    local saveAsButton = makeButton(crumbTools, "Save As", function() saveAs() end)
+    saveAsButton.Size = UDim2.new(0, 58, 0, 20)
+    saveAsButton.LayoutOrder = 2
+    local checkButton = makeButton(crumbTools, "Check", function() checkSyntax() end)
+    checkButton.Size = UDim2.new(0, 46, 0, 20)
+    checkButton.LayoutOrder = 3
+    local runButton = makeButton(crumbTools, "Run", function() runActive() end, true)
+    runButton.Size = UDim2.new(0, 38, 0, 20)
+    runButton.LayoutOrder = 4
+
+    ----------------------------------------------------------------
+    -- Body: file rail + editor
+    ----------------------------------------------------------------
+    local body = make("Frame", {
+        Position = UDim2.new(0, 0, 0, 66),
+        Size = UDim2.new(1, 0, 1, -88),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    local sidebar = make("Frame", {
+        Size = UDim2.new(0, 176, 1, 0),
+        BackgroundColor3 = SIDEBAR_BG,
+        BorderSizePixel = 0,
+        Parent = body,
+    })
+    rounded(sidebar, 5)
+    outline(sidebar, BORDER, 0.65)
+
+    local pathBox, pathWrap = makeTextInput(sidebar, "folder path", CODE_FONT)
+    pathWrap.Position = UDim2.new(0, 6, 0, 6)
+    pathWrap.Size = UDim2.new(1, -40, 0, 24)
+    local goButton = makeButton(sidebar, "→", function() goToPath() end)
+    goButton.Position = UDim2.new(1, -30, 0, 6)
+    goButton.Size = UDim2.new(0, 24, 0, 24)
+    local upButton = makeButton(sidebar, "Up", function()
+        local parent = editorPathParent(currentFolder)
+        if not parent then
+            setStatus("Already at the top of this path.", true)
+            return
+        end
+        currentFolder = parent
+        selectedPath = nil
+        refreshFileList()
+        setStatus("Folder: " .. currentFolder)
+    end)
+    upButton.Position = UDim2.new(0, 6, 0, 34)
+    upButton.Size = UDim2.new(0, 48, 0, 20)
+    local refreshButton = makeButton(sidebar, "Refresh", function()
+        refreshFileList()
+        setStatus("File list refreshed.")
+    end)
+    refreshButton.Position = UDim2.new(0, 58, 0, 34)
+    refreshButton.Size = UDim2.new(0, 58, 0, 20)
+
+    local fileList = make("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 6, 0, 60),
+        Size = UDim2.new(1, -12, 1, -134),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = BORDER,
+        ScrollBarImageTransparency = 0.4,
+        ClipsDescendants = true,
+        Parent = sidebar,
+    })
+    make("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 1),
+        Parent = fileList,
+    })
+
+    local nameBox, nameWrap = makeTextInput(sidebar, "new name / path", CODE_FONT)
+    nameWrap.Position = UDim2.new(0, 6, 1, -66)
+    nameWrap.Size = UDim2.new(1, -12, 0, 22)
+    local newFileButton = makeButton(sidebar, "New file", function() newBuffer(true) end)
+    newFileButton.Position = UDim2.new(0, 6, 1, -40)
+    newFileButton.Size = UDim2.new(0.5, -9, 0, 18)
+    local newFolderButton = makeButton(sidebar, "Folder", function() newFolder() end)
+    newFolderButton.Position = UDim2.new(0.5, 3, 1, -40)
+    newFolderButton.Size = UDim2.new(0.5, -9, 0, 18)
+    local renameButton = makeButton(sidebar, "Rename", function() renameSelection() end)
+    renameButton.Position = UDim2.new(0, 6, 1, -18)
+    renameButton.Size = UDim2.new(0.5, -9, 0, 18)
+    local deleteButton = makeButton(sidebar, "Delete", function() deleteSelection() end)
+    deleteButton.Position = UDim2.new(0.5, 3, 1, -18)
+    deleteButton.Size = UDim2.new(0.5, -9, 0, 18)
+
+    local editorPane = make("Frame", {
+        Position = UDim2.new(0, 184, 0, 0),
+        Size = UDim2.new(1, -184, 1, 0),
+        BackgroundColor3 = EDITOR_BG,
+        BorderSizePixel = 0,
+        Parent = body,
+    })
+    rounded(editorPane, 5)
+    outline(editorPane, BORDER, 0.55)
+
+    local hint = make("TextLabel", {
+        Text = "No file open\nPress + for a new script, or open one from Files.",
+        Font = UI_FONT,
+        TextSize = 12,
+        TextColor3 = FAINT,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        Active = false,
+        ZIndex = 0,
+        Size = UDim2.new(1, -40, 1, -20),
+        Position = UDim2.new(0, 20, 0, 10),
+        Visible = true,
+        Parent = editorPane,
+    })
+
+    local editorScroll = make("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0),
+        CanvasSize = UDim2.new(),
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = BORDER,
+        ScrollBarImageTransparency = 0.25,
+        ClipsDescendants = true,
+        ZIndex = 1,
+        Parent = editorPane,
+    })
+    local content = make("Frame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 320),
+        Parent = editorScroll,
+    })
+    local gutterBg = make("Frame", {
+        BackgroundColor3 = GUTTER_BG,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 49, 0, 320),
+        ZIndex = 1,
+        Parent = content,
+    })
+    local gutter = make("TextButton", {
+        Text = "1",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Font = CODE_FONT,
+        TextSize = 14,
+        TextColor3 = FAINT,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = false,
+        Position = UDim2.new(0, 0, 0, 8),
+        Size = UDim2.new(0, 48, 0, 304),
+        ZIndex = 2,
+        Parent = content,
+    })
+    gutter.Activated:Connect(function()
+        pcall(function() editor:CaptureFocus() end)
+    end)
+    local gutterBorder = make("Frame", {
+        BackgroundColor3 = BORDER,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 48, 0, 0),
+        Size = UDim2.new(0, 1, 0, 320),
+        ZIndex = 3,
+        Parent = content,
+    })
+    -- 13px inside a CanvasGroup read as blurry; the page renders directly now,
+    -- so 14px matches the gutter and stays crisp.
+    editor = make("TextBox", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = "",
+        ClearTextOnFocus = false,
+        MultiLine = true,
+        TextWrapped = false,
+        TextScaled = false,
+        RichText = false,
+        TextEditable = false,
+        Font = CODE_FONT,
+        TextSize = 14,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        ClipsDescendants = true,
+        Position = UDim2.new(0, 50, 0, 8),
+        Size = UDim2.new(1, -50, 0, 304),
+        ZIndex = 4,
+        Parent = content,
+    })
+    -- Colour layer: same box, same font, same alignment as the TextBox, one
+    -- ZIndex above it. Glyphs cover the plain text exactly, so the caret and
+    -- selection underneath stay visible through the transparent background.
+    codeLayer = make("TextLabel", {
+        Name = "CodeHighlight",
+        BackgroundTransparency = 1,
+        Text = "",
+        RichText = true,
+        Font = CODE_FONT,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = false,
+        TextColor3 = TEXT,
+        ClipsDescendants = true,
+        Active = false,
+        Selectable = false,
+        Position = UDim2.new(0, 50, 0, 8),
+        Size = UDim2.new(1, -50, 0, 304),
+        ZIndex = 5,
+        Parent = content,
+    })
+
+    ----------------------------------------------------------------
+    -- Status bar
+    ----------------------------------------------------------------
+    local statusBar = make("Frame", {
+        Position = UDim2.new(0, 0, 1, -22),
+        Size = UDim2.new(1, 0, 0, 22),
+        BackgroundColor3 = PANEL_BG,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    make("Frame", {
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = BORDER,
+        BorderSizePixel = 0,
+        Parent = statusBar,
+    })
+    local statusPos = make("TextLabel", {
+        Text = "Ln 1, Col 1",
+        Font = CODE_FONT,
+        TextSize = 9,
+        TextColor3 = MUTED,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 8, 0, 0),
+        Size = UDim2.new(0, 96, 1, 0),
+        Parent = statusBar,
+    })
+    make("TextLabel", {
+        Text = "Luau  ·  UTF-8  ·  Spaces: 4",
+        Font = CODE_FONT,
+        TextSize = 9,
+        TextColor3 = FAINT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 104, 0, 0),
+        Size = UDim2.new(0, 220, 1, 0),
+        Parent = statusBar,
+    })
+    local statusRight = make("TextLabel", {
+        Text = "No file open",
+        Font = CODE_FONT,
+        TextSize = 9,
+        TextColor3 = MUTED,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 324, 0, 0),
+        Size = UDim2.new(1, -332, 1, 0),
+        Parent = statusBar,
+    })
+
+
+    local function isFolderPath(path)
+        path = editorNormalizePath(path)
+        if path == "" then
+            return false
+        end
+        if type(isfolder) == "function" then
+            local ok, value = pcall(isfolder, path)
+            return ok and value == true
+        end
+        if type(isfile) == "function" then
+            local ok, value = pcall(isfile, path)
+            if ok and value == true then
+                return false
+            end
+        end
+        if type(listfiles) == "function" then
+            local listed, items = pcall(listfiles, path)
+            if listed and type(items) == "table" then
+                if #items > 0 then
+                    return true
+                end
+                if type(readfile) == "function" then
+                    local readOk, contents = pcall(readfile, path)
+                    if readOk and type(contents) == "string" then
+                        return false
+                    end
+                end
+                return true
+            end
+        end
+        if type(readfile) == "function" then
+            local readOk, contents = pcall(readfile, path)
+            if readOk and type(contents) == "string" then
+                return false
+            end
+        end
+        return false
+    end
+
+    local function isFilePath(path)
+        path = editorNormalizePath(path)
+        if path == "" then
+            return false
+        end
+        if type(isfile) == "function" then
+            local ok, value = pcall(isfile, path)
+            if ok then
+                return value == true
+            end
+        end
+        if type(readfile) == "function" then
+            local ok, contents = pcall(readfile, path)
+            return ok and type(contents) == "string"
+        end
+        return false
+    end
+
+    local function pathExists(path)
+        return isFolderPath(path) or isFilePath(path)
+    end
+
+    -- listfiles is not consistent across executors: some return bare names, others
+    -- (Xeno) return workspace-relative paths such as "./MAS_Code/sub/file.luau".
+    -- Joining those blindly would produce MAS_Code/MAS_Code/... so prefer whichever
+    -- candidate actually exists, then fall back to the joined path.
+    local function editorListedPath(folder, raw)
+        local name = tostring(raw)
+        local direct = editorNormalizePath(name)
+        local joined = editorJoinPath(folder, name)
+        if direct == "" or direct == editorNormalizePath(folder) then
+            return nil
+        end
+        if direct == joined then
+            return joined
+        end
+        if pathExists(joined) then
+            return joined
+        end
+        if pathExists(direct) then
+            return direct
+        end
+        return joined
+    end
+
+    -- Path of `path` underneath `folder`, tolerating executors that mix absolute
+    -- and relative forms. Used to keep a recursive listfiles result to one level.
+    local function editorRelativePath(folder, path)
+        local base = editorNormalizePath(folder)
+        local full = editorNormalizePath(path)
+        if base == "" or full == "" then
+            return nil
+        end
+        local prefix = base .. "/"
+        if full:sub(1, #prefix) == prefix then
+            return full:sub(#prefix + 1)
+        end
+        if base:sub(1, 1) ~= "/" and not base:match("^%a:/") then
+            local marker = "/" .. base .. "/"
+            local at = full:find(marker, 1, true)
+            if at then
+                return full:sub(at + #marker)
+            end
+        end
+        return nil
+    end
+
+    local function ensureFolder(path)
+        path = editorNormalizePath(path)
+        if path == "" or path == "/" or path:match("^%a:/$") then
+            return true
+        end
+        if isFolderPath(path) then
+            return true
+        end
+        if type(makefolder) ~= "function" then
+            return false, "makefolder is unavailable in this executor"
+        end
+        local parent = editorPathParent(path)
+        if parent then
+            local ok, err = ensureFolder(parent)
+            if not ok then
+                return false, err
+            end
+        end
+        local ok, err = pcall(makefolder, path)
+        if ok or isFolderPath(path) then
+            return true
+        end
+        return false, tostring(err)
+    end
+
+    local function trim(value)
+        return tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    end
+
+    local function isPathWithin(path, root)
+        path = editorNormalizePath(path)
+        root = editorNormalizePath(root)
+        if root == "" then
+            return path == ""
+        end
+        local prefix = root:sub(-1) == "/" and root or (root .. "/")
+        return path == root or path:sub(1, #prefix) == prefix
+    end
+
+    local function nextUntitledPath()
+        local index = 1
+        while index < 1000 do
+            local name = index == 1 and "untitled.luau" or ("untitled_" .. index .. ".luau")
+            local path = editorJoinPath(currentFolder, name)
+            if not pathExists(path) and not buffers[path] then
+                return path
+            end
+            index += 1
+        end
+        return editorJoinPath(currentFolder, "untitled_" .. tostring(os.time()) .. ".luau")
+    end
+
+    local function rebasePath(path, oldPath, newPath)
+        if not path then
+            return nil
+        end
+        if path == oldPath then
+            return newPath
+        end
+        local prefix = oldPath .. "/"
+        if path:sub(1, #prefix) == prefix then
+            return newPath .. path:sub(#prefix)
+        end
+        return path
+    end
+
+    updateEditorPaths = function(oldPath, newPath)
+        local nextBuffers = {}
+        local nextOrder = {}
+        for _, path in ipairs(bufferOrder) do
+            local target = rebasePath(path, oldPath, newPath)
+            local buffer = buffers[path]
+            if buffer and target then
+                nextBuffers[target] = buffer
+                table.insert(nextOrder, target)
+            end
+        end
+        buffers = nextBuffers
+        bufferOrder = nextOrder
+        activePath = rebasePath(activePath, oldPath, newPath)
+        selectedPath = rebasePath(selectedPath, oldPath, newPath)
+        currentFolder = rebasePath(currentFolder, oldPath, newPath)
+    end
+
+    local function resetEditor()
+        activePath = nil
+        loadingEditor = true
+        editor.Text = ""
+        editor.CursorPosition = 1
+        loadingEditor = false
+        editor.TextEditable = false
+        editorScroll.CanvasPosition = Vector2.new(0, 0)
+        updateEditorLayout()
+        scheduleHighlight(true)
+        updateChrome()
+        refreshTabs()
+    end
+
+    refreshTabs = function()
+        for _, child in ipairs(tabsScroll:GetChildren()) do
+            if child:IsA("Frame") and child.Name == "EditorTabRow" then
+                child:Destroy()
+            end
+        end
+        local activeIndex = nil
+        for index, path in ipairs(bufferOrder) do
+            local tabPath = path
+            local buffer = buffers[tabPath]
+            if buffer then
+                local active = tabPath == activePath
+                if active then
+                    activeIndex = index
+                end
+                local row = make("Frame", {
+                    Name = "EditorTabRow",
+                    Size = UDim2.new(0, 138, 1, 0),
+                    BackgroundColor3 = active and PANEL_SOFT or PANEL_BG,
+                    BorderSizePixel = 0,
+                    LayoutOrder = index,
+                    Parent = tabsScroll,
+                })
+                row.ClipsDescendants = true
+                make("Frame", {
+                    Size = UDim2.new(0, 1, 1, 0),
+                    Position = UDim2.new(1, -1, 0, 0),
+                    BackgroundColor3 = BORDER,
+                    BackgroundTransparency = 0.55,
+                    BorderSizePixel = 0,
+                    Parent = row,
+                })
+                if active then
+                    make("Frame", {
+                        Size = UDim2.new(1, 0, 0, 2),
+                        Position = UDim2.new(0, 0, 1, -2),
+                        BackgroundColor3 = ACCENT,
+                        BorderSizePixel = 0,
+                        Parent = row,
+                    })
+                end
+                local label = editorPathBase(tabPath)
+                if buffer.dirty then
+                    label = label .. "  •"
+                end
+                local hit = make("TextButton", {
+                    Text = "  " .. label,
+                    AutoButtonColor = false,
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    Font = active and UI_FONT_BOLD or UI_FONT,
+                    TextSize = 10,
+                    TextColor3 = active and TEXT or MUTED,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    Size = UDim2.new(1, -22, 1, 0),
+                    Parent = row,
+                })
+                hit.Activated:Connect(function()
+                    showBuffer(tabPath)
+                end)
+                hit.MouseEnter:Connect(function()
+                    if not active then
+                        row.BackgroundColor3 = ELEMENT
+                    end
+                end)
+                hit.MouseLeave:Connect(function()
+                    if not active then
+                        row.BackgroundColor3 = PANEL_BG
+                    end
+                end)
+                local close = make("TextButton", {
+                    Text = "×",
+                    AutoButtonColor = false,
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    Font = UI_FONT,
+                    TextSize = 12,
+                    TextColor3 = FAINT,
+                    Position = UDim2.new(1, -22, 0, 0),
+                    Size = UDim2.new(0, 20, 1, 0),
+                    Parent = row,
+                })
+                close.MouseEnter:Connect(function()
+                    close.TextColor3 = ERROR_COLOR
+                end)
+                close.MouseLeave:Connect(function()
+                    close.TextColor3 = FAINT
+                end)
+                close.Activated:Connect(function()
+                    closeBuffer(tabPath)
+                end)
+            end
+        end
+        if activeIndex then
+            local targetX = math.max(0, (activeIndex - 1) * 138 - 24)
+            tabsScroll.CanvasPosition = Vector2.new(targetX, 0)
+        end
+    end
+
+    setStatus = function(message, isError)
+        statusRight.Text = tostring(message or "")
+        statusRight.TextColor3 = isError and ERROR_COLOR or MUTED
+        local deadline = os.clock() + 6
+        statusMessageUntil = deadline
+        task.delay(6, function()
+            if not unloaded and statusMessageUntil == deadline then
+                statusMessageUntil = 0
+                updateChrome()
+            end
+        end)
+    end
+
+    updateEditorLayout = function()
+        if unloaded or not editor then
+            return
+        end
+        local text = editor.Text or ""
+        local _, newlines = text:gsub("\n", "")
+        local lines = newlines + 1
+        local measured = 0
+        local boundsOk, bounds = pcall(function()
+            return editor.TextBounds
+        end)
+        if boundsOk and bounds then
+            measured = bounds.Y
+        end
+        local viewportHeight = editorScroll.AbsoluteSize.Y
+        if viewportHeight < 20 and editorPane then
+            viewportHeight = editorPane.AbsoluteSize.Y
+        end
+        if viewportHeight < 20 then
+            viewportHeight = 320
+        end
+        local contentHeight = math.max(viewportHeight, lines * LINE_HEIGHT + 16, measured + 16)
+        content.Size = UDim2.new(1, 0, 0, contentHeight)
+        gutterBg.Size = UDim2.new(0, 49, 0, contentHeight)
+        gutterBorder.Size = UDim2.new(0, 1, 0, contentHeight)
+        local innerHeight = math.max(contentHeight - 16, LINE_HEIGHT)
+        gutter.Position = UDim2.new(0, 0, 0, 8)
+        gutter.Size = UDim2.new(0, 48, 0, innerHeight)
+        editor.Position = UDim2.new(0, 50, 0, 8)
+        editor.Size = UDim2.new(1, -50, 0, innerHeight)
+        if codeLayer then
+            codeLayer.Position = editor.Position
+            codeLayer.Size = editor.Size
+        end
+        editorScroll.CanvasSize = UDim2.new(0, 0, 0, contentHeight)
+        if lines ~= layoutLines then
+            layoutLines = lines
+            local numbers = {}
+            for index = 1, lines do
+                numbers[index] = tostring(index)
+            end
+            gutter.Text = table.concat(numbers, "\n")
+        end
+    end
+
+    -- Repaints the colour layer from the TextBox contents. Cheap enough to run
+    -- on every keystroke for normal files; big files fall back to a debounce.
+    local highlightSource = nil
+    local highlightToken = 0
+
+    applyHighlight = function()
+        if unloaded or not editor or not codeLayer then
+            return
+        end
+        codeLayer.Visible = true
+        local source = editor.Text or ""
+        if source == highlightSource then
+            return
+        end
+        highlightSource = source
+        if #source == 0 or #source > HIGHLIGHT_LIMIT then
+            codeLayer.Text = ""
+            return
+        end
+        codeLayer.Text = syntaxHighlight(source)
+    end
+
+    scheduleHighlight = function(immediate)
+        highlightToken = highlightToken + 1
+        if immediate or #(editor.Text or "") <= HIGHLIGHT_EAGER then
+            applyHighlight()
+            return
+        end
+        -- Until the debounced repaint lands the layer would be showing the
+        -- previous text over the new text, so hide it: the plain text box shows
+        -- through and the colours come back a frame later.
+        codeLayer.Visible = false
+        local token = highlightToken
+        task.delay(0.12, function()
+            if not unloaded and token == highlightToken then
+                applyHighlight()
+            end
+        end)
+    end
+
+    updateChrome = function()
+        if unloaded or not editor then
+            return
+        end
+        local text = editor.Text or ""
+        local position = math.clamp(editor.CursorPosition or 1, 1, #text + 1)
+        local before = text:sub(1, position - 1)
+        local _, lineBreaks = before:gsub("\n", "")
+        local lastLine = before:match("([^\n]*)$") or ""
+        statusPos.Text = string.format("Ln %d, Col %d", lineBreaks + 1, #lastLine + 1)
+        local _, totalBreaks = text:gsub("\n", "")
+        local totalLines = totalBreaks + 1
+        local buffer = activePath and buffers[activePath] or nil
+        breadcrumbFile.Text = buffer and editorPathBase(activePath) or "No file open"
+        modifiedPill.Visible = buffer ~= nil and buffer.dirty == true
+        hint.Visible = buffer == nil or #text == 0
+        if buffer == nil then
+            hint.Text = "No file open\nPress + for a new script, or open one from Files."
+        else
+            hint.Text = "Empty script\nStart typing, or paste a snippet."
+        end
+        editor.TextEditable = buffer ~= nil
+        if os.clock() >= statusMessageUntil then
+            if buffer then
+                statusRight.Text = activePath .. "  ·  " .. tostring(totalLines) .. " lines"
+                statusRight.TextColor3 = MUTED
+            else
+                statusRight.Text = "No file open"
+                statusRight.TextColor3 = MUTED
+            end
+        end
+    end
+
+    showBuffer = function(path)
+        local buffer = buffers[path]
+        if not buffer then
+            return
+        end
+        if activePath == path then
+            selectedPath = path
+            pcall(function()
+                editor:CaptureFocus()
+            end)
+            return
+        end
+        if activePath and buffers[activePath] and not loadingEditor then
+            buffers[activePath].text = editor.Text
+            buffers[activePath].cursor = editor.CursorPosition
+        end
+        activePath = path
+        selectedPath = path
+        loadingEditor = true
+        editor.Text = buffer.text or ""
+        editor.CursorPosition = math.clamp(buffer.cursor or 1, 1, #editor.Text + 1)
+        loadingEditor = false
+        editor.TextEditable = true
+        editorScroll.CanvasPosition = Vector2.new(0, 0)
+        updateEditorLayout()
+        scheduleHighlight(true)
+        updateChrome()
+        refreshTabs()
+        refreshFileList()
+        task.defer(function()
+            if not unloaded and activePath == path then
+                updateEditorLayout()
+                pcall(function()
+                    editor:CaptureFocus()
+                end)
+            end
+        end)
+    end
+
+
+    closeBuffer = function(path)
+        local buffer = buffers[path]
+        if not buffer then
+            return
+        end
+        if activePath == path then
+            buffer.text = editor.Text
+            buffer.cursor = editor.CursorPosition
+            buffer.dirty = (not buffer.exists) or (buffer.text ~= (buffer.savedText or ""))
+        end
+        local unsaved = buffer.dirty and (buffer.exists or #(buffer.text or "") > 0)
+        if unsaved then
+            local now = os.clock()
+            if closeArmedPath ~= path or now - closeArmedAt > 4 then
+                closeArmedPath = path
+                closeArmedAt = now
+                setStatus("Unsaved changes in " .. editorPathBase(path) .. ". Click × again within 4 seconds to discard.", true)
+                return
+            end
+        end
+        closeArmedPath = nil
+        closeArmedAt = 0
+
+        local index = nil
+        for position, bufferPath in ipairs(bufferOrder) do
+            if bufferPath == path then
+                index = position
+                break
+            end
+        end
+        if not index then
+            return
+        end
+        local wasActive = activePath == path
+        table.remove(bufferOrder, index)
+        buffers[path] = nil
+        if selectedPath == path then
+            selectedPath = nil
+        end
+        if wasActive then
+            activePath = nil
+            local nextPath = bufferOrder[math.min(index, #bufferOrder)] or bufferOrder[#bufferOrder]
+            if nextPath then
+                showBuffer(nextPath)
+            else
+                resetEditor()
+            end
+        end
+        refreshTabs()
+        refreshFileList()
+        updateChrome()
+        setStatus("Closed " .. editorPathBase(path))
+    end
+
+    openFile = function(path)
+        path = editorNormalizePath(path)
+        if buffers[path] then
+            showBuffer(path)
+            return
+        end
+        if type(readfile) ~= "function" then
+            setStatus("readfile is unavailable, so this executor cannot open files.", true)
+            return
+        end
+        if isFolderPath(path) then
+            -- A folder is not a buffer: readfile on it throws "Expected File But
+            -- Got Folder", so browse into it instead of reporting an error.
+            currentFolder = path
+            selectedPath = path
+            refreshFileList()
+            setStatus("Folder: " .. path)
+            return
+        end
+        local ok, contents = pcall(readfile, path)
+        if not ok or type(contents) ~= "string" then
+            setStatus("Could not open " .. path .. ": " .. tostring(contents), true)
+            return
+        end
+        if #contents > MAX_FILE_BYTES then
+            setStatus("File is larger than 2 MB; edit it outside the interpreter.", true)
+            return
+        end
+        if contents:find("\0", 1, true) then
+            setStatus("This looks like a binary file, so it was not opened.", true)
+            return
+        end
+        local parent = editorPathParent(path)
+        if parent and isFolderPath(parent) then
+            currentFolder = parent
+        end
+        buffers[path] = {
+            text = contents,
+            savedText = contents,
+            exists = true,
+            dirty = false,
+            cursor = 1,
+        }
+        table.insert(bufferOrder, path)
+        showBuffer(path)
+        setStatus("Opened " .. path)
+    end
+
+    local function writeBuffer(buffer, target, oldPath)
+        if type(writefile) ~= "function" then
+            return false, "writefile is unavailable in this executor"
+        end
+        local parent = editorPathParent(target)
+        if parent then
+            local ok, err = ensureFolder(parent)
+            if not ok then
+                return false, "Could not create " .. parent .. ": " .. tostring(err)
+            end
+        end
+        local ok, err = pcall(writefile, target, buffer.text or "")
+        if not ok then
+            return false, tostring(err)
+        end
+        if oldPath and oldPath ~= target then
+            buffers[oldPath] = nil
+            for index, path in ipairs(bufferOrder) do
+                if path == oldPath then
+                    bufferOrder[index] = target
+                    break
+                end
+            end
+            activePath = target
+            selectedPath = target
+        end
+        buffers[target] = buffer
+        buffer.savedText = buffer.text or ""
+        buffer.exists = true
+        buffer.dirty = false
+        local parentFolder = editorPathParent(target)
+        if parentFolder and isFolderPath(parentFolder) then
+            currentFolder = parentFolder
+        end
+        return true
+    end
+
+    saveActive = function()
+        local buffer = activePath and buffers[activePath] or nil
+        if not buffer then
+            setStatus("There is no file to save.", true)
+            return
+        end
+        buffer.text = editor.Text
+        buffer.cursor = editor.CursorPosition
+        local ok, err = writeBuffer(buffer, activePath, nil)
+        if not ok then
+            setStatus("Save failed: " .. tostring(err), true)
+            return
+        end
+        refreshTabs()
+        refreshFileList()
+        updateChrome()
+        setStatus("Saved " .. activePath)
+    end
+
+    saveAs = function()
+        local buffer = activePath and buffers[activePath] or nil
+        if not buffer then
+            setStatus("There is no file to save.", true)
+            return
+        end
+        local raw = trim(nameBox.Text)
+        if raw == "" then
+            raw = editorPathBase(activePath)
+        end
+        local target = editorResolvePath(raw, currentFolder)
+        if not target then
+            setStatus("Save As needs a file name or path.", true)
+            return
+        end
+        target = editorEnsureExtension(target, ".luau")
+        if isFolderPath(target) then
+            setStatus("That path is a folder. Choose a file name.", true)
+            return
+        end
+        if target ~= activePath and buffers[target] then
+            setStatus("That file is already open in another tab; close it first.", true)
+            return
+        end
+        buffer.text = editor.Text
+        buffer.cursor = editor.CursorPosition
+        local ok, err = writeBuffer(buffer, target, activePath)
+        if not ok then
+            setStatus("Save As failed: " .. tostring(err), true)
+            return
+        end
+        nameBox.Text = ""
+        refreshTabs()
+        refreshFileList()
+        updateChrome()
+        setStatus("Saved " .. target)
+    end
+
+    newBuffer = function(useName)
+        local raw = useName and trim(nameBox.Text) or ""
+        local path
+        if raw ~= "" then
+            path = editorResolvePath(raw, currentFolder)
+            if not path then
+                setStatus("Enter a file name or path first.", true)
+                return
+            end
+            path = editorEnsureExtension(path, ".luau")
+        else
+            path = nextUntitledPath()
+        end
+        if isFolderPath(path) then
+            setStatus("That path is a folder. Choose a file name.", true)
+            return
+        end
+        if buffers[path] then
+            showBuffer(path)
+            return
+        end
+        if isFilePath(path) then
+            openFile(path)
+            if raw ~= "" then
+                nameBox.Text = ""
+            end
+            return
+        end
+        local parent = editorPathParent(path)
+        if parent and isFolderPath(parent) then
+            currentFolder = parent
+        end
+        buffers[path] = {
+            text = "",
+            savedText = "",
+            exists = false,
+            dirty = true,
+            cursor = 1,
+        }
+        table.insert(bufferOrder, path)
+        selectedPath = path
+        showBuffer(path)
+        if raw ~= "" then
+            nameBox.Text = ""
+        end
+        setStatus("New unsaved buffer. Press Save to write it.")
+        task.defer(function()
+            pcall(function()
+                editor:CaptureFocus()
+            end)
+        end)
+    end
+
+    newFolder = function()
+        local raw = trim(nameBox.Text)
+        if raw == "" then
+            setStatus("Type a folder name or path first.", true)
+            return
+        end
+        local path = editorResolvePath(raw, currentFolder)
+        if not path then
+            setStatus("That folder path is not valid.", true)
+            return
+        end
+        if pathExists(path) then
+            setStatus("That path already exists.", true)
+            return
+        end
+        local ok, err = ensureFolder(path)
+        if not ok then
+            setStatus("Could not create folder: " .. tostring(err), true)
+            return
+        end
+        nameBox.Text = ""
+        selectedPath = path
+        refreshFileList()
+        setStatus("Created folder " .. path)
+    end
+
+    renameSelection = function()
+        local path = selectedPath or activePath
+        if not path then
+            setStatus("Select a file or folder in Files first.", true)
+            return
+        end
+        local raw = trim(nameBox.Text)
+        if raw == "" then
+            setStatus("Type the new name in the name box first.", true)
+            return
+        end
+        if raw:find("/", 1, true) or raw:find("\\", 1, true) then
+            setStatus("Rename takes a name, not a path. Use Save As for a new path.", true)
+            return
+        end
+        local isFolder = isFolderPath(path)
+        local buffer = buffers[path]
+        local parent = editorPathParent(path)
+        if not parent then
+            setStatus("This path cannot be renamed from the editor.", true)
+            return
+        end
+        local targetName = raw
+        if not isFolder and not editorHasExtension(targetName) then
+            local oldExtension = editorPathBase(path):match("%.[%w]+$")
+            targetName = targetName .. (oldExtension or ".luau")
+        end
+        local target = editorJoinPath(parent, targetName)
+        if target == path then
+            setStatus("That is already the current name.", true)
+            return
+        end
+        if isFolder and isPathWithin(target, path) then
+            setStatus("A folder cannot be moved inside itself.", true)
+            return
+        end
+        if buffers[target] then
+            setStatus("That file is already open in another tab.", true)
+            return
+        end
+        if pathExists(target) then
+            setStatus("A file or folder with that name already exists.", true)
+            return
+        end
+
+        if buffer and not buffer.exists and not isFolder then
+            updateEditorPaths(path, target)
+            selectedPath = target
+            nameBox.Text = ""
+            refreshTabs()
+            refreshFileList()
+            updateChrome()
+            setStatus("Renamed unsaved buffer to " .. target)
+            return
+        end
+
+        local ok, err
+        if isFolder then
+            if type(renamefile) ~= "function" then
+                setStatus("This executor cannot rename folders; renamefile is unavailable.", true)
+                return
+            end
+            ok, err = pcall(renamefile, path, target)
+            if ok and (not pathExists(target) or pathExists(path)) then
+                ok = false
+                err = "renamefile did not move the folder"
+            end
+        else
+            if type(renamefile) == "function" then
+                ok, err = pcall(renamefile, path, target)
+                if ok and (not pathExists(target) or pathExists(path)) then
+                    ok = false
+                    err = "renamefile did not move the file"
+                end
+            end
+            if not ok then
+                if type(readfile) ~= "function" or type(writefile) ~= "function" then
+                    setStatus("Rename failed: " .. tostring(err), true)
+                    return
+                end
+                if type(delfile) ~= "function" then
+                    setStatus("Rename failed: delfile is unavailable, so the old copy cannot be removed.", true)
+                    return
+                end
+                local readOk, contents = pcall(readfile, path)
+                if not readOk or type(contents) ~= "string" then
+                    setStatus("Rename failed: " .. tostring(contents), true)
+                    return
+                end
+                local wrote, writeErr = pcall(writefile, target, contents)
+                if not wrote then
+                    setStatus("Rename failed: " .. tostring(writeErr), true)
+                    return
+                end
+                local removedOk, removeErr = pcall(delfile, path)
+                local removed = removedOk and not pathExists(path)
+                ok = true
+                if removed then
+                    err = nil
+                elseif removedOk then
+                    err = "the copy was written but the old file still exists"
+                else
+                    err = "the copy was written but the old file could not be removed: " .. tostring(removeErr)
+                end
+            end
+        end
+        if not ok then
+            setStatus("Rename failed: " .. tostring(err), true)
+            return
+        end
+
+        updateEditorPaths(path, target)
+        selectedPath = target
+        nameBox.Text = ""
+        refreshTabs()
+        refreshFileList()
+        updateChrome()
+        if err then
+            setStatus("Renamed to " .. target .. " (" .. tostring(err) .. ").", true)
+        else
+            setStatus("Renamed to " .. target)
+        end
+    end
+
+    local function deleteFolderTree(path)
+        if type(listfiles) ~= "function" then
+            return false, "listfiles is unavailable, so the folder cannot be emptied"
+        end
+        if type(delfolder) ~= "function" then
+            return false, "delfolder is unavailable"
+        end
+        local listed, items = pcall(listfiles, path)
+        if not listed or type(items) ~= "table" then
+            return false, tostring(items)
+        end
+        for _, raw in ipairs(items) do
+            local name = tostring(raw)
+            if name ~= "." and name ~= ".." then
+                local child = editorListedPath(path, name)
+                local relative = child and editorRelativePath(path, child)
+                if not relative or relative:find("/", 1, true) then
+                    -- Skip the folder itself and anything deeper: recursing handles
+                    -- subfolders, and a recursive listfiles would delete twice.
+                elseif not isPathWithin(child, path) then
+                    return false, "refusing to delete outside " .. path
+                elseif isFolderPath(child) then
+                    local childOk, childErr = deleteFolderTree(child)
+                    if not childOk then
+                        return false, childErr
+                    end
+                else
+                    if type(delfile) ~= "function" then
+                        return false, "delfile is unavailable, so " .. child .. " cannot be removed"
+                    end
+                    local fileOk, fileErr = pcall(delfile, child)
+                    if not fileOk then
+                        return false, tostring(fileErr)
+                    end
+                end
+            end
+        end
+        local folderOk, folderErr = pcall(delfolder, path)
+        if not folderOk then
+            return false, tostring(folderErr)
+        end
+        if pathExists(path) then
+            return false, "the folder still exists after delfolder"
+        end
+        return true
+    end
+
+    deleteSelection = function()
+        local path = selectedPath or activePath
+        if not path then
+            setStatus("Select a file or folder in Files first.", true)
+            return
+        end
+        local normalized = editorNormalizePath(path)
+        local base = editorPathBase(normalized)
+        local hasDotSegment = normalized:find("/../", 1, true) ~= nil
+            or normalized:find("/./", 1, true) ~= nil
+            or normalized:sub(1, 3) == "../"
+            or normalized:sub(1, 2) == "./"
+        if normalized == "" or normalized == "/" or normalized:match("^%a:/?$") or base == "." or base == ".." or hasDotSegment then
+            setStatus("Refusing to delete a filesystem root or a path containing . or .. segments.", true)
+            return
+        end
+        if normalized == EDITOR_ROOT then
+            setStatus("Refusing to delete the MAS_Code editor root; delete its files or subfolders instead.", true)
+            return
+        end
+        local isFolder = isFolderPath(path)
+        for _, bufferPath in ipairs(bufferOrder) do
+            local buffer = buffers[bufferPath]
+            if buffer and buffer.dirty and isPathWithin(bufferPath, path) then
+                setStatus("Save or discard " .. editorPathBase(bufferPath) .. " before deleting it.", true)
+                return
+            end
+        end
+        local now = os.clock()
+        if lastDeletePath ~= path or now - lastDeleteAt > 6 then
+            lastDeletePath = path
+            lastDeleteAt = now
+            setStatus("Click Delete again within 6 seconds to remove " .. editorPathBase(path) .. ".", true)
+            return
+        end
+        lastDeletePath = nil
+        lastDeleteAt = 0
+
+        local ok, err
+        if isFolder then
+            if type(delfolder) ~= "function" then
+                setStatus("This executor cannot delete folders; delfolder is unavailable.", true)
+                return
+            end
+            ok, err = pcall(delfolder, path)
+            if ok and pathExists(path) then
+                ok = false
+                err = "delfolder reported success but the folder still exists"
+            end
+            if not ok and type(listfiles) == "function" and type(delfile) == "function" then
+                local treeOk, treeErr = deleteFolderTree(path)
+                ok = treeOk
+                err = treeErr
+            end
+        else
+            if type(delfile) ~= "function" then
+                setStatus("This executor cannot delete files; delfile is unavailable.", true)
+                return
+            end
+            ok, err = pcall(delfile, path)
+            if ok and pathExists(path) then
+                ok = false
+                err = "delfile reported success but the file still exists"
+            end
+        end
+        if not ok then
+            refreshFileList()
+            setStatus("Delete failed: " .. tostring(err), true)
+            return
+        end
+
+        local removedActive = false
+        for index = #bufferOrder, 1, -1 do
+            local bufferPath = bufferOrder[index]
+            if isPathWithin(bufferPath, path) then
+                if bufferPath == activePath then
+                    removedActive = true
+                end
+                if bufferPath == selectedPath then
+                    selectedPath = nil
+                end
+                buffers[bufferPath] = nil
+                table.remove(bufferOrder, index)
+            end
+        end
+        if currentFolder and isPathWithin(currentFolder, path) then
+            currentFolder = editorPathParent(path) or EDITOR_ROOT
+        end
+        if removedActive then
+            activePath = nil
+            local nextPath = bufferOrder[#bufferOrder]
+            if nextPath then
+                showBuffer(nextPath)
+            else
+                resetEditor()
+            end
+        end
+        selectedPath = nil
+        refreshTabs()
+        refreshFileList()
+        updateChrome()
+        setStatus("Deleted " .. path)
+    end
+
+    goToPath = function()
+        local raw = trim(pathBox.Text)
+        if raw == "" then
+            setStatus("Type a folder or file path first.", true)
+            return
+        end
+        local path = editorResolvePath(raw, currentFolder)
+        if not path then
+            setStatus("That path is not valid.", true)
+            return
+        end
+        if isFolderPath(path) then
+            currentFolder = path
+            selectedPath = path
+            refreshFileList()
+            setStatus("Folder: " .. path)
+        elseif isFilePath(path) then
+            openFile(path)
+        else
+            setStatus("Path not found: " .. path, true)
+        end
+    end
+
+    checkSyntax = function()
+        if type(loadstring) ~= "function" then
+            setStatus("loadstring is unavailable, so syntax cannot be checked.", true)
+            return
+        end
+        local source = editor.Text or ""
+        local ok, chunk, err = pcall(loadstring, source, "@" .. (activePath or "MAS_Code/editor.luau"))
+        if not ok then
+            setStatus("Syntax error: " .. tostring(chunk), true)
+            return
+        end
+        if not chunk then
+            setStatus("Syntax error: " .. tostring(err), true)
+            return
+        end
+        setStatus("Syntax OK: " .. tostring(#source) .. " characters.")
+    end
+
+    runActive = function()
+        if type(loadstring) ~= "function" then
+            setStatus("loadstring is unavailable, so this script cannot run.", true)
+            return
+        end
+        local source = editor.Text or ""
+        local label = activePath or "untitled.luau"
+        local ok, chunk, err = pcall(loadstring, source, "@" .. label)
+        if not ok then
+            setStatus("Compile error: " .. tostring(chunk), true)
+            return
+        end
+        if not chunk then
+            setStatus("Compile error: " .. tostring(err), true)
+            return
+        end
+        setStatus("Running " .. editorPathBase(label) .. "...")
+        task.spawn(function()
+            local ran, runErr = pcall(chunk)
+            if unloaded then
+                return
+            end
+            if ran then
+                setStatus("Finished " .. editorPathBase(label) .. ".")
+            else
+                setStatus("Runtime error: " .. tostring(runErr), true)
+            end
+        end)
+    end
+
+    refreshFileList = function()
+        for _, child in ipairs(fileList:GetChildren()) do
+            if child:IsA("TextButton") or child.Name == "EditorEmptyRow" then
+                child:Destroy()
+            end
+        end
+        pathBox.Text = currentFolder
+        local listed = false
+        local items = {}
+        if type(listfiles) == "function" then
+            local ok, result = pcall(listfiles, currentFolder)
+            if ok and type(result) == "table" then
+                listed = true
+                items = result
+            else
+                setStatus("Could not list " .. currentFolder .. ": " .. tostring(result), true)
+            end
+        end
+
+        if listed then
+            local directories = {}
+            local files = {}
+            for _, raw in ipairs(items) do
+                local name = tostring(raw)
+                if name ~= "." and name ~= ".." then
+                    local path = editorListedPath(currentFolder, name)
+                    -- Some executors (Xeno) return the whole subtree instead of the
+                    -- direct children, so keep only entries one level below.
+                    local relative = path and editorRelativePath(currentFolder, path)
+                    if relative and not relative:find("/", 1, true) then
+                        if isFolderPath(path) then
+                            table.insert(directories, path)
+                        else
+                            table.insert(files, path)
+                        end
+                    end
+                end
+            end
+            table.sort(directories)
+            table.sort(files)
+            local order = 0
+            local function addRow(path, isFolder)
+                order += 1
+                local name = editorPathBase(path)
+                local active = path == activePath
+                local selected = path == selectedPath
+                local buffer = buffers[path]
+                local suffix = buffer and buffer.dirty and "  •" or ""
+                local row = make("TextButton", {
+                    Text = (isFolder and "▸ " or "   ") .. name .. suffix,
+                    AutoButtonColor = false,
+                    BackgroundColor3 = active and ELEMENT or (selected and ELEMENT_HOVER or SIDEBAR_BG),
+                    BackgroundTransparency = (active or selected) and 0 or 1,
+                    BorderSizePixel = 0,
+                    Font = isFolder and UI_FONT_BOLD or UI_FONT,
+                    TextSize = 10,
+                    TextColor3 = active and ACCENT or (isFolder and TEXT or (editorIsTextFile(name) and MUTED or FAINT)),
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    Size = UDim2.new(1, -4, 0, 22),
+                    LayoutOrder = order,
+                    Parent = fileList,
+                })
+                row.Activated:Connect(function()
+                    if isFolder then
+                        currentFolder = path
+                        selectedPath = path
+                        refreshFileList()
+                        setStatus("Folder: " .. path)
+                    else
+                        selectedPath = path
+                        openFile(path)
+                    end
+                end)
+                row.MouseEnter:Connect(function()
+                    if not active and not selected then
+                        row.BackgroundTransparency = 0
+                        row.BackgroundColor3 = ELEMENT
+                    end
+                end)
+                row.MouseLeave:Connect(function()
+                    if not active and not selected then
+                        row.BackgroundTransparency = 1
+                    end
+                end)
+            end
+            for _, path in ipairs(directories) do
+                addRow(path, true)
+            end
+            for _, path in ipairs(files) do
+                addRow(path, false)
+            end
+            if order == 0 then
+                make("TextLabel", {
+                    Name = "EditorEmptyRow",
+                    Text = "This folder is empty.",
+                    Font = UI_FONT,
+                    TextSize = 10,
+                    TextColor3 = FAINT,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, -4, 0, 28),
+                    LayoutOrder = 1,
+                    Parent = fileList,
+                })
+            end
+        elseif not listed then
+            make("TextLabel", {
+                Name = "EditorEmptyRow",
+                Text = "listfiles is unavailable or this folder cannot be read.",
+                Font = UI_FONT,
+                TextSize = 10,
+                TextColor3 = FAINT,
+                TextWrapped = true,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, -4, 0, 34),
+                LayoutOrder = 1,
+                Parent = fileList,
+            })
+        end
+    end
+
+    track(editor:GetPropertyChangedSignal("Text"):Connect(function()
+        if loadingEditor then
+            return
+        end
+        if activePath and buffers[activePath] then
+            local buffer = buffers[activePath]
+            buffer.text = editor.Text
+            buffer.cursor = editor.CursorPosition
+            local wasDirty = buffer.dirty
+            buffer.dirty = (not buffer.exists) or (buffer.text ~= (buffer.savedText or ""))
+            if wasDirty ~= buffer.dirty then
+                refreshTabs()
+                refreshFileList()
+            end
+        end
+        updateEditorLayout()
+        updateChrome()
+        scheduleHighlight(false)
+        task.defer(updateEditorLayout)
+    end))
+    track(editor:GetPropertyChangedSignal("CursorPosition"):Connect(function()
+        updateChrome()
+    end))
+    track(editorScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        updateEditorLayout()
+    end))
+    pathBox.FocusLost:Connect(function(enter)
+        if enter then
+            goToPath()
+        end
+    end)
+
+    local rootOk, rootErr = ensureFolder(EDITOR_ROOT)
+    refreshFileList()
+    refreshTabs()
+    newBuffer(false)
+    scheduleHighlight(true)
+    if not rootOk then
+        setStatus("Could not create " .. EDITOR_ROOT .. ": " .. tostring(rootErr), true)
+    end
+
+    -- The editor measures real pixels, so a window resize must re-run layout.
+    EditorTab.refreshLayout = function()
+        if unloaded then
+            return
+        end
+        updateEditorLayout()
+        task.defer(updateEditorLayout)
+    end
+end
+setupEditorTab()
+
+-- ==========================================================================
+-- Update log: version history, mirrored at the top of this file.
+-- ========================================================================== 
+local updateStatusLabel
+local checkingForUpdates = false
+local function checkForUpdates()
+    if unloaded or checkingForUpdates then
+        return
+    end
+    checkingForUpdates = true
+    if updateStatusLabel then
+        updateStatusLabel:Set("Checking the published version...")
+    end
+
+    local http = game.HttpGet or game.HttpGetAsync
+    if type(http) ~= "function" then
+        checkingForUpdates = false
+        if updateStatusLabel then
+            updateStatusLabel:Set("Update check unavailable: this executor does not expose game:HttpGet.")
+        end
+        return
+    end
+
+    task.spawn(function()
+        local ok, body = pcall(function()
+            return http(game, VERSION_URL)
+        end)
+        checkingForUpdates = false
+        if unloaded then
+            return
+        end
+        if not ok then
+            if updateStatusLabel then
+                updateStatusLabel:Set("Update check failed: " .. tostring(body))
+            end
+            return
+        end
+
+        local latest = parseVersionNumber(body)
+        local current = parseVersionNumber(SCRIPT_VERSION) or 0
+        if not latest then
+            if updateStatusLabel then
+                updateStatusLabel:Set("Update check failed: the version feed returned no number.")
+            end
+            return
+        end
+
+        if latest > current then
+            if updateStatusLabel then
+                updateStatusLabel:Set(string.format("Update available: v%d is published; this build is v%s. Re-execute the newest release.", latest, SCRIPT_VERSION))
+            end
+            if Window._title and Window._title.Parent then
+                Window._title.Text = string.format("MAS Code Interpreter v%s  -  v%d available", SCRIPT_VERSION, latest)
+            end
+        elseif latest < current then
+            if updateStatusLabel then
+                updateStatusLabel:Set(string.format("This build is newer than the published version (running v%s; feed says v%d).", SCRIPT_VERSION, latest))
+            end
+        else
+            if updateStatusLabel then
+                updateStatusLabel:Set(string.format("Up to date: published v%d, running v%s.", latest, SCRIPT_VERSION))
+            end
+        end
+    end)
+end
+
+updateStatusLabel = UpdateTab:CreateLabel("Update check: waiting for the background check...")
+UpdateTab:CreateButton({Name = "Check for updates", Callback = checkForUpdates})
+UpdateTab:CreateLabel("Version source: " .. VERSION_URL)
+if not IS_MAS then
+    UpdateTab:CreateLabel("Note: Stats, Model, Validate and Settings are Make a Server! features; Export, Scripts and Editor work everywhere.")
+end
+UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
+UpdateTab:CreateLabel("v5")
+UpdateTab:CreateLabel("- The editor colours Luau as you type: keywords, strings, numbers, comments, globals, Roblox types and operators are painted by a RichText layer that sits over the text box, so the native caret, selection and scrolling are untouched. Files over 60k characters stay plain so typing never stutters.")
+UpdateTab:CreateLabel("- The window is resizable: drag any edge or corner (480x300 minimum, clamped to the viewport). Minimize restores the dragged size and the editor relays out live.")
+UpdateTab:CreateLabel("- Removed the window/tab CanvasGroups so text renders at native resolution, and editor code is 14px with an 18px line height.")
+UpdateTab:CreateLabel("- Editor paths resolve . and .. segments, joined paths are normalized, and recursive delete stays inside the folder it started from; delfile/delfolder results are verified.")
+UpdateTab:CreateLabel("v4")
+UpdateTab:CreateLabel("- New Editor tab: multi-file Luau editor with file tabs, a MAS_Code file browser, folder navigation, new file/folder, rename, delete, save/save-as, line numbers, modified indicators, Luau syntax check and Run. Files use the executor file API and are saved where you point them.")
+UpdateTab:CreateLabel("- Version check: the Update Log asks https://pastebin.com/raw/Kj7ktJZE for the published number, compares it with v" .. SCRIPT_VERSION .. ", reports up to date/update available, and marks the window title when a newer build exists.")
+UpdateTab:CreateLabel("- New Scripts tab: Infinite Yield, Dark Dex, Dex++, Cobalt Spy, Hydroxide, SimpleSpy and custom HTTPS loaders; IY, Dark Dex and Dex++ use loadstring(game:HttpGet(...)), capability checks run first, and Copy loader code is included.")
+UpdateTab:CreateLabel("- Model tab scans MAS_Models and its subfolders, has a text filter and a single-select Pick import file dropdown, and imports .rbxm without changing the extension. Rename/duplicate keep subfolders; Copy selected path is new.")
+UpdateTab:CreateLabel("- Import now refuses to run without server-sided Building Tools and equips one copy automatically when it is in the backpack.")
+UpdateTab:CreateLabel("- Models: export/import .json or binary .rbxm; exports omit Inserted script payloads, and the Backup name field works in export-only places too.")
+UpdateTab:CreateLabel("- Import places anchored parts first, then unanchored ones, so a build does not collapse while it loads.")
+UpdateTab:CreateLabel("- Merge mode skips parts already sitting in the same spot; autosave writes a snapshot every 5 minutes and keeps the newest 8.")
+UpdateTab:CreateLabel("- New Validate tab: unconnected inputs and duplicated output signals, plus Focus next issue to fly the camera to each one.")
+UpdateTab:CreateLabel("- Stats show a per-opcode breakdown; the Main tab has a Freeze visuals toggle for heavy servers.")
+UpdateTab:CreateLabel("- Input and output ports sit in a tight two-row cluster in the centre of each block and wires attach to the ports instead of one shared point.")
+UpdateTab:CreateLabel("- Refresh work is cached and port-indexed, so large builds redraw with less scanning per block; stats name each opcode.")
+UpdateTab:CreateLabel("- Settings tab: persistent label appearance, four label styles (Detailed, Compact, Badge, Minimal), wire animation/thickness and Low/Balanced/High performance presets.")
+UpdateTab:CreateLabel("- Logic graph settings: hide connection wires, pause the backdrop, set background transparency, remember window size/pan/zoom, and reset the layout.")
+UpdateTab:CreateLabel("- Fixed settings loading so toggles turned off stay off after re-execution; this also covers the new graph toggles.")
+UpdateTab:CreateLabel("- VLib is embedded (trimmed to the controls this script uses), so startup no longer fetches it from GitHub; icon fonts are cached, button actions run immediately, default toggles no longer rebuild during startup, and long textbox labels wrap.")
+UpdateTab:CreateLabel("v3")
+UpdateTab:CreateLabel("- Outside Make a Server! the window only has an Export tab; nothing is scanned and no visuals are built.")
+UpdateTab:CreateLabel("- Logic Graph has a Refresh button that rebuilds nodes from the live workspace and keeps the window rect and pan/zoom.")
+UpdateTab:CreateLabel("v2")
+UpdateTab:CreateLabel("- Model tab: export the whole build to a local JSON file and rebuild it through the game's own build remotes (offset + progress).")
+UpdateTab:CreateLabel("- Export skips Terrain, player characters and the interpreter's own wire parts.")
+UpdateTab:CreateLabel("- Labels and wires refresh in place, so moving a part no longer freezes the client.")
+UpdateTab:CreateLabel("- Logic gate operators fixed: 0 ==, 1 <=, 2 >=, 3 <, 4 >.")
+UpdateTab:CreateLabel("- Logic gate nodes in the Logic Graph now read as a black box: comparison on line one, then indented true-> and false-> branches.")
+UpdateTab:CreateLabel("- Block payloads and ClassId values are decoded once and cached; unchanged blocks skip the label parser, and imports refresh once at the end.")
+UpdateTab:CreateLabel("v1")
+UpdateTab:CreateLabel("- Workspace scan, logic block billboards, wire connectors, stats.")
+UpdateTab:CreateLabel("- Logic Graph with per-kind code boxes.")
+
+-- Do not block window construction on the network. The button reruns the check.
+task.spawn(checkForUpdates)
+
+masInterpreter.version = SCRIPT_VERSION
+
+unloadInterpreter = function()
+    if unloaded then
+        return
+    end
+    unloaded = true
+
+    for _, connection in ipairs(trackedConnections) do
+        connection:Disconnect()
+    end
+    table.clear(trackedConnections)
+
+    -- Destroy every label and wire attachment, not just the first one on a
+    -- part, and also catch billboards that ended up outside the scanned parts.
+    local function isOurs(name)
+        return name == "LogicBlockGui"
+            or name:match("^MAS_WireAttachment")
+            or name:match("^WireConnector_")
+            or name:match("^MovingArrow_")
+    end
+    for _, part in ipairs(findAllBasePartsRecursive()) do
+        for _, child in ipairs(part:GetChildren()) do
+            if isOurs(child.Name) then
+                child:Destroy()
+            end
+        end
+    end
+    -- The neon port balls and connector cubes live on the parts themselves, so
+    -- sweep the world too in case a part moved or was reparented mid-session.
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if isOurs(descendant.Name) then
+            descendant:Destroy()
+        end
+    end
+
+    local wires = workspace:FindFirstChild("MAS_VisualWires")
+    if wires then
+        wires:Destroy()
+    end
+
+    -- A fly-over in progress must not outlive the interpreter.
+    if type(focusCleanup) == "function" then
+        pcall(focusCleanup)
+    end
+    local camera = workspace.CurrentCamera
+    if camera and camera.CameraType == Enum.CameraType.Scriptable then
+        camera.CameraType = Enum.CameraType.Custom
+    end
+
+    -- Duplicate graph screens pile up across re-executions, so destroy every
+    -- copy in PlayerGui and in the executor container instead of just one.
+    local containers = {
+        game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui"),
+        type(gethui) == "function" and gethui() or nil,
+        game:GetService("CoreGui"),
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if child.Name == "MAS_LogicGraph" then
+                    child:Destroy()
+                end
+            end
+        end
+    end
+
+    for _, container in ipairs(containers) do
+        if container then
+            for _, gui in ipairs(container:GetDescendants()) do
+                if gui:IsA("ScreenGui") then
+                    local ours = false
+                    for _, descendant in ipairs(gui:GetDescendants()) do
+                        if descendant:IsA("TextLabel")
+                            and descendant.Text:match("^MAS Code Interpreter v") then
+                            ours = true
+                            break
+                        end
+                    end
+                    if ours then
+                        gui:Destroy()
+                    end
+                end
+            end
+        end
+    end
+
+    -- Leaving these behind meant the old window could still be driven through
+    -- masInterpreter.toggle after unload, which rebuilt billboards on top of a
+    -- window that no longer existed.
+    masInterpreter = nil
+    if type(getgenv) == "function" then
+        getgenv().MAS_CodeInterpreter_Unload = nil
+    end
+end
+
+if type(getgenv) == "function" then
+    getgenv().MAS_CodeInterpreter_Unload = unloadInterpreter
+end

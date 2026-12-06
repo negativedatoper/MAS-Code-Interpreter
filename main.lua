@@ -10,8 +10,22 @@
         clamped to the viewport); minimize restores the dragged size and the
         editor relayouts live while resizing.
       - Window and tab pages are plain Frames again instead of CanvasGroups, so
-        text (notably editor code) renders at native resolution, and the editor
-        uses 14px code with an 18px line height.
+        text (notably editor code) renders at native resolution; the editor uses
+        14px code with a 14px line height, which is what Font.Code lays out.
+      - The code pane has one glyph renderer: the text box keeps input, focus and
+        the real text but hides its own letters, and a single RichText layer paints
+        the colouring. Selection bands and the blinking caret are drawn by hand from
+        CursorPosition/SelectionStart so nothing double-draws when you select all.
+      - Exec runs the selection, or the whole buffer when nothing is selected, and
+        reports the value a single-line expression returns; Run still runs it all.
+        The caret/selection is remembered across the focus loss that a toolbar
+        click causes, so Exec still sees the text you picked.
+      - New Users tab: a live list of copies of this script running right now,
+        fed by a small heartbeat through the public ntfy.sh relay. Only display
+        name, user id, place, server id and join code are sent, Settings -> Live presence
+        turns it off, and the relay is rate limited to 250 heartbeats a day.
+      - The title-bar cross runs the same teardown as Destroy GUI, so closing the
+        window never leaves billboards, wires, graph copies or connections behind.
       - Editor path handling resolves . and .. segments and normalizes joined
         paths; recursive delete refuses to leave the folder it started from and
         delfile/delfolder results are verified before reporting success.
@@ -667,6 +681,10 @@ function Library:CreateWindow(cfg)
 		return b
 	end
 
+	-- Extra close handlers, so the window can hand its teardown to the script
+	-- that owns it instead of only destroying its own ScreenGui.
+	local closeHooks = {}
+
 	local CloseBtn = ctrlBtn("x", -10, Color3.fromRGB(255, 90, 90))
 	local MinBtn   = ctrlBtn("minus", -42, Theme.Text)
 
@@ -707,6 +725,19 @@ function Library:CreateWindow(cfg)
 
 	-- Close / minimize
 	CloseBtn.Activated:Connect(function()
+		-- A handler that returns true has taken over, so the default vanish
+		-- (which would leave the owner's connections and world objects alive)
+		-- is skipped.
+		local handled = false
+		for _, handler in ipairs(closeHooks) do
+			local ok, result = pcall(handler)
+			if ok and result then
+				handled = true
+			end
+		end
+		if handled then
+			return
+		end
 		tween(BG, TI, { BackgroundTransparency = 1, Size = UDim2.fromOffset(BG.AbsoluteSize.X, 0) })
 		task.wait(0.18); ScreenGui:Destroy()
 	end)
@@ -1127,6 +1158,9 @@ function Library:CreateWindow(cfg)
 		resizer.applySize(size)
 	end
 	Window.OnSizeChanged = resizer.onSizeChanged
+	Window.OnClose = function(_, handler)
+		table.insert(closeHooks, handler)
+	end
 	return Window
 end
 
@@ -1174,6 +1208,9 @@ do
 end
 
 local unloaded = false
+-- Set by the editor's module loader so teardown can take LocalRequire back out
+-- of the executor globals.
+local editorModuleRestore = nil
 -- Validation lives inside the MaS branch, but unload is defined outside it, so
 -- the camera/highlight teardown is handed out through this upvalue.
 local focusCleanup
@@ -1214,6 +1251,9 @@ local DEFAULT_SETTINGS = {
     graphRememberLayout = true,
     graphBackgroundTransparency = 0,
     graphLayout = nil,
+    presence = true,
+    joinCode = "",
+    joinCodeJob = "",
 }
 local settings = {}
 for key, value in pairs(DEFAULT_SETTINGS) do
@@ -1250,6 +1290,27 @@ local function readBooleanSetting(value, fallback)
         return value
     end
     return fallback
+end
+
+-- A join code is the four characters the experience puts on its lobby screen
+-- ("Make a Server!" shows 4C3P there). Roblox never hands the code to the
+-- client, so it is either read back off that panel or typed in by the player.
+local function normalizeJoinCode(value)
+    if type(value) ~= "string" then
+        return ""
+    end
+    local cleaned = string.upper(value)
+    cleaned = string.gsub(cleaned, "[^%u%d]", "")
+    if #cleaned > 4 then
+        cleaned = string.sub(cleaned, 1, 4)
+    end
+    return cleaned
+end
+
+local function isJoinCode(value)
+    return type(value) == "string"
+        and string.match(value, "^[%u%d][%u%d][%u%d][%u%d]$") ~= nil
+        and string.match(value, "%u") ~= nil
 end
 
 local function loadSettings()
@@ -1299,6 +1360,17 @@ local function loadSettings()
     settings.graphBackgroundTransparency = clampSettingNumber(
         data.graphBackgroundTransparency, 0, 0.85, DEFAULT_SETTINGS.graphBackgroundTransparency)
     settings.graphLayout = type(data.graphLayout) == "table" and data.graphLayout or nil
+    settings.presence = readBooleanSetting(data.presence, DEFAULT_SETTINGS.presence)
+    -- A code is only true for the server it was read in, so it is dropped when
+    -- the player lands somewhere new instead of mislabelling that server.
+    local savedJoinCode = normalizeJoinCode(data.joinCode)
+    if isJoinCode(savedJoinCode) and data.joinCodeJob == (game.JobId or "") then
+        settings.joinCode = savedJoinCode
+        settings.joinCodeJob = game.JobId or ""
+    else
+        settings.joinCode = ""
+        settings.joinCodeJob = ""
+    end
     settingsLoadNote = "Loaded settings from " .. SETTINGS_FILE .. "."
 end
 
@@ -1324,6 +1396,501 @@ local function saveSettings(note)
 end
 
 loadSettings()
+
+-- ==========================================================================
+-- Live presence: the Users tab lists copies of this script running right now.
+-- ntfy.sh is a public pub/sub relay, so a heartbeat needs no account and no
+-- server of our own: every copy publishes one small JSON line and reads the
+-- last few minutes back. Only display name, user id, place and server id are
+-- sent, and Settings can switch the whole thing off (then nothing is sent).
+-- ==========================================================================
+local PRESENCE_TOPIC = "https://ntfy.sh/mas-code-interpreter-users-6b1e4d9a"
+local PRESENCE_HEARTBEAT = 90
+local PRESENCE_WINDOW = 240
+local PRESENCE_POLL_EVERY = 30
+
+local presencePlayer = game:GetService("Players").LocalPlayer
+local presence = {
+    entries = {},
+    status = "starting",
+    running = false,
+    cooldown = 0,
+    nextPublish = 0,
+    nextPoll = 0,
+    lastError = "",
+    onUpdate = nil,
+}
+
+-- Executors name the request function differently, and some only expose
+-- game:HttpGet, which is enough to read the list but not to publish.
+local function presenceHttp(opts)
+    if type(request) == "function" then
+        local ok, res = pcall(request, opts)
+        if ok and type(res) == "table" then
+            return true, res
+        end
+    end
+    if type(http_request) == "function" then
+        local ok, res = pcall(http_request, opts)
+        if ok and type(res) == "table" then
+            return true, res
+        end
+    end
+    if opts.Method == "GET" then
+        local ok, body = pcall(function()
+            return game:HttpGet(opts.Url)
+        end)
+        if ok and type(body) == "string" and body ~= "" then
+            return true, { StatusCode = 200, Body = body }
+        end
+    end
+    return false, nil
+end
+
+--- The saved join code only describes the server it was read in.
+local function joinCodeForThisServer()
+    if not isJoinCode(settings.joinCode) or settings.joinCodeJob ~= (game.JobId or "") then
+        return ""
+    end
+    return settings.joinCode
+end
+
+local function presencePublish()
+    if not settings.presence then
+        presence.status = "off"
+        return
+    end
+    if os.time() < presence.cooldown then
+        presence.status = "limited"
+        return
+    end
+    local body = HttpService:JSONEncode({
+        u = presencePlayer.UserId,
+        n = presencePlayer.DisplayName or presencePlayer.Name,
+        a = presencePlayer.Name,
+        p = game.PlaceId,
+        g = game.Name,
+        j = game.JobId or "",
+        t = os.time(),
+        v = SCRIPT_VERSION,
+        c = joinCodeForThisServer(),
+    })
+    local ok, res = presenceHttp({
+        Url = PRESENCE_TOPIC,
+        Method = "POST",
+        Body = body,
+        Headers = { ["Content-Type"] = "text/plain" },
+    })
+    if not ok or type(res) ~= "table" then
+        presence.status = "offline"
+        presence.lastError = "relay unreachable"
+        return
+    end
+    local code = tonumber(res.StatusCode) or 0
+    if code == 200 or code == 201 then
+        presence.status = "live"
+        presence.lastError = ""
+        -- Show yourself at once instead of waiting for the next poll.
+        presence.entries[presencePlayer.UserId] = {
+            user = presencePlayer.UserId,
+            name = presencePlayer.DisplayName or presencePlayer.Name,
+            place = game.PlaceId,
+            placeName = game.Name,
+            job = game.JobId or "",
+            version = SCRIPT_VERSION,
+            joinCode = joinCodeForThisServer(),
+            time = os.time(),
+        }
+    elseif code == 429 then
+        -- ntfy allows 250 messages a day per visitor: back off instead of
+        -- hammering the relay for the rest of the session.
+        presence.cooldown = os.time() + 600
+        presence.status = "limited"
+        presence.lastError = "relay daily limit"
+    else
+        presence.status = "offline"
+        presence.lastError = "relay returned " .. tostring(code)
+    end
+end
+
+local function presencePoll()
+    local ok, res = presenceHttp({
+        Url = PRESENCE_TOPIC .. "/json?poll=1&since=" .. tostring(PRESENCE_WINDOW) .. "s",
+        Method = "GET",
+    })
+    if not ok or type(res) ~= "table" then
+        presence.status = "offline"
+        presence.lastError = "relay unreachable"
+        return
+    end
+    local code = tonumber(res.StatusCode) or 0
+    if code ~= 200 then
+        presence.status = "offline"
+        presence.lastError = "relay returned " .. tostring(code)
+        return
+    end
+
+    local now = os.time()
+    local found = {}
+    for line in tostring(res.Body or ""):gmatch("[^\r\n]+") do
+        local lineOk, event = pcall(HttpService.JSONDecode, HttpService, line)
+        if lineOk and type(event) == "table" and (event.event == nil or event.event == "message") then
+            local entryOk, data = pcall(HttpService.JSONDecode, HttpService, tostring(event.message or ""))
+            local userId = entryOk and type(data) == "table" and tonumber(data.u) or nil
+            if userId then
+                local stamp = tonumber(event.time) or tonumber(data.t) or now
+                if stamp >= now - PRESENCE_WINDOW and stamp <= now + 120 then
+                    local previous = found[userId]
+                    if not previous or previous.time < stamp then
+                        local joinCode = normalizeJoinCode(data.c)
+                        found[userId] = {
+                            user = userId,
+                            joinCode = isJoinCode(joinCode) and joinCode or "",
+                            name = tostring(data.n or data.a or ("user " .. tostring(userId))),
+                            place = tonumber(data.p) or 0,
+                            placeName = tostring(data.g or ""),
+                            job = tostring(data.j or ""),
+                            version = tostring(data.v or ""),
+                            time = stamp,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    -- Keep the previous list when a poll comes back empty right after a failed
+    -- one, so a single dropped request does not blank the tab.
+    if next(found) == nil and presence.status ~= "live" and next(presence.entries) ~= nil then
+        return
+    end
+    presence.entries = found
+    if presence.status ~= "limited" then
+        presence.status = "live"
+    end
+end
+
+function presence.list()
+    local now = os.time()
+    local selfJob = game.JobId or ""
+    local items = {}
+    for _, entry in pairs(presence.entries) do
+        if now - entry.time <= PRESENCE_WINDOW then
+            local isSelf = entry.user == presencePlayer.UserId
+            local inServer = selfJob ~= "" and entry.job == selfJob and entry.place == game.PlaceId
+            local joinCode = entry.joinCode or ""
+            -- Our own heartbeat can trail the code we just set, and a copy in
+            -- this server sees the same lobby panel, so the local value wins
+            -- for everything that is in this server.
+            if isSelf or inServer then
+                local ownCode = joinCodeForThisServer()
+                if ownCode ~= "" then
+                    joinCode = ownCode
+                end
+            end
+            items[#items + 1] = {
+                entry = entry,
+                self = isSelf,
+                inServer = inServer,
+                joinCode = isJoinCode(joinCode) and joinCode or "",
+            }
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.self ~= b.self then
+            return a.self
+        end
+        if a.inServer ~= b.inServer then
+            return a.inServer
+        end
+        return tostring(a.entry.name):lower() < tostring(b.entry.name):lower()
+    end)
+    return items
+end
+
+-- The join code belongs to the experience, not to Roblox: there is no API for
+-- it, and the server only shows it on the lobby panel. That panel is on screen
+-- though, and these panels all draw the code the same way - four one character
+-- labels in a row, or a single four character label, under a fieldset titled
+-- "code". Reading it back keeps the feature working without asking anything of
+-- the player, and typing it in covers the panels that are closed or different.
+local function guiText(instance)
+    local ok, value = pcall(function()
+        return instance.Text
+    end)
+    if ok and type(value) == "string" then
+        return value
+    end
+    return nil
+end
+
+local function mentionsCode(text)
+    return type(text) == "string"
+        and #text < 80
+        and string.find(string.lower(text), "code", 1, true) ~= nil
+end
+
+-- A join code sits under the word "code" (a fieldset title, the frame name, a
+-- hint label); any other one character label is a close button or a keybinding.
+-- The highest such ancestor within reach is the group a code belongs to.
+local function codeAnchor(instance)
+    local node = instance
+    local anchor = nil
+    for _ = 1, 6 do
+        if not node or node == game or node.ClassName == "PlayerGui" then
+            break
+        end
+        if mentionsCode(node.Name) or mentionsCode(guiText(node)) then
+            anchor = node
+        else
+            for _, child in ipairs(node:GetChildren()) do
+                if mentionsCode(guiText(child)) then
+                    anchor = node
+                    break
+                end
+            end
+        end
+        node = node.Parent
+    end
+    return anchor
+end
+
+-- Panels keep a hidden copy of the row to clone, so only labels that are on
+-- screen count towards a code.
+local function visibleInTree(instance)
+    local node = instance
+    for _ = 1, 12 do
+        if not node or node == game or node.ClassName == "PlayerGui" then
+            return true
+        end
+        local ok, visible = pcall(function()
+            return node.Visible
+        end)
+        if ok and visible == false then
+            return false
+        end
+        node = node.Parent
+    end
+    return true
+end
+
+-- Codes are drawn either as four one character labels (sometimes one per
+-- wrapper frame, in a grid) or as one label spelling all four characters.
+local function lineCode(labels, vertical)
+    if #labels ~= 4 then
+        return nil
+    end
+    table.sort(labels, function(a, b)
+        if vertical then
+            return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+        end
+        return a.AbsolutePosition.X < b.AbsolutePosition.X
+    end)
+    local code = ""
+    for index = 1, 4 do
+        code = code .. (guiText(labels[index]) or "")
+    end
+    if isJoinCode(code) then
+        return code
+    end
+    return nil
+end
+
+-- Codes are drawn either as four one character labels (sometimes one per
+-- wrapper frame, in a grid) or as one label spelling all four characters.
+-- The panel is read whether or not it is on screen, so the code is picked up
+-- the moment the game fills it in, with no button to press.
+local function scanJoinCode(nodes)
+    local groups = {}
+    for _, node in ipairs(nodes) do
+        local text = guiText(node)
+        if text and string.match(text, "^[%u%d]$") then
+            local anchor = codeAnchor(node)
+            if anchor then
+                groups[anchor] = groups[anchor] or {}
+                table.insert(groups[anchor], node)
+            end
+        end
+    end
+    local fallback = nil
+    local function consider(line, vertical)
+        local code = lineCode(line, vertical)
+        if not code then
+            return nil
+        end
+        if visibleInTree(line[1]) then
+            return code
+        end
+        fallback = fallback or code
+        return nil
+    end
+    for _, labels in pairs(groups) do
+        if #labels >= 4 then
+            local rows, columns = {}, {}
+            for _, label in ipairs(labels) do
+                local position = label.AbsolutePosition
+                local y = math.floor(position.Y / 4 + 0.5)
+                local x = math.floor(position.X / 4 + 0.5)
+                rows[y] = rows[y] or {}
+                columns[x] = columns[x] or {}
+                table.insert(rows[y], label)
+                table.insert(columns[x], label)
+            end
+            for _, line in pairs(rows) do
+                local code = consider(line, false)
+                if code then
+                    return code
+                end
+            end
+            for _, line in pairs(columns) do
+                local code = consider(line, true)
+                if code then
+                    return code
+                end
+            end
+        end
+    end
+    if fallback then
+        return fallback
+    end
+    for _, node in ipairs(nodes) do
+        local text = guiText(node)
+        if isJoinCode(text) and codeAnchor(node) then
+            return text
+        end
+    end
+    return nil
+end
+
+-- The panel is cloned into PlayerGui, but StarterGui keeps the template the
+-- clones come from and some games write the code straight into it, so both
+-- trees are searched and the screen in front of the player decides.
+function presence.detectCode()
+    if not settings.presence then
+        return nil
+    end
+    local playerGui = presencePlayer:FindFirstChildOfClass("PlayerGui")
+    local starterGui = game:GetService("StarterGui")
+    for _, root in ipairs({ playerGui, starterGui }) do
+        if root then
+            local ok, code = pcall(function()
+                return scanJoinCode(root:GetDescendants())
+            end)
+            if ok and isJoinCode(code) then
+                return code
+            end
+        end
+    end
+    return nil
+end
+
+function presence.summary()
+    if not settings.presence then
+        return "Presence is off: nothing is sent and nothing is read."
+    end
+    if presence.status == "starting" or presence.status == "connecting" then
+        return "Contacting the relay..."
+    end
+    if presence.status == "offline" then
+        return "Relay unreachable (" .. tostring(presence.lastError) .. "). Retrying every " .. tostring(PRESENCE_POLL_EVERY) .. "s."
+    end
+    if presence.status == "limited" then
+        local waitMinutes = math.max(1, math.floor((presence.cooldown - os.time()) / 60))
+        return "Heartbeat paused for " .. tostring(waitMinutes) .. " min (relay daily limit); the list below keeps updating."
+    end
+    local list = presence.list()
+    local inServer = 0
+    for _, item in ipairs(list) do
+        if item.inServer then
+            inServer = inServer + 1
+        end
+    end
+    if #list == 0 then
+        return "Nobody found yet. A copy stays listed for " .. tostring(math.floor(PRESENCE_WINDOW / 60)) .. " min after its last heartbeat."
+    end
+    return tostring(#list) .. " using now: " .. tostring(inServer) .. " in this server, " .. tostring(#list - inServer) .. " elsewhere."
+end
+
+local function presenceNotify()
+    if type(presence.onUpdate) == "function" then
+        pcall(presence.onUpdate)
+    end
+end
+
+--- Adopt a code: normalise it, save it and push the new heartbeat out now so
+--- the other copies see it without waiting for the next 90 second tick.
+function presence.setCode(value)
+    local code = normalizeJoinCode(value)
+    if not isJoinCode(code) then
+        return false
+    end
+    if settings.joinCode ~= code or settings.joinCodeJob ~= (game.JobId or "") then
+        settings.joinCode = code
+        settings.joinCodeJob = game.JobId or ""
+        saveSettings("Server code")
+        presence.nextPublish = 0
+    end
+    presenceNotify()
+    return true
+end
+
+--- The lobby panel is drawn a few seconds after the player lands and some
+--- games only fill it in when the player opens it, so it is watched until it
+--- shows a code; nothing has to be typed or pressed.
+function presence.ensureCode()
+    if not settings.presence then
+        return
+    end
+    local elapsed = 0
+    while not unloaded and presence.running and joinCodeForThisServer() == "" do
+        local code = presence.detectCode()
+        if code then
+            presence.setCode(code)
+            return
+        end
+        local step = elapsed < 45 and 3 or (elapsed < 300 and 15 or 60)
+        task.wait(step)
+        elapsed = elapsed + step
+    end
+end
+
+function presence.stop()
+    presence.running = false
+    presence.entries = {}
+    presence.status = "off"
+    presenceNotify()
+end
+
+function presence.start()
+    if presence.running then
+        return
+    end
+    if not settings.presence then
+        presence.stop()
+        return
+    end
+    presence.running = true
+    presence.status = "connecting"
+    presence.nextPublish = 0
+    presence.nextPoll = 0
+    presenceNotify()
+    task.spawn(presence.ensureCode)
+    task.spawn(function()
+        while not unloaded and presence.running do
+            local now = os.clock()
+            if now >= presence.nextPoll then
+                presencePoll()
+                presenceNotify()
+                presence.nextPoll = now + PRESENCE_POLL_EVERY
+            end
+            if now >= presence.nextPublish then
+                presencePublish()
+                presenceNotify()
+                presence.nextPublish = now + (os.time() < presence.cooldown and 600 or PRESENCE_HEARTBEAT)
+            end
+            task.wait(1)
+        end
+    end)
+end
 
 -- VLib tab icons are font glyphs; these two are drawn from frames instead so
 -- the Update Log shows a sheet of paper and Import shows the Chrome-style
@@ -1415,7 +1982,7 @@ Window.SetSize(Window, Vector2.new(
     clampSize(viewport.Y - 100, 440, 700)
 ))
 -- The editor lays out from real pixel sizes, so re-measure after a resize.
-local VisualsTab, StatsTab, UpdateTab, SettingsTab
+local VisualsTab, StatsTab, UsersTab, UpdateTab, SettingsTab
 -- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
 local unloadInterpreter
 local ModelTab, ScriptsTab, EditorTab
@@ -1432,6 +1999,7 @@ if IS_MAS then
     ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
     EditorTab = Window:CreateTab({Name = "Editor", Icon = "file-text"})
     SettingsTab = Window:CreateTab({Name = "Settings", Icon = "settings"})
+    UsersTab = Window:CreateTab({Name = "Users"})
     UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
     drawStatsIcon(StatsTab and StatsTab._icon)
     drawModelIcon(ModelTab and ModelTab._icon)
@@ -1442,11 +2010,142 @@ else
     ModelTab = Window:CreateTab({Name = "Export", Icon = "box"})
     ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
     EditorTab = Window:CreateTab({Name = "Editor", Icon = "file-text"})
+    UsersTab = Window:CreateTab({Name = "Users"})
     UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
     drawDownloadIcon(ModelTab and ModelTab._icon)
     drawPaperIcon(UpdateTab and UpdateTab._icon)
 end
+-- The title bar carries two live bits: the update marker and the presence count.
+-- One composer builds both, so one never overwrites the other.
+local updateBadge = ""
+local function refreshWindowTitle()
+    if not Window._title or not Window._title.Parent then
+        return
+    end
+    local title = "MAS Code Interpreter v" .. SCRIPT_VERSION
+    if updateBadge ~= "" then
+        title = title .. "  -  " .. updateBadge
+    end
+    local list = presence.list()
+    if settings.presence and #list > 0 then
+        title = title .. "  -  " .. tostring(#list) .. " using"
+    end
+    Window._title.Text = title
+end
 local statsRows = {}
+
+-- Users tab: copies of this script that published a heartbeat recently. Rows
+-- are created once and rewritten in place, so a poll only touches text.
+local presenceRows = {}
+local presenceSignature = ""
+local presenceSummary = UsersTab:CreateLabel("Contacting the relay...")
+local presenceCode = UsersTab:CreateLabel("")
+local presenceHint = UsersTab:CreateLabel(
+    "The join code is read from the game's lobby panel by itself; the box below is only for overriding it.")
+UsersTab:CreateLabel("Sorted: you first, then this server, then other servers.")
+UsersTab:CreateLabel("Only display name, user id, place, server id and join code are shared, through the public ntfy.sh relay. Settings -> Live presence turns it off.")
+local function presenceRender()
+    local list = presence.list()
+    local lines = { presence.summary() }
+    for _, item in ipairs(list) do
+        local entry = item.entry
+        local where
+        if item.self then
+            where = "you, this server"
+        elseif item.inServer then
+            where = "this server"
+        elseif entry.placeName ~= "" then
+            where = entry.placeName
+        else
+            where = "place " .. tostring(entry.place)
+        end
+        local age = math.max(0, os.time() - entry.time)
+        local ageText = age < 60 and (tostring(age) .. "s") or (tostring(math.floor(age / 60)) .. "m")
+        local name = tostring(entry.name)
+        if #name > 20 then
+            name = string.sub(name, 1, 19) .. ".."
+        end
+        local row = name .. "  -  " .. where
+        if item.joinCode ~= "" then
+            row = row .. "  -  code " .. item.joinCode
+        end
+        lines[#lines + 1] = row .. "  -  " .. ageText .. " ago"
+    end
+    local codeLine
+    if not settings.presence then
+        codeLine = "Server join code: off while presence is off."
+    elseif joinCodeForThisServer() ~= "" then
+        codeLine = "Server join code: " .. joinCodeForThisServer()
+            .. "  -  people showing this code are in your server."
+    else
+        codeLine = "Server join code: not read yet  -  the lobby panel is read automatically as soon as it shows the code."
+    end
+    local signature = table.concat(lines, "\n") .. "\n" .. codeLine
+    if signature == presenceSignature then
+        return
+    end
+    presenceSignature = signature
+    presenceSummary:Set(lines[1])
+    presenceCode:Set(codeLine)
+    local shown = math.min(#list, 20)
+    for index = 1, shown do
+        local text = lines[index + 1]
+        local row = presenceRows[index]
+        if row then
+            row:Set(text)
+        else
+            -- Rows are created lazily, so pin their LayoutOrder below the
+            -- Refresh button (9000) to keep the list above it.
+            row = UsersTab:CreateLabel(text)
+            row.Instance.LayoutOrder = 100 + index
+            presenceRows[index] = row
+        end
+    end
+    for index = shown + 1, #presenceRows do
+        presenceRows[index]:Set("")
+    end
+    refreshWindowTitle()
+end
+presence.onUpdate = presenceRender
+presenceRender()
+local presenceRefresh = UsersTab:CreateButton({Name = "Refresh now", Callback = function()
+    presence.nextPoll = 0
+    if os.time() >= presence.cooldown then
+        presence.nextPublish = 0
+    end
+end})
+presenceRefresh.Instance.LayoutOrder = 9000
+
+local presenceDetect = UsersTab:CreateButton({Name = "Detect from screen", Callback = function()
+    local code = presence.detectCode()
+    if code then
+        presence.setCode(code)
+        presenceHint:Set("Found " .. code .. " on screen and saved it.")
+    else
+        presenceHint:Set("No code on the panel yet; it is read automatically as soon as the panel shows one.")
+    end
+end})
+presenceDetect.Instance.LayoutOrder = 9001
+
+local presenceCodeBox
+presenceCodeBox = UsersTab:CreateTextbox({
+    Name = "Server join code",
+    Default = settings.joinCode,
+    Placeholder = "4C3P",
+    MinWidth = 88,
+    MaxWidth = 104,
+    Callback = function(text)
+        if presence.setCode(text) then
+            presenceCodeBox:Set(settings.joinCode)
+            presenceHint:Set("Saved the join code " .. settings.joinCode .. ".")
+        else
+            presenceCodeBox:Set(settings.joinCode)
+            presenceHint:Set("A join code is four characters, like 4C3P.")
+        end
+    end,
+})
+presenceCodeBox.Instance.LayoutOrder = 9002
+
 
 local function isGeneratedVisual(inst)
     -- Plain prefix compares: this runs for every descendant and every
@@ -4784,6 +5483,21 @@ SettingsTab:CreateToggle({
         settings.showClassId = enabled
         refreshLabelAppearance()
         saveSettings(enabled and "ClassId shown" or "ClassId hidden")
+    end,
+})
+
+SettingsTab:CreateLabel("Live presence")
+SettingsTab:CreateToggle({
+    Name = "List people using this script (share a heartbeat)",
+    Default = settings.presence,
+    Callback = function(enabled)
+        settings.presence = enabled and true or false
+        saveSettings(enabled and "Presence on" or "Presence off")
+        if settings.presence then
+            presence.start()
+        else
+            presence.stop()
+        end
     end,
 })
 
@@ -8691,8 +9405,15 @@ local function setupEditorTab()
     local CODE_FONT = Enum.Font.Code
     local UI_FONT = Enum.Font.Gotham
     local UI_FONT_BOLD = Enum.Font.GothamSemibold
-    local LINE_HEIGHT = 18
-    local MAX_FILE_BYTES = 2 * 1024 * 1024
+    -- Font.Code at TextSize 14 lays out one text row every 14 px; measured with
+    -- TextService:GetTextSize("A\nB") and against the rendered line bands.
+    local LINE_HEIGHT = 14
+    local SELECTION_COLOR = Color3.fromRGB(56, 94, 165)
+    local SELECTION_TRANSPARENCY = 0.35
+    local CARET_COLOR = Color3.fromRGB(226, 232, 240)
+    -- Roblox refuses TextBox.Text at 200,000 characters and above, so that is
+    -- the real ceiling for what the editor can show, not the 2 MB disk limit.
+    local MAX_EDITOR_CHARS = 195000
 
     ----------------------------------------------------------------
     -- Luau syntax highlighting
@@ -8922,9 +9643,9 @@ local function setupEditorTab()
     -- Forward declarations: the controls below close over these names, and the
     -- implementations follow after the panel has been assembled.
     local refreshTabs, refreshFileList, setStatus, updateChrome, updateEditorLayout
-    local applyHighlight, scheduleHighlight
+    local applyHighlight, scheduleHighlight, updateCaret, updateSelection
     local showBuffer, openFile, closeBuffer, saveActive, saveAs, newBuffer, newFolder
-    local renameSelection, deleteSelection, goToPath, checkSyntax, runActive, updateEditorPaths
+    local renameSelection, deleteSelection, goToPath, checkSyntax, runActive, execSnippet, updateEditorPaths
 
     local function makeButton(parent, text, callback, accent)
         local base = accent and ACCENT or ELEMENT
@@ -9160,9 +9881,12 @@ local function setupEditorTab()
     local checkButton = makeButton(crumbTools, "Check", function() checkSyntax() end)
     checkButton.Size = UDim2.new(0, 46, 0, 20)
     checkButton.LayoutOrder = 3
+    local execButton = makeButton(crumbTools, "Exec", function() execSnippet() end)
+    execButton.Size = UDim2.new(0, 38, 0, 20)
+    execButton.LayoutOrder = 4
     local runButton = makeButton(crumbTools, "Run", function() runActive() end, true)
     runButton.Size = UDim2.new(0, 38, 0, 20)
-    runButton.LayoutOrder = 4
+    runButton.LayoutOrder = 5
 
     ----------------------------------------------------------------
     -- Body: file rail + editor
@@ -9338,6 +10062,11 @@ local function setupEditorTab()
         TextScaled = false,
         RichText = false,
         TextEditable = false,
+        -- The box keeps the input, the caret bookkeeping and the selection
+        -- state, but its own glyphs stay invisible: everything the user reads
+        -- is painted by the RichText label below. One renderer of characters
+        -- means the box and the colours can never draw a doubled line.
+        TextTransparency = 1,
         Font = CODE_FONT,
         TextSize = 14,
         TextColor3 = TEXT,
@@ -9349,9 +10078,28 @@ local function setupEditorTab()
         ZIndex = 4,
         Parent = content,
     })
-    -- Colour layer: same box, same font, same alignment as the TextBox, one
-    -- ZIndex above it. Glyphs cover the plain text exactly, so the caret and
-    -- selection underneath stay visible through the transparent background.
+    -- A hidden TextBox cannot draw its own selection or caret, so both are
+    -- plain rectangles: selection below the text, caret above it.
+    local selectionLayer = make("Frame", {
+        Name = "SelectionLayer",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -50, 0, 304),
+        Position = UDim2.new(0, 50, 0, 8),
+        ClipsDescendants = true,
+        ZIndex = 5,
+        Parent = content,
+    })
+    local caret = make("Frame", {
+        Name = "Caret",
+        BackgroundColor3 = CARET_COLOR,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 2, 0, LINE_HEIGHT),
+        Position = UDim2.new(0, 50, 0, 8),
+        Visible = false,
+        ZIndex = 7,
+        Parent = content,
+    })
     codeLayer = make("TextLabel", {
         Name = "CodeHighlight",
         BackgroundTransparency = 1,
@@ -9368,7 +10116,7 @@ local function setupEditorTab()
         Selectable = false,
         Position = UDim2.new(0, 50, 0, 8),
         Size = UDim2.new(1, -50, 0, 304),
-        ZIndex = 5,
+        ZIndex = 6,
         Parent = content,
     })
 
@@ -9741,6 +10489,174 @@ local function setupEditorTab()
         end)
     end
 
+    ----------------------------------------------------------------
+    -- Caret and selection
+    -- The TextBox paints no glyphs, so it also draws no caret and no
+    -- selection highlight. Both are rebuilt here from CursorPosition and
+    -- SelectionStart with the same monospace metrics as the colour layer.
+    ----------------------------------------------------------------
+    local TEXT_SERVICE = game:GetService("TextService")
+    local MEASURE_BOUNDS = Vector2.new(100000, 100000)
+    local selectionFrames = {}
+    local caretBlinkAt = 0
+    local caretShown = false
+    -- The engine resets CursorPosition and SelectionStart to -1 as soon as the
+    -- box loses focus, which happens the moment you click a toolbar button. Keep
+    -- the last real values so Exec still sees what was selected a second ago.
+    local lastCursor = 1
+    local lastSelection = 1
+
+    local function textWidth(value)
+        if not value or value == "" then
+            return 0
+        end
+        if #value > 4000 then
+            value = string.sub(value, 1, 4000)
+        end
+        local ok, size = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, value, 14, CODE_FONT, MEASURE_BOUNDS)
+        if ok and size then
+            return size.X
+        end
+        return #value * 6.9
+    end
+
+    updateCaret = function()
+        if unloaded or not editor or not caret then
+            return
+        end
+        local focused = false
+        pcall(function()
+            focused = editor:IsFocused()
+        end)
+        if not focused then
+            caret.Visible = false
+            caretShown = false
+            return
+        end
+        local text = editor.Text or ""
+        local livePosition = editor.CursorPosition or -1
+        if livePosition >= 1 then
+            lastCursor = livePosition
+        end
+        local position = math.clamp(livePosition >= 1 and livePosition or lastCursor, 1, #text + 1)
+        local before = string.sub(text, 1, position - 1)
+        local _, breaks = string.gsub(before, "\n", "")
+        local lineText = before:match("([^\n]*)$") or ""
+        caret.Position = UDim2.new(0, 50 + textWidth(lineText), 0, 8 + breaks * LINE_HEIGHT)
+        caret.Size = UDim2.new(0, 2, 0, LINE_HEIGHT)
+        caret.Visible = true
+        caretShown = true
+        caretBlinkAt = os.clock() + 0.5
+    end
+
+    updateSelection = function()
+        if unloaded or not editor or not selectionLayer then
+            return
+        end
+        local text = editor.Text or ""
+        local total = #text
+        local rawCursor = editor.CursorPosition or -1
+        local rawAnchor = editor.SelectionStart or -1
+        if rawCursor >= 1 then
+            lastCursor = rawCursor
+        end
+        if rawAnchor >= 1 then
+            lastSelection = rawAnchor
+        end
+        -- The bands follow the live values only: an unfocused box has no
+        -- selection, and painting the remembered one would show a highlight the
+        -- user never made. The memory is only consulted by Exec.
+        local cursor = math.clamp(rawCursor >= 1 and rawCursor or 1, 1, total + 1)
+        local anchor = math.clamp(rawAnchor >= 1 and rawAnchor or cursor, 1, total + 1)
+        local from = math.min(anchor, cursor)
+        local to = math.max(anchor, cursor)
+        local used = 0
+        local scrollY = editorScroll.CanvasPosition.Y
+        local viewport = editorScroll.AbsoluteSize.Y
+        if viewport < 40 then
+            viewport = 320
+        end
+        local firstRow = math.floor(scrollY / LINE_HEIGHT) - 1
+        local lastRow = math.ceil((scrollY + viewport) / LINE_HEIGHT) + 1
+        if to > from then
+            local prefix = string.sub(text, 1, from - 1)
+            local _, startRow = string.gsub(prefix, "\n", "")
+            local tailText = prefix:match("([^\n]*)$") or ""
+            local lineStart = from - #tailText
+            local row = startRow
+            while lineStart <= total + 1 and row <= lastRow do
+                local newline = string.find(text, "\n", lineStart, true)
+                local lineEnd = (newline and newline - 1) or total
+                local selFrom = math.max(from, lineStart)
+                local continues = (to - 1) > lineEnd
+                local selTo = continues and (lineEnd + 1) or math.min(to, lineEnd + 1)
+                if selTo > selFrom and row >= firstRow then
+                    local lineText = string.sub(text, lineStart, lineEnd)
+                    local startCol = selFrom - lineStart
+                    local endCol = math.min(selTo - lineStart, #lineText)
+                    local x1 = textWidth(string.sub(lineText, 1, startCol))
+                    local x2 = textWidth(string.sub(lineText, 1, endCol))
+                    if continues then
+                        x2 = x2 + 6
+                    end
+                    -- A selected empty row still needs a visible block, the way a
+                    -- native selection shows a sliver on blank lines.
+                    if x2 <= x1 then
+                        x2 = x1 + 6
+                    end
+                    if x2 > x1 then
+                        used = used + 1
+                        local frame = selectionFrames[used]
+                        if not frame then
+                            frame = Instance.new("Frame")
+                            frame.BackgroundColor3 = SELECTION_COLOR
+                            frame.BackgroundTransparency = SELECTION_TRANSPARENCY
+                            frame.BorderSizePixel = 0
+                            frame.ZIndex = 5
+                            frame.Parent = selectionLayer
+                            selectionFrames[used] = frame
+                        end
+                        -- selectionLayer already sits on the text origin, so the
+                        -- rect offsets are relative to it, not to the pane.
+                        frame.Position = UDim2.new(0, x1, 0, row * LINE_HEIGHT)
+                        frame.Size = UDim2.new(0, x2 - x1, 0, LINE_HEIGHT)
+                        frame.Visible = true
+                    end
+                end
+                if not newline then
+                    break
+                end
+                lineStart = newline + 1
+                row = row + 1
+            end
+        end
+        for index = used + 1, #selectionFrames do
+            selectionFrames[index].Visible = false
+        end
+    end
+
+    task.spawn(function()
+        while not unloaded do
+            task.wait(0.2)
+            if not unloaded and caret then
+                local focused = false
+                pcall(function()
+                    focused = editor:IsFocused()
+                end)
+                if focused then
+                    if os.clock() >= caretBlinkAt then
+                        caretShown = not caretShown
+                        caret.Visible = caretShown
+                        caretBlinkAt = os.clock() + 0.5
+                    end
+                elseif caretShown or caret.Visible then
+                    caret.Visible = false
+                    caretShown = false
+                end
+            end
+        end
+    end)
+
     updateEditorLayout = function()
         if unloaded or not editor then
             return
@@ -9749,11 +10665,15 @@ local function setupEditorTab()
         local _, newlines = text:gsub("\n", "")
         local lines = newlines + 1
         local measured = 0
-        local boundsOk, bounds = pcall(function()
-            return editor.TextBounds
-        end)
-        if boundsOk and bounds then
-            measured = bounds.Y
+        if codeLayer then
+            -- The box draws no glyphs any more, so only the RichText layer can
+            -- report how tall the coloured text really is.
+            local boundsOk, bounds = pcall(function()
+                return codeLayer.TextBounds
+            end)
+            if boundsOk and bounds then
+                measured = bounds.Y
+            end
         end
         local viewportHeight = editorScroll.AbsoluteSize.Y
         if viewportHeight < 20 and editorPane then
@@ -9775,6 +10695,9 @@ local function setupEditorTab()
             codeLayer.Position = editor.Position
             codeLayer.Size = editor.Size
         end
+        selectionLayer.Position = editor.Position
+        selectionLayer.Size = editor.Size
+        selectionLayer.ClipsDescendants = true
         editorScroll.CanvasSize = UDim2.new(0, 0, 0, contentHeight)
         if lines ~= layoutLines then
             layoutLines = lines
@@ -9784,10 +10707,13 @@ local function setupEditorTab()
             end
             gutter.Text = table.concat(numbers, "\n")
         end
+        updateSelection()
+        updateCaret()
     end
 
-    -- Repaints the colour layer from the TextBox contents. Cheap enough to run
-    -- on every keystroke for normal files; big files fall back to a debounce.
+    -- Repaints the colour layer from the TextBox contents. The layer is the
+    -- only thing that draws characters, so it must never go blank: past the
+    -- colour limit it falls back to plain, escaped text instead of nothing.
     local highlightSource = nil
     local highlightToken = 0
 
@@ -9795,17 +10721,19 @@ local function setupEditorTab()
         if unloaded or not editor or not codeLayer then
             return
         end
-        codeLayer.Visible = true
         local source = editor.Text or ""
         if source == highlightSource then
             return
         end
         highlightSource = source
-        if #source == 0 or #source > HIGHLIGHT_LIMIT then
+        if #source == 0 then
             codeLayer.Text = ""
-            return
+        elseif #source > HIGHLIGHT_LIMIT then
+            -- No colours, but still painted here: the text box shows nothing.
+            codeLayer.Text = synEscape(source)
+        else
+            codeLayer.Text = syntaxHighlight(source)
         end
-        codeLayer.Text = syntaxHighlight(source)
     end
 
     scheduleHighlight = function(immediate)
@@ -9814,10 +10742,9 @@ local function setupEditorTab()
             applyHighlight()
             return
         end
-        -- Until the debounced repaint lands the layer would be showing the
-        -- previous text over the new text, so hide it: the plain text box shows
-        -- through and the colours come back a frame later.
-        codeLayer.Visible = false
+        -- Big files: repaint a beat later. The layer keeps the previous text
+        -- until then, which is invisible to the user because the box draws no
+        -- glyphs of its own - there is nothing to double up against.
         local token = highlightToken
         task.delay(0.12, function()
             if not unloaded and token == highlightToken then
@@ -9831,7 +10758,11 @@ local function setupEditorTab()
             return
         end
         local text = editor.Text or ""
-        local position = math.clamp(editor.CursorPosition or 1, 1, #text + 1)
+        local livePosition = editor.CursorPosition or -1
+        if livePosition >= 1 then
+            lastCursor = livePosition
+        end
+        local position = math.clamp(livePosition >= 1 and livePosition or lastCursor, 1, #text + 1)
         local before = text:sub(1, position - 1)
         local _, lineBreaks = before:gsub("\n", "")
         local lastLine = before:match("([^\n]*)$") or ""
@@ -9857,6 +10788,8 @@ local function setupEditorTab()
                 statusRight.TextColor3 = MUTED
             end
         end
+        updateCaret()
+        updateSelection()
     end
 
     showBuffer = function(path)
@@ -9977,8 +10910,8 @@ local function setupEditorTab()
             setStatus("Could not open " .. path .. ": " .. tostring(contents), true)
             return
         end
-        if #contents > MAX_FILE_BYTES then
-            setStatus("File is larger than 2 MB; edit it outside the interpreter.", true)
+        if #contents > MAX_EDITOR_CHARS then
+            setStatus("File is " .. tostring(#contents) .. " characters; the editor stops at 195,000. Edit it outside the interpreter.", true)
             return
         end
         if contents:find("\0", 1, true) then
@@ -10490,6 +11423,199 @@ local function setupEditorTab()
         setStatus("Syntax OK: " .. tostring(#source) .. " characters.")
     end
 
+    -- LocalRequire: modules for the editor, deliberately not called "require"
+    -- so Roblox's own require keeps working inside Run and Exec (it can load
+    -- replicated ModuleScripts from a chunk, asset ids are blocked on the
+    -- client). A chunk resolves "./util" next to the file it was run from and
+    -- "lib/util" from the MAS_Code root; loaded modules are cached and nested
+    -- requires resolve next to the module that made them.
+    local requireFolder = setmetatable({}, { __mode = "k" })
+    local requireCache = {}
+    local requireLoading = {}
+
+    local function requireFolderOf(path)
+        if type(path) == "string" and path ~= "" then
+            local parent = editorPathParent(path)
+            if parent and parent ~= "" then
+                return parent
+            end
+        end
+        return EDITOR_ROOT
+    end
+
+    local function requireCandidates(baseFolder, target)
+        local raw = tostring(target or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local tried = {}
+        if raw == "" then
+            return nil, tried
+        end
+        local folders = { baseFolder or EDITOR_ROOT }
+        if raw:sub(1, 1) ~= "." and folders[1] ~= EDITOR_ROOT then
+            folders[#folders + 1] = EDITOR_ROOT
+        end
+        for _, folder in ipairs(folders) do
+            local bases = {}
+            local resolved = editorResolvePath(raw, folder)
+            if resolved then
+                bases[1] = resolved
+                -- "lib.util" is the Roblox spelling, so try it as a path too.
+                if not raw:find("/", 1, true) and raw:find(".", 1, true)
+                    and not raw:match("%.luau$") and not raw:match("%.lua$") then
+                    local dotted = editorResolvePath((raw:gsub("%.", "/")), folder)
+                    if dotted then
+                        bases[#bases + 1] = dotted
+                    end
+                end
+            end
+            for _, base in ipairs(bases) do
+                local names = {}
+                if base:match("%.luau$") or base:match("%.lua$") then
+                    names[1] = base
+                else
+                    names[1] = base .. ".luau"
+                    names[2] = base .. ".lua"
+                    names[3] = base .. "/init.luau"
+                end
+                for _, name in ipairs(names) do
+                    if isFilePath(name) then
+                        return name, tried
+                    end
+                    tried[#tried + 1] = name
+                end
+            end
+        end
+        return nil, tried
+    end
+
+    local function requireLoad(baseFolder, target)
+        local kind = typeof and typeof(target) or type(target)
+        if kind == "Instance" or kind == "userdata" or kind == "number" then
+            -- Instances and asset ids are Roblox's business, not the file loader.
+            return require(target)
+        end
+        local path, tried = requireCandidates(baseFolder, target)
+        if not path then
+            error(string.format('LocalRequire: no module "%s" (tried %s)', tostring(target), table.concat(tried, ", ")), 2)
+        end
+        if requireCache[path] ~= nil then
+            return requireCache[path]
+        end
+        if requireLoading[path] then
+            error('LocalRequire: circular require of "' .. path .. '"', 2)
+        end
+        local readOk, text = pcall(readfile, path)
+        if not readOk or type(text) ~= "string" then
+            error("LocalRequire: could not read " .. path .. " (" .. tostring(text) .. ")", 2)
+        end
+        local chunk, compileErr = loadstring(text, "@" .. path)
+        if not chunk then
+            error("LocalRequire: " .. path .. ": " .. tostring(compileErr), 2)
+        end
+        requireLoading[path] = true
+        local thread = coroutine.running() or "main"
+        local previous = requireFolder[thread]
+        requireFolder[thread] = requireFolderOf(path)
+        local okRun, result = pcall(chunk)
+        requireFolder[thread] = previous
+        requireLoading[path] = nil
+        if not okRun then
+            error("LocalRequire: " .. path .. ": " .. tostring(result), 0)
+        end
+        if result == nil then
+            result = true
+        end
+        requireCache[path] = result
+        return result
+    end
+
+    local function localRequire(target)
+        local thread = coroutine.running() or "main"
+        return requireLoad(requireFolder[thread] or EDITOR_ROOT, target)
+    end
+
+    if type(getgenv) == "function" then
+        local globals = getgenv()
+        local previousGlobal = globals.LocalRequire
+        globals.LocalRequire = localRequire
+        editorModuleRestore = function()
+            if globals.LocalRequire == localRequire then
+                globals.LocalRequire = previousGlobal
+            end
+        end
+    end
+
+    -- Exec = run mode for a fragment: the selected text, or the whole buffer when
+    -- nothing is selected. Single-line fragments are first tried as expressions so
+    -- that "1 + 1" answers 2, then fall back to a normal statement chunk.
+    execSnippet = function()
+        if type(loadstring) ~= "function" then
+            setStatus("loadstring is unavailable, so nothing can be executed.", true)
+            return
+        end
+        local source = editor.Text or ""
+        local rawAnchor = editor.SelectionStart or -1
+        local rawCursor = editor.CursorPosition or -1
+        if rawAnchor < 1 and rawCursor < 1 then
+            -- Pressing the button takes focus away, and the engine wipes both
+            -- values when that happens, so fall back to the last real selection.
+            rawAnchor, rawCursor = lastSelection, lastCursor
+        end
+        local anchor = math.clamp(rawAnchor >= 1 and rawAnchor or 1, 1, #source + 1)
+        local cursor = math.clamp(rawCursor >= 1 and rawCursor or 1, 1, #source + 1)
+        local from = math.min(anchor, cursor)
+        local to = math.max(anchor, cursor)
+        local snippet = source:sub(from, to - 1)
+        local how = "selection"
+        if snippet:find("%S") == nil then
+            -- Nothing selected: execute the whole buffer instead of one line, so
+            -- Exec never runs less than the file that Run would run.
+            snippet = source
+            how = "file"
+        end
+        if snippet:find("%S") == nil then
+            setStatus("Nothing to execute: the editor is empty.", true)
+            return
+        end
+        local chunk, compileError = nil, nil
+        local function attempt(text)
+            local ok, compiled, compileErr = pcall(loadstring, text, "@exec")
+            if ok and compiled then
+                return compiled
+            end
+            return nil, (ok and compileErr) or compiled
+        end
+        if not snippet:find("\n") then
+            chunk, compileError = attempt("return (" .. snippet .. ")")
+        end
+        if not chunk then
+            chunk, compileError = attempt(snippet)
+        end
+        if not chunk then
+            setStatus("Compile error: " .. tostring(compileError), true)
+            return
+        end
+        setStatus("Executing " .. how .. " (" .. tostring(#snippet) .. " chars)...")
+        task.spawn(function()
+            requireFolder[coroutine.running() or "main"] = requireFolderOf(activePath)
+            local ran, result = pcall(chunk)
+            if unloaded then
+                return
+            end
+            if not ran then
+                setStatus("Exec error: " .. tostring(result), true)
+                return
+            end
+            if result ~= nil then
+                if type(result) == "string" and #result > 120 then
+                    result = result:sub(1, 117) .. "..."
+                end
+                setStatus("Exec " .. how .. " -> " .. tostring(result))
+            else
+                setStatus("Exec " .. how .. " finished (" .. tostring(#snippet) .. " chars).")
+            end
+        end)
+    end
+
     runActive = function()
         if type(loadstring) ~= "function" then
             setStatus("loadstring is unavailable, so this script cannot run.", true)
@@ -10508,6 +11634,7 @@ local function setupEditorTab()
         end
         setStatus("Running " .. editorPathBase(label) .. "...")
         task.spawn(function()
+            requireFolder[coroutine.running() or "main"] = requireFolderOf(label)
             local ran, runErr = pcall(chunk)
             if unloaded then
                 return
@@ -10518,6 +11645,46 @@ local function setupEditorTab()
                 setStatus("Runtime error: " .. tostring(runErr), true)
             end
         end)
+    end
+
+    -- Automation hook, off unless MAS_CODE_DEBUG is set before loading: another
+    -- script can then drive the editor through getgenv().MASCodeEditor instead
+    -- of clicking, which is how the editor is tested end to end.
+    if type(getgenv) == "function" and getgenv().MAS_CODE_DEBUG then
+        getgenv().MASCodeEditor = {
+            exec = function()
+                execSnippet()
+            end,
+            run = function()
+                runActive()
+            end,
+            refresh = function()
+                updateChrome()
+                updateSelection()
+                updateCaret()
+            end,
+            setText = function(text)
+                editor.Text = text
+            end,
+            getText = function()
+                return editor.Text
+            end,
+            select = function(anchor, cursor)
+                local total = #editor.Text + 1
+                editor.CursorPosition = math.clamp(cursor or 1, 1, total)
+                editor.SelectionStart = math.clamp(anchor or 1, 1, total)
+            end,
+            focus = function()
+                pcall(function()
+                    editor:CaptureFocus()
+                end)
+            end,
+            blur = function()
+                pcall(function()
+                    editor:ReleaseFocus()
+                end)
+            end,
+        }
     end
 
     refreshFileList = function()
@@ -10666,6 +11833,24 @@ local function setupEditorTab()
     track(editor:GetPropertyChangedSignal("CursorPosition"):Connect(function()
         updateChrome()
     end))
+    -- SelectionStart and focus are what the custom highlight and caret follow;
+    -- the TextBox itself paints neither of them any more.
+    local selectionSignal = editor:GetPropertyChangedSignal("SelectionStart")
+    if selectionSignal then
+        track(selectionSignal:Connect(function()
+            updateSelection()
+        end))
+    end
+    track(editor.Focused:Connect(function()
+        updateChrome()
+    end))
+    track(editor.FocusLost:Connect(function()
+        updateCaret()
+        updateSelection()
+    end))
+    track(editorScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+        updateSelection()
+    end))
     track(editorScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
         updateEditorLayout()
     end))
@@ -10746,9 +11931,8 @@ local function checkForUpdates()
             if updateStatusLabel then
                 updateStatusLabel:Set(string.format("Update available: v%d is published; this build is v%s. Re-execute the newest release.", latest, SCRIPT_VERSION))
             end
-            if Window._title and Window._title.Parent then
-                Window._title.Text = string.format("MAS Code Interpreter v%s  -  v%d available", SCRIPT_VERSION, latest)
-            end
+            updateBadge = string.format("v%d available", latest)
+            refreshWindowTitle()
         elseif latest < current then
             if updateStatusLabel then
                 updateStatusLabel:Set(string.format("This build is newer than the published version (running v%s; feed says v%d).", SCRIPT_VERSION, latest))
@@ -10769,9 +11953,12 @@ if not IS_MAS then
 end
 UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
 UpdateTab:CreateLabel("v5")
-UpdateTab:CreateLabel("- The editor colours Luau as you type: keywords, strings, numbers, comments, globals, Roblox types and operators are painted by a RichText layer that sits over the text box, so the native caret, selection and scrolling are untouched. Files over 60k characters stay plain so typing never stutters.")
+UpdateTab:CreateLabel("- New Users tab: a live list of copies of this script that are running right now (heartbeat through the public ntfy.sh relay). Only display name, user id, place, server id and join code are shared; Settings -> Live presence turns it off completely. Rows print the server join code (the four characters the lobby panel shows, like 4C3P): it is read off that panel automatically as soon as the panel is drawn, the box below is only an override, and copies showing the same code are in the same server; a saved code is only trusted in the server it was read in and is dropped when you join another one.")
+UpdateTab:CreateLabel("- The editor colours Luau as you type with a single render pass: the text box keeps focus, input and selection state, its own glyphs are hidden, and one RichText layer draws every character, so there is no double image. Selection bands and the blinking caret are drawn to match that layer exactly, and files over 60k characters stay plain so typing never stutters.")
+UpdateTab:CreateLabel("- Exec runs the selected text, or the whole file when nothing is selected, and shows the value a single-line expression returns; Run compiles and runs the whole file. The editor remembers the caret and selection across the focus loss a button click causes, so Exec still runs what you picked.")
+UpdateTab:CreateLabel("- LocalRequire(path) loads a .luau/.lua file from MAS_Code as a module: \"./util\" resolves next to the file that is running, \"lib/util\" and \"lib.util\" resolve from the MAS_Code root, results are cached per file, circular requires error, and Roblox's own require is untouched, so require(ModuleScript) still behaves like any executor chunk.")
 UpdateTab:CreateLabel("- The window is resizable: drag any edge or corner (480x300 minimum, clamped to the viewport). Minimize restores the dragged size and the editor relays out live.")
-UpdateTab:CreateLabel("- Removed the window/tab CanvasGroups so text renders at native resolution, and editor code is 14px with an 18px line height.")
+UpdateTab:CreateLabel("- Removed the window/tab CanvasGroups so text renders at native resolution; editor code is 14px with a 14px line height, matching what Font.Code actually lays out.")
 UpdateTab:CreateLabel("- Editor paths resolve . and .. segments, joined paths are normalized, and recursive delete stays inside the folder it started from; delfile/delfolder results are verified.")
 UpdateTab:CreateLabel("v4")
 UpdateTab:CreateLabel("- New Editor tab: multi-file Luau editor with file tabs, a MAS_Code file browser, folder navigation, new file/folder, rename, delete, save/save-as, line numbers, modified indicators, Luau syntax check and Run. Files use the executor file API and are saved where you point them.")
@@ -10814,6 +12001,15 @@ unloadInterpreter = function()
         return
     end
     unloaded = true
+    -- The editor installs LocalRequire into the executor globals; take it back
+    -- out (or restore whatever was there before) as part of teardown.
+    if editorModuleRestore then
+        pcall(editorModuleRestore)
+        editorModuleRestore = nil
+    end
+    -- Stop the heartbeat loop first: nothing should publish while the tree is
+    -- being torn down.
+    pcall(presence.stop)
 
     for _, connection in ipairs(trackedConnections) do
         connection:Disconnect()
@@ -10902,6 +12098,34 @@ unloadInterpreter = function()
         getgenv().MAS_CodeInterpreter_Unload = nil
     end
 end
+
+-- The title-bar × runs the same teardown as Destroy GUI, so closing the window
+-- never leaves billboards, wires, graph copies or connections behind. The
+-- handler returns true to tell the window it was handled.
+Window.OnClose(function()
+    if not unloadInterpreter then
+        return false
+    end
+    local frame = Window.Instance
+    if frame and frame.Parent then
+        pcall(function()
+            frame:TweenSize(
+                UDim2.fromOffset(frame.AbsoluteSize.X, 0),
+                Enum.EasingDirection.In,
+                Enum.EasingStyle.Quad,
+                0.18,
+                true
+            )
+        end)
+        task.wait(0.18)
+    end
+    unloadInterpreter()
+    return true
+end)
+
+-- The live counter starts last, once the window and the Users tab exist, so the
+-- very first poll can paint straight into them.
+presence.start()
 
 if type(getgenv) == "function" then
     getgenv().MAS_CodeInterpreter_Unload = unloadInterpreter

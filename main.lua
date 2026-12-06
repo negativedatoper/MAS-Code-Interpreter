@@ -1294,7 +1294,7 @@ end
 
 -- A join code is the four characters the experience puts on its lobby screen
 -- ("Make a Server!" shows 4C3P there). Roblox never hands the code to the
--- client, so it is either read back off that panel or typed in by the player.
+-- client, so it is read back off that panel; there is no way to set it by hand.
 local function normalizeJoinCode(value)
     if type(value) ~= "string" then
         return ""
@@ -1408,6 +1408,9 @@ local PRESENCE_TOPIC = "https://ntfy.sh/mas-code-interpreter-users-6b1e4d9a"
 local PRESENCE_HEARTBEAT = 90
 local PRESENCE_WINDOW = 240
 local PRESENCE_POLL_EVERY = 30
+-- A spammer can invent any number of user ids; the list stops growing here so
+-- a flood cannot bury the real people or stall the tab.
+local PRESENCE_MAX_ENTRIES = 200
 
 local presencePlayer = game:GetService("Players").LocalPlayer
 local presence = {
@@ -1473,7 +1476,7 @@ local function presencePublish()
         j = game.JobId or "",
         t = os.time(),
         v = SCRIPT_VERSION,
-        c = joinCodeForThisServer(),
+        c = IS_MAS and joinCodeForThisServer() or "",
     })
     local ok, res = presenceHttp({
         Url = PRESENCE_TOPIC,
@@ -1532,6 +1535,7 @@ local function presencePoll()
 
     local now = os.time()
     local found = {}
+    local accepted = 0
     for line in tostring(res.Body or ""):gmatch("[^\r\n]+") do
         local lineOk, event = pcall(HttpService.JSONDecode, HttpService, line)
         if lineOk and type(event) == "table" and (event.event == nil or event.event == "message") then
@@ -1541,8 +1545,14 @@ local function presencePoll()
                 local stamp = tonumber(event.time) or tonumber(data.t) or now
                 if stamp >= now - PRESENCE_WINDOW and stamp <= now + 120 then
                     local previous = found[userId]
-                    if not previous or previous.time < stamp then
+                    if not previous and accepted >= PRESENCE_MAX_ENTRIES then
+                        -- Ignore ids past the cap instead of growing the table;
+                        -- a real copy is refreshed by its own next heartbeat.
+                    elseif not previous or previous.time < stamp then
                         local joinCode = normalizeJoinCode(data.c)
+                        if not previous then
+                            accepted = accepted + 1
+                        end
                         found[userId] = {
                             user = userId,
                             joinCode = isJoinCode(joinCode) and joinCode or "",
@@ -1765,7 +1775,7 @@ end
 -- clones come from and some games write the code straight into it, so both
 -- trees are searched and the screen in front of the player decides.
 function presence.detectCode()
-    if not settings.presence then
+    if not settings.presence or not IS_MAS then
         return nil
     end
     local playerGui = presencePlayer:FindFirstChildOfClass("PlayerGui")
@@ -1835,16 +1845,31 @@ end
 
 --- The lobby panel is drawn a few seconds after the player lands and some
 --- games only fill it in when the player opens it, so it is watched until it
---- shows a code; nothing has to be typed or pressed.
+--- shows a code; nothing has to be typed or pressed. A code that was saved for
+--- this server is only kept while the panel agrees with it, so a stale value
+--- cannot outlive the panel that is actually on screen.
 function presence.ensureCode()
-    if not settings.presence then
+    if not settings.presence or not IS_MAS then
         return
     end
     local elapsed = 0
-    while not unloaded and presence.running and joinCodeForThisServer() == "" do
+    local confirmed = 0
+    while not unloaded and presence.running do
+        local known = joinCodeForThisServer()
         local code = presence.detectCode()
         if code then
-            presence.setCode(code)
+            if code ~= known then
+                -- The panel is the only source of truth: adopt whatever it
+                -- shows, even over a value saved earlier for this job.
+                presence.setCode(code)
+            end
+            confirmed = confirmed + 1
+            if confirmed >= 2 then
+                -- Two matching reads mean the panel has settled; stop walking
+                -- PlayerGui so a large game is not scanned for the session.
+                return
+            end
+        elseif known ~= "" then
             return
         end
         local step = elapsed < 45 and 3 or (elapsed < 300 and 15 or 60)
@@ -2039,11 +2064,18 @@ local statsRows = {}
 local presenceRows = {}
 local presenceSignature = ""
 local presenceSummary = UsersTab:CreateLabel("Contacting the relay...")
-local presenceCode = UsersTab:CreateLabel("")
-local presenceHint = UsersTab:CreateLabel(
-    "The join code is read from the game's lobby panel by itself; the box below is only for overriding it.")
+-- The join code is a Make a Server! idea, so the rest of Roblox gets the list
+-- only: no code is read off another game's screens or sent for one.
+local presenceCode
+if IS_MAS then
+    presenceCode = UsersTab:CreateLabel("")
+    UsersTab:CreateLabel(
+        "The join code is read from the game's lobby panel by itself, so it cannot be set by hand to a code the panel is not showing.")
+end
 UsersTab:CreateLabel("Sorted: you first, then this server, then other servers.")
-UsersTab:CreateLabel("Only display name, user id, place, server id and join code are shared, through the public ntfy.sh relay. Settings -> Live presence turns it off.")
+UsersTab:CreateLabel(IS_MAS
+    and "Only display name, user id, place, server id and join code are shared, through the public ntfy.sh relay. Settings -> Live presence turns it off."
+    or "Only display name, user id, place and server id are shared, through the public ntfy.sh relay. Settings -> Live presence turns it off.")
 local function presenceRender()
     local list = presence.list()
     local lines = { presence.summary() }
@@ -2066,13 +2098,15 @@ local function presenceRender()
             name = string.sub(name, 1, 19) .. ".."
         end
         local row = name .. "  -  " .. where
-        if item.joinCode ~= "" then
+        if IS_MAS and item.joinCode ~= "" then
             row = row .. "  -  code " .. item.joinCode
         end
         lines[#lines + 1] = row .. "  -  " .. ageText .. " ago"
     end
     local codeLine
-    if not settings.presence then
+    if not IS_MAS then
+        codeLine = ""
+    elseif not settings.presence then
         codeLine = "Server join code: off while presence is off."
     elseif joinCodeForThisServer() ~= "" then
         codeLine = "Server join code: " .. joinCodeForThisServer()
@@ -2086,7 +2120,9 @@ local function presenceRender()
     end
     presenceSignature = signature
     presenceSummary:Set(lines[1])
-    presenceCode:Set(codeLine)
+    if presenceCode then
+        presenceCode:Set(codeLine)
+    end
     local shown = math.min(#list, 20)
     for index = 1, shown do
         local text = lines[index + 1]
@@ -2094,8 +2130,8 @@ local function presenceRender()
         if row then
             row:Set(text)
         else
-            -- Rows are created lazily, so pin their LayoutOrder below the
-            -- Refresh button (9000) to keep the list above it.
+            -- Rows are created lazily; keeping them in order puts them under
+            -- the summary and the join code line and above the footer notes.
             row = UsersTab:CreateLabel(text)
             row.Instance.LayoutOrder = 100 + index
             presenceRows[index] = row
@@ -2108,44 +2144,6 @@ local function presenceRender()
 end
 presence.onUpdate = presenceRender
 presenceRender()
-local presenceRefresh = UsersTab:CreateButton({Name = "Refresh now", Callback = function()
-    presence.nextPoll = 0
-    if os.time() >= presence.cooldown then
-        presence.nextPublish = 0
-    end
-end})
-presenceRefresh.Instance.LayoutOrder = 9000
-
-local presenceDetect = UsersTab:CreateButton({Name = "Detect from screen", Callback = function()
-    local code = presence.detectCode()
-    if code then
-        presence.setCode(code)
-        presenceHint:Set("Found " .. code .. " on screen and saved it.")
-    else
-        presenceHint:Set("No code on the panel yet; it is read automatically as soon as the panel shows one.")
-    end
-end})
-presenceDetect.Instance.LayoutOrder = 9001
-
-local presenceCodeBox
-presenceCodeBox = UsersTab:CreateTextbox({
-    Name = "Server join code",
-    Default = settings.joinCode,
-    Placeholder = "4C3P",
-    MinWidth = 88,
-    MaxWidth = 104,
-    Callback = function(text)
-        if presence.setCode(text) then
-            presenceCodeBox:Set(settings.joinCode)
-            presenceHint:Set("Saved the join code " .. settings.joinCode .. ".")
-        else
-            presenceCodeBox:Set(settings.joinCode)
-            presenceHint:Set("A join code is four characters, like 4C3P.")
-        end
-    end,
-})
-presenceCodeBox.Instance.LayoutOrder = 9002
-
 
 local function isGeneratedVisual(inst)
     -- Plain prefix compares: this runs for every descendant and every
@@ -11953,7 +11951,7 @@ if not IS_MAS then
 end
 UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
 UpdateTab:CreateLabel("v5")
-UpdateTab:CreateLabel("- New Users tab: a live list of copies of this script that are running right now (heartbeat through the public ntfy.sh relay). Only display name, user id, place, server id and join code are shared; Settings -> Live presence turns it off completely. Rows print the server join code (the four characters the lobby panel shows, like 4C3P): it is read off that panel automatically as soon as the panel is drawn, the box below is only an override, and copies showing the same code are in the same server; a saved code is only trusted in the server it was read in and is dropped when you join another one.")
+UpdateTab:CreateLabel("- New Users tab: a live list of copies of this script that are running right now (heartbeat through the public ntfy.sh relay), refreshed by itself every 30 seconds; there is no refresh button to press. Only display name, user id, place, server id and join code are shared; Settings -> Live presence turns it off completely. The server join code (the four characters the lobby panel shows, like 4C3P) is read off that panel automatically and there is no box to type one in, so a copy cannot make itself look like it is in your server: copies showing the same code really are in the same server, a saved code is only trusted in the server it was read in and is dropped on join, and a flood of invented ids is capped so it cannot bury the real people. The join code is only read inside Make a Server!: in any other game the tab is a plain list and no code is read, sent or shown.")
 UpdateTab:CreateLabel("- The editor colours Luau as you type with a single render pass: the text box keeps focus, input and selection state, its own glyphs are hidden, and one RichText layer draws every character, so there is no double image. Selection bands and the blinking caret are drawn to match that layer exactly, and files over 60k characters stay plain so typing never stutters.")
 UpdateTab:CreateLabel("- Exec runs the selected text, or the whole file when nothing is selected, and shows the value a single-line expression returns; Run compiles and runs the whole file. The editor remembers the caret and selection across the focus loss a button click causes, so Exec still runs what you picked.")
 UpdateTab:CreateLabel("- LocalRequire(path) loads a .luau/.lua file from MAS_Code as a module: \"./util\" resolves next to the file that is running, \"lib/util\" and \"lib.util\" resolve from the MAS_Code root, results are cached per file, circular requires error, and Roblox's own require is untouched, so require(ModuleScript) still behaves like any executor chunk.")

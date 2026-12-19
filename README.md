@@ -1,2 +1,332 @@
-# MAS-Code-Interpreter
-for roblox game "Make a Server!"
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
+# MAS Code Interpreter
+
+Created in DeepAI Code.
+
+An executor-only companion for *Make a Server!*. It reads the logic blocks the
+game builds in your workspace, labels them, draws their wires, and can export or
+import the build as a local JSON or binary RBXM model.
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/.../main.lua"))()
+```
+
+Press **RightShift** to toggle the window. The UI library is embedded, so it
+does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
+
+## Where it runs
+
+- **Inside Make a Server!** (universe `5933739102`, root place `17341382599`) you
+  get the full window: Main, Stats, Model, Validate, Scripts, Editor, Settings,
+  Users and Update Log.
+- **Any other game** gets **Export**, **Scripts**, **Editor**, **Users** and
+  **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
+  graph and model importing do not exist there — there is no build remote to
+  import into, so the export tab dumps the place to a JSON or RBXM file you can
+  carry into Make a Server!.
+
+## Main tab
+
+- **Open logic graph** builds the graph from the current workspace blocks.
+- **Wire connectors**, **Logic block labels** and **Sequencer wires** toggle the
+  in-world billboards and wire meshes. Ports sit in a tight two-row cluster in the
+  centre of each block (outputs on one row, inputs on the other) and wires attach
+  to the ports instead of one shared point.
+- **Max render distance** and **Max rendered logic blocks** cap how much is drawn;
+  press **Apply render limits** to rebuild with the new caps.
+- **Freeze visuals** stops automatic rebuilds while you edit; clear it to rescan.
+- **Rescan workspace now** forces an immediate rebuild if a change was missed.
+- **Destroy GUI** unloads everything the script made — window, graph, labels,
+  wires, neon signal balls and connector cubes — so nothing is left running
+  until you execute it again. The **×** in the title bar runs the same teardown
+  (it fades the window out first), so closing the window by its cross never
+  leaves billboards, wires, the graph or connections behind.
+
+## Settings tab
+
+- Changes save automatically to `MAS_Code_Interpreter_settings.json` in the
+  executor workspace and load on the next execution; **Save settings now** forces
+  a write. Toggles keep their off state when reloaded.
+- **Label style** switches between Detailed (the original two-line card),
+  Compact (one line), Badge (a type chip above the card) and Minimal (text-only
+  with an accent stripe). **Label scale** and **Label background transparency**
+  resize and fade the billboards; **Show ClassId on labels** removes or restores
+  the extra `ClassId=...` line.
+- **Animate wire dots** can be turned off to leave static beams and skip the
+  marker update loop; **Wire thickness** changes the beam width.
+- **Logic graph** settings hide or restore connection wires, pause the drifting
+  backdrop, fade the window background, and remember the graph's size, pan and
+  zoom across sessions. **Reset graph layout** returns it to the centred default.
+- **Performance presets** set the Main tab's render distance and block cap:
+  Low (250 studs / 80 blocks), Balanced (500 / 200), High (1,000 / 500).
+- The status line reports whether the file loaded, saved, or could not be
+  written by the current executor.
+
+## Logic graph
+
+- Scroll to zoom, drag the canvas to pan, drag the bottom-right corner to resize,
+  and use the refresh button to rebuild from the workspace without losing the
+  window rect or your pan/zoom. With **Remember graph layout** enabled, closing
+  and reopening it — or starting a later executor session — restores the same
+  rect and camera.
+- The search box filters nodes by block name and code text; **All types** opens a
+  checkbox menu with every block kind and its count — tick as many as you like,
+  and **All types** clears the ticks. Both filters combine, and the title shows
+  `Logic graph • n/total shown` until you clear them.
+- The **[?]** button next to the search box explains the syntax: plain text,
+  `signal:9201,9203`, and both together as `signal:9201,9203 luck`.
+- Every node has **i** and **TP** buttons in its top-right corner: **i** opens a
+  black card listing the signal ids that node listens to and sends, **TP**
+  teleports the character next to that block in the world.
+- **Vacant IDs** opens a sub-window listing every unused whole-number ClassId
+  from 1 to 9999 as intervals (`1-9100, 9102-9999`); non-integers and ids
+  outside that range are ignored. Every node also has an **F** button next to **i** and
+  **TP**. It opens a separate **Fire node** window for that node. It fires the
+  node's own ClassId; a node with no ClassId uses the lowest vacant temp id.
+  The firing player dropdown lists the players in the server, and the field
+  still accepts a typed name. **Fire ;signalas** sends HD Admin's
+  `;signalas <player> <id>` command.
+- **→ Luau** converts the whole graph to one Luau script. It saves the script
+  as `MAS_Code/LogicGraph.luau`, shows the source in a window and has a Copy
+  button. Each block becomes a handler on its ClassId ids and calls `emit` for
+  its output signals; events, touches, prompts, delays, sequences, rate limits,
+  randomizers, gates, GUI buttons and commands keep their payloads.
+- GUI bricks appear only when one of their buttons sends a signal; bricks with
+  plain signs or no buttons are left out of the graph.
+- Search understands `signal:9201,9203 luck`: it keeps nodes that emit or
+  listen to any of those signal ids whose text also contains `luck`.
+- Every block that emits a signal gets a small **▼** button in its bottom-right
+  corner with a highlighted list of its payload, signals and connections; gates,
+  prompts and sequencers keep the full-width **Show details** button.
+- Gates render as a black box: the comparison on the first line, then the
+  `true->` and `false->` branches. Every node has a **Show details** list with
+  syntax-highlighted steps.
+- Command blocks read as left-aligned code: long commands wrap with a two-space
+  hanging indent, and nodes with more than five lines get a **▼** chevron that
+  grows the node to show every line (up to 520 px) and collapses it again.
+
+## Model tab (MaS: export / import; other games: export only)
+
+- **Export workspace JSON** writes every build part to `MAS_Models/<name>.json` in
+  the executor workspace folder (`C:\Users\<you>\AppData\Local\Xeno\workspace` on
+  Xeno). Shape, size, CFrame, colour, material, surfaces, anchored/collide/massless/
+  shadow flags, attributes, lights, decals/textures and mesh ids are saved.
+  Script source (`Inserted` payloads, including LocalScript source) is deliberately
+  omitted from every export; Script/LocalScript instances are never copied either.
+- **Export workspace RBXM** writes a binary `.rbxm` that Roblox Studio can open.
+  It keeps the same part geometry, colour, material, surfaces, lights,
+  decals/textures, mesh ids and part classes (Part, WedgePart,
+  CornerWedgePart, Seat, VehicleSeat, TrussPart, MeshPart). Chunks are written
+  uncompressed, which Studio accepts. Custom attributes and `ClassId` are
+  JSON-only because they need extra serialisation.
+- **Backup name** is available in both modes; outside MaS it controls the exported
+  file name. The import field and saved-model queue remain MaS-only.
+- **Import model** (Make a Server! only) accepts either `.json` or `.rbxm` and rebuilds the file through the game's own
+  `Building Tools.SyncAPI.ServerEndpoint` remotes (`CreatePart1`, `SyncResize1`,
+  `SyncColor1`, `SyncAppearance1`, `SyncBehavior1`, `SetName1`, `CreateGroup1`, plus
+  the mesh/light/decoration/texture operations). `Offset X,Y,Z` places the copy
+  somewhere else; the result is grouped into one `Imported HH:MM:SS` model.
+- Import needs server-sided **Building Tools**: if the tool is in your backpack it is
+  equipped automatically (one copy), and if you do not own it the import is refused
+  instead of building client-only parts.
+- Import creates anchored parts first, applies `SyncBehavior1` before any loose
+  part starts, then keeps sixteen create calls in flight. Everything else is
+  batched into list calls: names are grouped so one `SetName1` covers every part
+  with the same name, the four property syncs go out as chunks with all four
+  calls in flight together, and meshes, decorations, textures, `SyncConfigure`
+  and `CreateGroup1` are sent as chunks instead of one call per part. A plain
+  build needs roughly half the server calls it did before; textured or
+  logic-heavy builds save much more. The visual refresh runs once at the end.
+- **Saved models** scans `MAS_Models` and up to three levels of subfolders for
+  every `.json` and `.rbxm`; the filter box narrows the list by file or folder name.
+  The multi-select queue is still there, and the new single-select **Pick import
+  file** dropdown fills the import box with one exact path. Under it: **Model info**,
+  **Copy selected path**, **Rename selected**, **Duplicate selected**, **Delete
+  selected** (two clicks on the same file within five seconds), **Copy build to
+  clipboard**, **Import from clipboard**, **Download model from URL** and **Import
+  selected models**. Rename and duplicate keep the original extension and subfolder,
+  and importing an `.rbxm` no longer appends `.json` to its path.
+- RBXM import handles uncompressed and LZ4-compressed chunks. Zstd-compressed RBXM
+  is rejected with a mobile-friendly message; re-save it from Studio as a normal
+  model, or use the JSON export.
+- **Merge (skip parts already there)** skips incoming parts whose position already holds
+  a part, so re-importing a tweaked build does not duplicate it.
+- **Auto snapshot every 5 min** writes `auto_<date>_<time>.json` and keeps the newest 8;
+  **Snapshot build now** does the same on demand. Snapshots omit script payloads too.
+- `Inserted` code payloads and non-`ClassId` attributes live on your client after
+  import. New exports never write the scripts; old JSON/RBXM files that still contain
+  them are accepted on import. `ClassId` is also written server-side through
+  `SyncConfigure`. After rejoining, re-import a model to restore labels and attributes;
+  the game's own save system does not know about them.
+
+## Editor tab
+
+- A multi-file Luau editor. Files live in the executor workspace, rooted at
+  `MAS_Code` (created on first use), and the sidebar browser can navigate into any
+  folder by typing a path or pressing **Up**, or by clicking a `▸` folder row.
+  Files, folders and arbitrary paths are supported; the name box is used by
+  **New file**, **Folder**, **Rename** and **Save As**. Executors disagree about
+  `listfiles` (some return bare names, Xeno returns `./MAS_Code/...` paths for the
+  whole subtree), so the browser resolves each entry and only shows the direct
+  children of the current folder.
+- Open files get their own tabs with a dirty dot, an active accent line and a
+  close button. Clicking a tab switches buffers without losing cursor position.
+  Closing a changed buffer asks for a second click within four seconds; deleting
+  asks for a second click within six seconds. Renaming or deleting a folder keeps
+  open buffers and the current folder path in sync.
+- **Save** writes the current buffer; **Save As** writes to the typed path,
+  preserving any extension and adding `.luau` when none is given. Parent folders
+  are created recursively. The editor refuses files over 195,000 characters (the
+  point where Roblox stops accepting `TextBox.Text`) and files that look binary,
+  and it refuses to overwrite a file that is already open in another tab.
+- The code pane paints Luau tokens in colour: keywords, strings, numbers,
+  comments, globals, Roblox types and operators. There is exactly one glyph
+  renderer: the text box keeps focus, input state and the real text but its own
+  glyphs are hidden, and a single `RichText` layer draws every visible character,
+  so nothing can drift or double up. Because the native caret and selection go with
+  the hidden glyphs, both are drawn by hand from `CursorPosition`/`SelectionStart`
+  with the same monospace metrics (selection bands only for the rows on screen, a
+  caret that blinks only while the pane is focused). Text above 60,000 characters
+  stays plain so typing never stutters.
+- The code pane has a line-number gutter, a modified pill in the breadcrumb and a
+  status bar with `Ln`/`Col`, line count and path. **Check** compiles the buffer
+  with `loadstring` without running it; **Run** compiles and runs the whole buffer
+  on a spawned task; **Exec** runs the selected text, or the whole buffer when
+  nothing is selected, and shows the value a single-line expression returns (so
+  `1 + 1` answers `2`). Clicking a button takes focus from the text box, and the
+  engine clears `SelectionStart`/`CursorPosition` when that happens, so the editor
+  remembers the last real caret and selection and Exec falls back to it: pressing
+  **Exec** with text selected runs that text, never one line less than **Run**.
+  Syntax, load and runtime errors are shown in the status bar.
+- **LocalRequire(path)** loads a module file from `MAS_Code` and returns what the
+  file returns (a file that returns nothing returns `true`): `"./util"` resolves
+  next to the file that is running, `"lib/util"` and `"lib.util"` resolve from the
+  `MAS_Code` root, the `.luau`/`.lua` suffix is optional and a folder falls back to
+  its `init` file. Modules are cached per file, a module that requires itself
+  raises a circular require error, nested requires resolve next to the module that
+  made them, and errors carry the module path. Roblox's own `require` is
+  untouched, so `require(ModuleScript)` still loads a replicated module inside
+  Run and Exec.
+- The editor is available in Make a Server! and in other games. It uses the
+  executor file API (`listfiles`, `readfile`, `writefile`, `makefolder`,
+  `renamefile`, `delfile`, `delfolder`); unsupported operations report a status
+  message instead of failing silently.
+- The window itself is resizable: drag any edge or corner (minimum 480×300,
+  clamped to the viewport). The opposite edge stays pinned while you drag, so a
+  corner grows towards the cursor instead of sliding the window, and minimize
+  restores the size you dragged to. The editor relays out as you resize.
+
+## Scripts tab
+
+- **Loader preset** offers Infinite Yield, Dark Dex, Dex++, Cobalt Spy, Hydroxide,
+  SimpleSpy, **Auto Prompt (VLib)** and **Custom URL**. Infinite Yield, Dark Dex and
+  Dex++ run the standard `loadstring(game:HttpGet("https://..."))()` form; Cobalt and
+  SimpleSpy download their official sources; Hydroxide uses its official multi-file
+  loader. Dark Dex needs `cloneref`/`getgenv`, while Dex++ adds mobile input,
+  saveinstance and decompiler fallbacks.
+- **Auto Prompt (VLib)** runs inline (no loader URL): it fetches VLib and builds an
+  "Auto Prompt" autofarm window that fires ProximityPrompts within a configurable
+  range, with auto-fire, instant-hold, a once-only hold button, and delay/range
+  sliders. It is the CalmLib original ported to VLib, with the loop tokens fixed so
+  toggling off stops the running loop immediately.
+- Paste any direct `https://` URL into **Loader URL** for a custom loader. The tab
+  checks for `loadstring` and `game:HttpGet` first, compiles with `pcall`, runs the
+  loader on a spawned task, and reports download/compile/runtime errors in the
+  status line. **Copy loader code** copies the wrapper for sharing or inspection.
+- These are third-party scripts with the executor's full permissions. Nothing
+  runs until **Load script** is pressed, and the tab shows a warning before the
+  controls. Cobalt's author notes that it may not work on Xeno/Solara; use another
+  executor or a supported loader if it fails.
+- The Scripts tab is available in Make a Server! and in other games. **Destroy GUI**
+  closes the window; it does not stop a loader that is already running.
+
+## Validate tab
+
+- **Run validation** reports unconnected inputs per block and output signal ids emitted
+  by more than one block, with the first dozen issues listed.
+- **Focus next issue** cycles through the issues: the camera flies to the block and a
+  temporary highlight marks it.
+
+## Remote spy (standalone)
+
+- `xeno_remote_spy.lua` is a separate Xeno-only script: execute it next to the
+  interpreter and it lists every RemoteEvent, UnreliableRemoteEvent and
+  RemoteFunction in the game with its full path and call counts.
+- It records incoming `OnClientEvent` arguments, keeps the last call per remote
+  plus a 20-call history shown in the detail pane, and offers search, All/In/Out
+  filters, pause, clear, Copy call, Copy args and **Save dump** (writes
+  `XenoRemoteSpy_dump.txt` to the executor workspace).
+- Every row has a **▶** button that replays that remote with its last recorded
+  arguments (`FireServer`, or `InvokeServer` for RemoteFunctions); the detail pane
+  has the same **▶ Fire** button and the footer reports the result. Manually fired
+  calls are logged as `out`, so you can still probe a remote by hand in
+  incoming-only mode.
+- Xeno v1.3.x has no `getrawmetatable`/`getnamecallmethod`, so outgoing
+  `FireServer`/`InvokeServer` calls cannot be hooked from Luau; the footer says
+  `incoming only` instead of pretending otherwise. The script does not overwrite
+  `OnClientInvoke` and it prunes remotes that get destroyed.
+- `getgenv().XenoRemoteSpy` exposes `remotes`, `order`, `log`, `dump()`, `record()`,
+  `fire()`, `select()`, `refresh()` and `unload`; `getgenv().XenoRemoteSpy_Unload()`
+  closes the window and removes the listeners.
+
+## Users tab
+
+- Lists the copies of this script that are running **right now**, not just in
+  your server: you first, then the same server, then other servers with the
+  place name next to them.
+- A copy publishes one small heartbeat through the public
+  [ntfy.sh](https://ntfy.sh) relay when it loads and every 90 seconds after; the
+  tab reads the last four minutes back. A copy also sends a leave message when
+  the script unloads or the player leaves, and same-server rows are checked
+  against `Players`, so a player who left drops off quickly instead of waiting
+  for the whole window. A copy that crashes still drops off when its heartbeat
+  expires. No account and no server of our own is involved.
+- Only **display name, username, user id, place id/name, server id and join
+  code** are sent, plus the script version so you can see who is on an older
+  build. **Settings -> List people using this script** turns the whole thing
+  off: nothing is sent and nothing is read.
+- Each user is a large stat card with the display name, `@username`, user id,
+  version, age, and tiles for Place ID, Join code, Place and Server ID. **Join**
+  teleports to the other server with `TeleportToPlaceInstance`. If the place is
+  restricted or the teleport fails, the button says so; **Copy info** copies the
+  place link, join link, server id and join code for those cases. Inside Make a
+  Server! the **Join** button uses the server code instead: it fills the game's
+  own code box and presses the game's Join button, so the game runs its own
+  teleport and restricted servers can be joined too. If that lobby box is not
+  found, the code is copied to the clipboard to paste in the game's Join box. A
+  **Refresh** button polls the relay right away.
+- The search box filters the cards by name, username, user id, place name or
+  id, join code or server id as you type, and **Clear** empties it.
+- Every card prints the server's **join code**, the four characters the game's
+  lobby screen shows (for example `4C3P`), so two copies showing the same code are
+  in the same server. The code belongs to the experience and Roblox never hands it
+  to the client, so the tab reads it back off the lobby panel by itself: it keeps
+  watching that panel (the four tiles or the four character label under a "code"
+  heading) from load time until it shows a code, whether or not the panel is open,
+  and adopts it with no input. There is no box to type a code in, so a copy cannot
+  claim a code its lobby panel is not showing. A saved code only applies to the
+  server it was read in, is dropped when you join a different one, and is replaced
+  by whatever the panel shows if the two disagree.
+- The window title shows the live count (for example "12 using") while the
+  counter has people in it. The list re-reads the relay every 30 seconds on its
+  own; Refresh polls it at once. The relay is public, so a flood of invented
+  user ids is capped at 200 entries and cannot push the real rows out.
+- The join code is a Make a Server! feature: in any other experience the tab
+  shows only the list, and no code is read, sent or displayed.
+- ntfy.sh allows 250 messages a day per visitor, which is about six hours of
+  running at 90 seconds. After that the heartbeat pauses for ten minutes at a
+  time ("relay daily limit") and the list keeps updating from everyone else.
+
+## Stats and Update Log
+
+- **Stats** lists scanned blocks, rendered blocks, wire links and a per-opcode
+  breakdown of the decoded blocks, plus the active render limits. **Refresh stats**
+  rescans the workspace instead of only redrawing the last counts.
+- **Update Log** prints the changelog embedded at the top of
+  `mas-code-interpreter-latest.lua`. It also checks
+  `https://pastebin.com/raw/Kj7ktJZE` once at startup and through the **Check for
+  updates** button, compares the published number with the running `v6`, and
+  reports up to date/update available. When a newer number is published, the
+  window title becomes `MAS Code Interpreter v6 - vN available`; if the request or
+  the executor HttpGet API is unavailable, the status line says so instead.

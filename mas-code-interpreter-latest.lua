@@ -4,6 +4,21 @@
     Displays opcode content and visual wire connectors.
     Read-only with respect to the source data.
     UPDATE LOG
+    v8
+      - Logic graph now converts to Luau: a Luau button in the graph header
+        turns every block and signal id into one script and shows it in a
+        window. View in editor opens it in the Editor tab as an unsaved
+        buffer without writing a file, Save writes MAS_Code/LogicGraph.luau,
+        and Copy copies the source. Every block becomes a handler on its
+        ClassId ids and calls emit for its output signals; events, touches,
+        prompts, delays, sequences, rate limits, randomizers, gates, GUI
+        buttons and commands keep their payloads.
+      - ExecuteCommand(command) is a new editor API, installed like
+        LocalRequire into the executor globals and removed on unload. Any
+        script run from the Editor tab (Run or Exec) can call it to send a
+        command through HD Admin's RequestCommand; a missing ; prefix is
+        added. It returns true and the sent command, or false and the reason.
+        The README Editor tab section documents it.
     v7
       - New Server tab: read-only inspection of the HD Admin server this game is
         running. Refresh server info prints the server name, category,
@@ -183,20 +198,6 @@
         through RequestCommand; the window reports Sent or the error it got
         back, and closing it releases the temp id. It reports Sent or the
         error it got back, and closing the node releases the temp id again.
-      - Logic graph now converts to Luau: a Luau button in the graph header
-        turns every block and signal id into one script and shows it in a
-        window. View in editor opens it in the Editor tab as an unsaved
-        buffer without writing a file, Save writes MAS_Code/LogicGraph.luau,
-        and Copy copies the source. Every block becomes a handler on its
-        ClassId ids and calls emit for its output signals; events, touches,
-        prompts, delays, sequences, rate limits, randomizers, gates, GUI
-        buttons and commands keep their payloads.
-      - ExecuteCommand(command) is a new editor API, installed like
-        LocalRequire into the executor globals and removed on unload. Any
-        script run from the Editor tab (Run or Exec) can call it to send a
-        command through HD Admin's RequestCommand; a missing ; prefix is
-        added. It returns true and the sent command, or false and the reason.
-        The README Editor tab section documents it.
       - Helpers are now methods on one namespace table (the NS table) instead of
         one chunk local each: the main chunk declares 109 locals where it
         used to declare 207, well under Roblox's 200-local register cap that
@@ -393,7 +394,7 @@ Add tooltips or short descriptions for less obvious toggles, especially merge mo
 -- instead of one per helper, which keeps it under Roblox's 200-local register cap.
 local NS = {}
 local HttpService = game:GetService("HttpService")
-local SCRIPT_VERSION = "7"
+local SCRIPT_VERSION = "8"
 -- Plain-text version number, mirrored in the Pastebin below. The editor tab
 -- checks this in the background and reports when the published number is newer.
 local VERSION_URL = "https://pastebin.com/raw/Kj7ktJZE"
@@ -16757,6 +16758,9 @@ end
 	})
 	updateLogTabs:Select("v" .. SCRIPT_VERSION)
     UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
+    UpdateTab:CreateLabel("v8")
+    UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
+    UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
     UpdateTab:CreateLabel("v7")
     UpdateTab:CreateLabel("- New Server tab: read-only inspection of the HD Admin server this game is running. Refresh server info prints the server name, category, access and description from SSGeneral. Read rank ladder pulls Ranks, PermRanks and Permissions from RetrieveRanksInfo instead of trusting a wiki table, and it is the only authority: the live ladder is 0 Player, 1 VIP, 3 Mod, 5 Admin, 7 Head Admin, 10 Server Owner, 11 Overseers, 12 Developer, so the numbers some pages publish are wrong. The Who is ranked here button lists every player the server ranks, and it says whether your local player is ranked from RetrieveServerRanks so it can match your own entry when the server ranks you.")
     UpdateTab:CreateLabel("- The Server tab has a Command box. Type a command and press Enter, or press Send command. It sends through HD Admin's RequestCommand; a command without the needed rank returns quietly and does nothing, so the label says it was sent and does not claim success. Text without a prefix gets \";\" added automatically. That refusal was measured on a live server: ;speed me 100 left WalkSpeed at 16 and ;god me left MaxHealth at 100 while the server pushed an Error event back.")
@@ -16791,8 +16795,6 @@ UpdateTab:CreateLabel("- Sub-tabs exist: Tab:CreateSubTabs({...}) puts a tab str
     UpdateTab:CreateLabel("- New live console under the editor: print, warn and errors from anything Exec or Run starts appear as they happen, coloured by kind, with Copy and Clear in its header and the tail followed automatically unless you scroll up to read history. It also fills the empty band that used to sit under the editor: the panel had a fixed 520 px height, so the rows below the editor were never painted by anything, and it now sizes itself to its contents.")
     UpdateTab:CreateLabel("- Saving and loading keeps every mesh: a SpecialMesh child in a .rbxm (such as an R6 Head or Torso mesh) lost its MeshType and came back as an empty FileMesh, and a scaled SpecialMesh on a MeshPart came back unscaled. Every entry now records its MeshType, so Head, Torso, Wedge, Sphere, Cylinder and Brick meshes return as themselves in the JSON, .rbxm and chunked import paths. An older JSON file with no MeshType and an empty MeshId gets Head or Torso from the part name and Brick otherwise, instead of an invisible FileMesh, and capitalised keys such as MeshId or MeshType are read too.")
     UpdateTab:CreateLabel("- Logic graph additions: a Vacant IDs button opens a sub-window that lists every unused whole-number ClassId from 1 to 9999 as intervals (for example 1-9100, 9102-9999); decimals and ids outside 1-9999 are ignored. Every node now has an F button in its top-right corner next to i and TP; clicking it opens a separate Fire node window for that node. The window fires the node's own ClassId (the first whole id from 1 to 9999 on the block); nodes with no ClassId fall back to the lowest vacant temp id. Its firing player dropdown lists the players in the server, and the field still accepts a typed name. Press Fire ;signalas to send the HD Admin command ;signalas <player> <id> through RequestCommand; the window reports Sent or the error it got back, and closing it releases the temp id. It reports Sent or the error it got back, and closing the node releases the temp id again.")
-    UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
-    UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
     UpdateTab:CreateLabel("- Helpers are now methods on one namespace table (the NS table) instead of one chunk local each: the main chunk declares 109 locals where it used to declare 207, well under Roblox's 200-local register cap that stopped the script before its window could be built.")
     UpdateTab:CreateLabel("v5")
     UpdateTab:CreateLabel("- New Users tab: a live list of copies of this script that are running right now (heartbeat through the public ntfy.sh relay), refreshed by itself every 30 seconds; there is no refresh button to press. Only display name, user id, place, server id and join code are shared; Settings -> Live presence turns it off completely. The server join code (the four characters the lobby panel shows, like 4C3P) is read off that panel automatically and there is no box to type one in, so a copy cannot make itself look like it is in your server: copies showing the same code really are in the same server, a saved code is only trusted in the server it was read in and is dropped on join, and a flood of invented ids is capped so it cannot bury the real people. The join code is only read inside Make a Server!: in any other game the tab is a plain list and no code is read, sent or shown.")

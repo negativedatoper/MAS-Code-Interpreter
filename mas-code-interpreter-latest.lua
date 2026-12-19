@@ -160,14 +160,16 @@
         that used to sit under the editor: the panel had a fixed 520 px
         height, so the rows below the editor were never painted by anything,
         and it now sizes itself to its contents.
-      - Saving and loading keeps every mesh: SurfaceMesh children read from a
-        .rbxm used to come back as plain parts, a scaled SpecialMesh on a
-        MeshPart came back unscaled, and a SpecialMesh child in a .rbxm (such
-        as an R6 Head or Torso mesh) lost its MeshType and came back as an
-        empty FileMesh, so the head did not show. Every entry now records its
-        MeshType, so Head, Torso, Regular, Box, Wedge and Sphere meshes return
-        as themselves in the JSON, .rbxm and chunked import paths, and a file
-        saved before this change still loads as a FileMesh.
+      - Saving and loading keeps every mesh: a SpecialMesh child in a .rbxm
+        (such as an R6 Head or Torso mesh) lost its MeshType and came back as
+        an empty FileMesh, so the head did not show, a scaled SpecialMesh on a
+        MeshPart came back unscaled, and a mesh with no id could fall back to
+        Regular, which is not an Enum.MeshType item. Every entry now records
+        its MeshType, so Head, Torso, Wedge, Sphere, Cylinder and Brick meshes
+        return as themselves in the JSON, .rbxm and chunked import paths. An
+        older JSON file with no MeshType and an empty MeshId gets Head or
+        Torso from the part name and Brick otherwise, instead of an invisible
+        FileMesh, and capitalised keys such as MeshId or MeshType are read too.
       - Logic graph additions: a Vacant IDs button opens a sub-window that lists
         every unused whole-number ClassId from 1 to 9999 as intervals (for
         example 1-9100, 9102-9999); decimals and ids outside 1-9999 are
@@ -8402,6 +8404,48 @@ local function modelDecodeVector(data, fallback)
     end
     return fallback or Vector3.new(1, 1, 1)
 end
+-- Resolves entry.mesh to an Enum.MeshType for every decode path. A JSON file
+-- saved before meshType existed carries a mesh with an empty MeshId and no
+-- type; an empty FileMesh draws nothing (an R6 head turns into an invisible
+-- mesh), so the part name picks Head or Torso and anything else becomes a
+-- Brick. Numeric tokens and the old Regular/Box names are accepted too,
+-- because Enum.MeshType has no item called Regular.
+local function modelResolveMeshType(entry)
+    local mesh = type(entry) == "table" and entry.mesh
+    if type(mesh) ~= "table" then
+        return Enum.MeshType.FileMesh
+    end
+    local wanted = mesh.meshType
+    if type(wanted) == "number" then
+        for _, item in ipairs(Enum.MeshType:GetEnumItems()) do
+            if item.Value == wanted then
+                return item
+            end
+        end
+    elseif wanted ~= nil then
+        local text = tostring(wanted)
+        if text == "Regular" or text == "Box" then
+            text = "Brick"
+        end
+        if text ~= "" then
+            local ok, value = pcall(function() return Enum.MeshType[text] end)
+            if ok and value then
+                return value
+            end
+        end
+    end
+    if tostring(mesh.meshId or "") ~= "" then
+        return Enum.MeshType.FileMesh
+    end
+    local name = string.lower(tostring(entry.name or ""))
+    if name:find("head", 1, true) then
+        return Enum.MeshType.Head
+    end
+    if name:find("torso", 1, true) then
+        return Enum.MeshType.Torso
+    end
+    return Enum.MeshType.Brick
+end
 local function modelSafeName(name)
     local text = tostring(name or ""):gsub("[^%w%-_ ]", "_"):gsub("%s+", "_")
     if text == "" then
@@ -8799,9 +8843,7 @@ local function rbxmBuildPartInstance(entry)
     end
     if className ~= "MeshPart" and type(entry.mesh) == "table" then
         local mesh = rbxmNewInstance("SpecialMesh", "Mesh")
-        local meshTypeName = tostring(entry.mesh.meshType or "FileMesh")
-        if meshTypeName == "" then meshTypeName = "FileMesh" end
-        rbxmSetEnum(mesh, "MeshType", Enum.MeshType, meshTypeName, Enum.MeshType.FileMesh)
+        rbxmSet(mesh, "MeshType", RBXM_TYPE.Enum, modelResolveMeshType(entry).Value)
         rbxmSet(mesh, "MeshId", RBXM_TYPE.String, tostring(entry.mesh.meshId or ""))
         rbxmSet(mesh, "TextureId", RBXM_TYPE.String, tostring(entry.mesh.textureId or ""))
         rbxmSet(mesh, "Scale", RBXM_TYPE.Vector3, modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)))
@@ -9539,7 +9581,7 @@ local function rbxmEntryFromInstance(instance)
             -- SurfaceMesh has MeshType, not MeshId: the decode side rebuilds it
             -- as a Regular/Box/Wedge/Sphere SpecialMesh with the same Scale.
             entry.mesh = {
-                meshType = rbxmEnumName(Enum.MeshType, rbxmProp(child, "MeshType"), "Regular"),
+                meshType = rbxmEnumName(Enum.MeshType, rbxmProp(child, "MeshType"), "Brick"),
                 meshId = "",
                 textureId = "",
                 scale = { 1, 1, 1 },
@@ -9933,13 +9975,7 @@ local function modelBuildLocalPart(entry, offset)
         local mesh = Instance.new("SpecialMesh")
         -- A SurfaceMesh round-trips as a SpecialMesh with the same MeshType and
         -- no asset id; a file mesh keeps its MeshId and TextureId.
-        local meshType = Enum.MeshType.FileMesh
-        local wanted = tostring(entry.mesh.meshType or "FileMesh")
-        if wanted ~= "FileMesh" then
-            local ok, value = pcall(function() return Enum.MeshType[wanted] end)
-            if ok and value then meshType = value end
-        end
-        mesh.MeshType = meshType
+        mesh.MeshType = modelResolveMeshType(entry)
         mesh.MeshId = tostring(entry.mesh.meshId or "")
         mesh.TextureId = tostring(entry.mesh.textureId or "")
         mesh.Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1))
@@ -10101,6 +10137,19 @@ local function modelDataFromContents(path, contents)
     end
     if data.format ~= MODEL_FORMAT then
         return nil, "unsupported model format"
+    end
+    for _, entry in ipairs(data.parts) do
+        local mesh = type(entry) == "table" and entry.mesh
+        if type(mesh) == "table" then
+            -- Accept the capitalised names other JSON tools write; the type
+            -- resolver then fills in a missing MeshType.
+            if mesh.meshType == nil then mesh.meshType = mesh.MeshType end
+            if mesh.meshId == nil then mesh.meshId = mesh.MeshId end
+            if mesh.textureId == nil then mesh.textureId = mesh.TextureId or mesh.TextureID end
+            if mesh.scale == nil then mesh.scale = mesh.Scale end
+            if mesh.offset == nil then mesh.offset = mesh.Offset end
+            if mesh.vertexColor == nil then mesh.vertexColor = mesh.VertexColor end
+        end
     end
     data.sourceFormat = "json"
     return data
@@ -10361,12 +10410,7 @@ local function importModelFileImpl(path, offset, progress, options)
             end
         end
         if entry.mesh then
-            local meshType = Enum.MeshType.FileMesh
-            local wanted = tostring(entry.mesh.meshType or "FileMesh")
-            if wanted ~= "FileMesh" then
-                local ok, value = pcall(function() return Enum.MeshType[wanted] end)
-                if ok and value then meshType = value end
-            end
+            local meshType = modelResolveMeshType(entry)
             meshCreates[#meshCreates + 1] = {Part = part}
             meshSyncs[#meshSyncs + 1] = {
                 Part = part,
@@ -16036,7 +16080,7 @@ UpdateTab:CreateLabel("- Sub-tabs exist: Tab:CreateSubTabs({...}) puts a tab str
     UpdateTab:CreateLabel("- Model import is much faster: names are grouped (one SetName call per distinct name instead of one per part), the four property syncs travel as chunks with all four calls in flight at once, and meshes, textures, decorations, ClassId configuration and the group are sent as list chunks instead of one round trip each. A plain build needs about half the server calls it did before and textured or logic-heavy builds save far more; the visual refresh now happens once at the end instead of several times mid-import.")
     UpdateTab:CreateLabel("- New Scripts preset: Auto Prompt (VLib) - an autofarm window that fires ProximityPrompts near your character, with auto-fire, instant hold, a once-only hold button and delay/range sliders. It is the CalmLib original ported to VLib, runs inline with no loader URL, and toggling off stops its loop at once.")
     UpdateTab:CreateLabel("- New live console under the editor: print, warn and errors from anything Exec or Run starts appear as they happen, coloured by kind, with Copy and Clear in its header and the tail followed automatically unless you scroll up to read history. It also fills the empty band that used to sit under the editor: the panel had a fixed 520 px height, so the rows below the editor were never painted by anything, and it now sizes itself to its contents.")
-    UpdateTab:CreateLabel("- Saving and loading keeps every mesh: SurfaceMesh children read from a .rbxm used to come back as plain parts, and a scaled SpecialMesh on a MeshPart came back unscaled. Every entry now records its MeshType, so Regular, Box, Wedge and Sphere meshes return as themselves in the JSON, .rbxm and chunked import paths, and a file saved before this change still loads as a FileMesh.")
+    UpdateTab:CreateLabel("- Saving and loading keeps every mesh: a SpecialMesh child in a .rbxm (such as an R6 Head or Torso mesh) lost its MeshType and came back as an empty FileMesh, and a scaled SpecialMesh on a MeshPart came back unscaled. Every entry now records its MeshType, so Head, Torso, Wedge, Sphere, Cylinder and Brick meshes return as themselves in the JSON, .rbxm and chunked import paths. An older JSON file with no MeshType and an empty MeshId gets Head or Torso from the part name and Brick otherwise, instead of an invisible FileMesh, and capitalised keys such as MeshId or MeshType are read too.")
     UpdateTab:CreateLabel("- Logic graph additions: a Vacant IDs button opens a sub-window that lists every unused whole-number ClassId from 1 to 9999 as intervals (for example 1-9100, 9102-9999); decimals and ids outside 1-9999 are ignored. Every node now has an F button in its top-right corner next to i and TP; clicking it opens a separate Fire node window for that node. The window fires the node's own ClassId (the first whole id from 1 to 9999 on the block); nodes with no ClassId fall back to the lowest vacant temp id. Its firing player dropdown lists the players in the server, and the field still accepts a typed name. Press Fire ;signalas to send the HD Admin command ;signalas <player> <id> through RequestCommand; the window reports Sent or the error it got back, and closing it releases the temp id. It reports Sent or the error it got back, and closing the node releases the temp id again.")
     UpdateTab:CreateLabel("- Helpers are now methods on one namespace table (the NS table) instead of one chunk local each: the main chunk declares 109 locals where it used to declare 207, well under Roblox's 200-local register cap that stopped the script before its window could be built.")
     UpdateTab:CreateLabel("v5")

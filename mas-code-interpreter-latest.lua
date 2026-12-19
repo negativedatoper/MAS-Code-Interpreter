@@ -37,8 +37,12 @@
         and Server ID. Join teleports to another server with
         TeleportToPlaceInstance; if the place is restricted or the teleport
         fails, the button says so and Copy info copies the place link, join
-        link, server id and join code instead. The tab also has a live search
-        box, a Refresh button and a Clear button.
+        link, server id and join code instead. Inside Make a Server! the Join
+        button uses the target's server code: it fills the game's own code box
+        and presses the game's Join button, so the game runs its own teleport
+        and the same button also reaches restricted servers. If that lobby box
+        is not found, the code is copied to the clipboard for pasting. The tab
+        also has a live search box, a Refresh button and a Clear button.
       - Presence leaves at once: a copy sends a leave message when the script
         unloads or the local player leaves, and same-server rows are checked
         against Players, so a player who left drops off on the next 30 second
@@ -2513,6 +2517,130 @@ function presence.detectCode()
     end
     return nil
 end
+-- Make a Server! joins other servers through its own lobby: the player puts
+-- the four character code in the game's code box and presses the game's Join
+-- button. Roblox has no API for that, so the card's Join button fills the box
+-- and presses Join, letting the game run its own teleport. That is also the
+-- only way into a restricted server, which Roblox refuses to teleport to.
+function NS.masJoinWithCode(code)
+    code = NS.normalizeJoinCode(code)
+    if not IS_MAS or not NS.isJoinCode(code) then
+        return false, "no code"
+    end
+    local playerGui = presencePlayer:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return false, "no PlayerGui"
+    end
+    local function ours(node)
+        local current = node
+        for _ = 1, 12 do
+            if not current or current == game then
+                return false
+            end
+            if current.ClassName == "ScreenGui" then
+                local name = current.Name
+                return name == "VaehzUI" or name == "MAS_LogicGraph" or name == "MAS_BuildInfo"
+            end
+            current = current.Parent
+        end
+        return false
+    end
+    local function contextOf(node)
+        local parts = { string.lower(tostring(node.Name)) }
+        local ownText = NS.guiText(node)
+        if ownText then
+            parts[#parts + 1] = string.lower(ownText)
+        end
+        local current = node.Parent
+        for _ = 1, 4 do
+            if not current or current.ClassName == "PlayerGui" then
+                break
+            end
+            parts[#parts + 1] = string.lower(tostring(current.Name))
+            local parentText = NS.guiText(current)
+            if parentText then
+                parts[#parts + 1] = string.lower(parentText)
+            end
+            current = current.Parent
+        end
+        return table.concat(parts, " ")
+    end
+    local ok, nodes = pcall(function()
+        return playerGui:GetDescendants()
+    end)
+    if not ok or type(nodes) ~= "table" then
+        return false, "no nodes"
+    end
+    local box, boxScore = nil, 0
+    local button, buttonScore = nil, 0
+    for _, node in ipairs(nodes) do
+        local class = node.ClassName
+        if (class == "TextBox" or class == "TextButton") and not ours(node) and NS.visibleInTree(node) then
+            local name = string.lower(node.Name)
+            local text = string.lower(tostring(NS.guiText(node) or ""))
+            local ground = contextOf(node)
+            if class == "TextBox" then
+                local placeholder = ""
+                local pOk, value = pcall(function()
+                    return node.PlaceholderText
+                end)
+                if pOk and type(value) == "string" then
+                    placeholder = string.lower(value)
+                end
+                local score = 0
+                if string.find(placeholder, "code", 1, true) then score = score + 8 end
+                if string.find(name, "code", 1, true) then score = score + 6 end
+                if string.find(text, "code", 1, true) then score = score + 5 end
+                if string.find(ground, "code", 1, true) then score = score + 4 end
+                if string.find(ground, "join", 1, true) then score = score + 2 end
+                if string.find(ground, "server", 1, true) then score = score + 1 end
+                if score > boxScore then
+                    box, boxScore = node, score
+                end
+            else
+                local label = text ~= "" and text or name
+                local score = 0
+                if string.find(label, "join", 1, true) or string.find(name, "join", 1, true) then score = score + 10 end
+                if string.find(label, "connect", 1, true) then score = score + 5 end
+                if string.find(label, "enter", 1, true) or string.find(label, "submit", 1, true) then score = score + 3 end
+                if string.find(label, "code", 1, true) then score = score + 3 end
+                if string.find(ground, "code", 1, true) then score = score + 2 end
+                if score > buttonScore then
+                    button, buttonScore = node, score
+                end
+            end
+        end
+    end
+    if not box or boxScore < 4 then
+        return false, "no code box"
+    end
+    local setOk, setErr = pcall(function()
+        box.Text = code
+    end)
+    if not setOk then
+        return false, tostring(setErr)
+    end
+    if type(firesignal) == "function" then
+        pcall(firesignal, box.FocusLost, true)
+    end
+    task.wait(0.1)
+    if not button or buttonScore < 5 then
+        return true, "typed"
+    end
+    if type(firesignal) == "function" then
+        pcall(firesignal, button.Activated)
+        pcall(firesignal, button.MouseButton1Click)
+        return true, "joined"
+    end
+    if not pcall(function()
+        button.Activated:Fire()
+    end) then
+        pcall(function()
+            button.MouseButton1Click:Fire()
+        end)
+    end
+    return true, "joined"
+end
 function presence.summary()
     if not settings.presence then
         return "Presence is off: nothing is sent and nothing is read."
@@ -3272,7 +3400,43 @@ local function updatePresenceCard(card, item)
     end
     if canJoin then
         card._onJoin = function()
-            card.joinLabel.Text = "Joining " .. tostring(entry.name) .. "..."
+            local function joinMessage(text, seconds)
+                card.joinLabel.Text = text
+                task.delay(seconds or 5, function()
+                    if card.Instance.Parent and card.joinLabel.Text == text then
+                        card.joinLabel.Text = card.joinText
+                    end
+                end)
+            end
+            if IS_MAS and item.joinCode ~= "" then
+                local code = item.joinCode
+                joinMessage("Joining with code " .. code .. "...", 5)
+                local ok, action = pcall(NS.masJoinWithCode, code)
+                if not ok then
+                    warn("MAS join: " .. tostring(action))
+                    action = nil
+                end
+                if action == "joined" then
+                    return
+                end
+                if action == "typed" then
+                    joinMessage("Code " .. code .. " typed  -  press the game's Join", 6)
+                    return
+                end
+                local clip = nil
+                if type(setclipboard) == "function" then
+                    clip = setclipboard
+                elseif type(toclipboard) == "function" then
+                    clip = toclipboard
+                end
+                if clip and pcall(clip, code) then
+                    joinMessage("Code " .. code .. " copied  -  paste it in the game's Join box", 6)
+                else
+                    joinMessage("Join with code " .. code .. " in the game's Join box", 6)
+                end
+                return
+            end
+            joinMessage("Joining " .. tostring(entry.name) .. "...", 5)
             local ok, err = pcall(function()
                 if entry.job ~= "" then
                     presenceTeleport:TeleportToPlaceInstance(entry.place, entry.job, presencePlayer)
@@ -3282,7 +3446,7 @@ local function updatePresenceCard(card, item)
             end)
             if ok then
                 task.delay(5, function()
-                    if card.Instance.Parent and string.sub(card.joinLabel.Text, 1, 7) == "Joining" then
+                    if card.Instance.Parent and card.joinLabel.Text == "Joining " .. tostring(entry.name) .. "..." then
                         card.joinLabel.Text = card.joinText
                     end
                 end)

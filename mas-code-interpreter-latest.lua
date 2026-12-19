@@ -184,12 +184,19 @@
         back, and closing it releases the temp id. It reports Sent or the
         error it got back, and closing the node releases the temp id again.
       - Logic graph now converts to Luau: a Luau button in the graph header
-        turns every block and signal id into one script. It saves the script
-        as MAS_Code/LogicGraph.luau, shows the source in a window and has a
-        Copy button. Every block becomes a handler on its ClassId ids and
-        calls emit for its output signals; events, touches, prompts, delays,
-        sequences, rate limits, randomizers, gates, GUI buttons and commands
-        keep their payloads.
+        turns every block and signal id into one script and shows it in a
+        window. View in editor opens it in the Editor tab as an unsaved
+        buffer without writing a file, Save writes MAS_Code/LogicGraph.luau,
+        and Copy copies the source. Every block becomes a handler on its
+        ClassId ids and calls emit for its output signals; events, touches,
+        prompts, delays, sequences, rate limits, randomizers, gates, GUI
+        buttons and commands keep their payloads.
+      - ExecuteCommand(command) is a new editor API, installed like
+        LocalRequire into the executor globals and removed on unload. Any
+        script run from the Editor tab (Run or Exec) can call it to send a
+        command through HD Admin's RequestCommand; a missing ; prefix is
+        added. It returns true and the sent command, or false and the reason.
+        The README Editor tab section documents it.
       - Helpers are now methods on one namespace table (the NS table) instead of
         one chunk local each: the main chunk declares 109 locals where it
         used to declare 207, well under Roblox's 200-local register cap that
@@ -1567,6 +1574,8 @@ local unloaded = false
 -- Set by the editor's module loader so teardown can take LocalRequire back out
 -- of the executor globals.
 local editorModuleRestore = nil
+-- Set by the editor so the logic graph can open generated text as a buffer.
+local editorOpenText = nil
 -- Validation lives inside the MaS branch, but unload is defined outside it, so
 -- the camera/highlight teardown is handed out through this upvalue.
 local focusCleanup
@@ -6205,20 +6214,6 @@ function NS.openLogicGraph()
         closeTypeMenu()
         closeLuauPanel()
         luauSource = NS.graphToLuau(graphNodes)
-        local savedPath, saveError
-        if type(writefile) == "function" then
-            if type(makefolder) == "function" then
-                pcall(makefolder, "MAS_Code")
-            end
-            local ok, err = pcall(writefile, "MAS_Code/LogicGraph.luau", luauSource)
-            if ok then
-                savedPath = "MAS_Code/LogicGraph.luau"
-            else
-                saveError = tostring(err)
-            end
-        else
-            saveError = "writefile is not available in this executor"
-        end
         luauPanel = Instance.new("Frame")
         luauPanel.Name = "LuauExportWindow"
         luauPanel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -6238,7 +6233,7 @@ function NS.openLogicGraph()
         panelStroke.Transparency = 0.1
         panelStroke.Parent = luauPanel
         local panelTitle = Instance.new("TextLabel")
-        panelTitle.Size = UDim2.new(1, -200, 0, 22)
+        panelTitle.Size = UDim2.new(1, -304, 0, 22)
         panelTitle.Position = UDim2.fromOffset(14, 10)
         panelTitle.BackgroundTransparency = 1
         panelTitle.Text = "Logic graph → Luau"
@@ -6253,48 +6248,43 @@ function NS.openLogicGraph()
         panelStatus.Size = UDim2.new(1, -28, 0, 16)
         panelStatus.Position = UDim2.fromOffset(14, 33)
         panelStatus.BackgroundTransparency = 1
-        panelStatus.Text = savedPath and ("Saved to " .. savedPath)
-            or ("Not saved: " .. tostring(saveError))
-        panelStatus.TextColor3 = savedPath and Color3.fromRGB(160, 255, 190)
-            or Color3.fromRGB(255, 190, 150)
+        panelStatus.Text = "Choose View in editor (no save) or Save (MAS_Code/LogicGraph.luau)."
+        panelStatus.TextColor3 = Color3.fromRGB(200, 210, 230)
         panelStatus.Font = Enum.Font.Gotham
         panelStatus.TextSize = 11
         panelStatus.TextXAlignment = Enum.TextXAlignment.Left
         panelStatus.TextTruncate = Enum.TextTruncate.AtEnd
         panelStatus.ZIndex = 65
         panelStatus.Parent = luauPanel
-        local copyButton = Instance.new("TextButton")
-        copyButton.Name = "LuauCopy"
-        copyButton.Size = UDim2.fromOffset(70, 24)
-        copyButton.Position = UDim2.new(1, -150, 0, 10)
-        copyButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
-        copyButton.BorderSizePixel = 0
-        copyButton.Text = "Copy"
-        copyButton.TextColor3 = Color3.fromRGB(220, 228, 242)
-        copyButton.Font = Enum.Font.Gotham
-        copyButton.TextSize = 12
-        copyButton.AutoButtonColor = false
-        copyButton.ZIndex = 66
-        copyButton.Parent = luauPanel
-        local copyCorner = Instance.new("UICorner")
-        copyCorner.CornerRadius = UDim.new(0, 4)
-        copyCorner.Parent = copyButton
-        local panelClose = Instance.new("TextButton")
-        panelClose.Name = "LuauClose"
-        panelClose.Size = UDim2.fromOffset(56, 24)
-        panelClose.Position = UDim2.new(1, -72, 0, 10)
-        panelClose.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
-        panelClose.BorderSizePixel = 0
-        panelClose.Text = "Close"
-        panelClose.TextColor3 = Color3.fromRGB(220, 228, 242)
-        panelClose.Font = Enum.Font.Gotham
-        panelClose.TextSize = 12
-        panelClose.AutoButtonColor = false
-        panelClose.ZIndex = 66
-        panelClose.Parent = luauPanel
-        local closeCorner2 = Instance.new("UICorner")
-        closeCorner2.CornerRadius = UDim.new(0, 4)
-        closeCorner2.Parent = panelClose
+        local function makePanelButton(name, text, width, rightOffset)
+            local button = Instance.new("TextButton")
+            button.Name = name
+            button.Size = UDim2.fromOffset(width, 24)
+            button.Position = UDim2.new(1, rightOffset, 0, 10)
+            button.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+            button.BorderSizePixel = 0
+            button.Text = text
+            button.TextColor3 = Color3.fromRGB(220, 228, 242)
+            button.Font = Enum.Font.Gotham
+            button.TextSize = 12
+            button.AutoButtonColor = false
+            button.ZIndex = 66
+            button.Parent = luauPanel
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 4)
+            corner.Parent = button
+            button.MouseEnter:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
+            end)
+            button.MouseLeave:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+            end)
+            return button
+        end
+        local viewButton = makePanelButton("LuauViewInEditor", "View in editor", 104, -290)
+        local saveButton = makePanelButton("LuauSave", "Save", 54, -180)
+        local copyButton = makePanelButton("LuauCopy", "Copy", 54, -122)
+        local panelClose = makePanelButton("LuauClose", "Close", 54, -64)
         local scroll = Instance.new("ScrollingFrame")
         scroll.Name = "LuauScroll"
         scroll.Position = UDim2.fromOffset(10, 56)
@@ -6325,16 +6315,45 @@ function NS.openLogicGraph()
         body.Text = luauSource
         body.ZIndex = 66
         body.Parent = scroll
+        local function setLuauStatus(text, ok)
+            panelStatus.Text = text
+            panelStatus.TextColor3 = ok and Color3.fromRGB(160, 255, 190)
+                or Color3.fromRGB(255, 190, 150)
+        end
+        viewButton.Activated:Connect(function()
+            if type(editorOpenText) ~= "function" then
+                setLuauStatus("The Editor tab is not available in this window.", false)
+                return
+            end
+            local okOpen, pathOrErr = pcall(editorOpenText, "LogicGraph.luau", luauSource)
+            if not okOpen or not pathOrErr then
+                setLuauStatus("Could not open the editor: " .. tostring(pathOrErr), false)
+                return
+            end
+            setLuauStatus("Opened " .. tostring(pathOrErr) .. " in the Editor tab. It is not saved yet.", true)
+        end)
+        saveButton.Activated:Connect(function()
+            if type(writefile) ~= "function" then
+                setLuauStatus("Not saved: writefile is not available in this executor.", false)
+                return
+            end
+            if type(makefolder) == "function" then
+                pcall(makefolder, "MAS_Code")
+            end
+            local ok, err = pcall(writefile, "MAS_Code/LogicGraph.luau", luauSource)
+            if ok then
+                setLuauStatus("Saved to MAS_Code/LogicGraph.luau", true)
+            else
+                setLuauStatus("Save failed: " .. tostring(err), false)
+            end
+        end)
         copyButton.Activated:Connect(function()
             if type(setclipboard) ~= "function" then
-                panelStatus.Text = "setclipboard is not available in this executor"
-                panelStatus.TextColor3 = Color3.fromRGB(255, 190, 150)
+                setLuauStatus("setclipboard is not available in this executor.", false)
                 return
             end
             local ok = pcall(setclipboard, luauSource)
-            panelStatus.Text = ok and "Copied the Luau script." or "Copy failed."
-            panelStatus.TextColor3 = ok and Color3.fromRGB(160, 255, 190)
-                or Color3.fromRGB(255, 190, 150)
+            setLuauStatus(ok and "Copied the Luau script." or "Copy failed.", ok)
         end)
         panelClose.Activated:Connect(closeLuauPanel)
     end
@@ -14789,6 +14808,50 @@ function NS.setupEditorTab()
             end)
         end)
     end
+    -- Opens text as an unsaved editor buffer without writing a file. The
+    -- Logic graph's View in editor button calls this.
+    editorOpenText = function(name, text)
+        local raw = trim(tostring(name or ""))
+        local path = NS.editorResolvePath(raw ~= "" and raw or "LogicGraph.luau", EDITOR_ROOT)
+        if not path then
+            return nil, "That file name is not valid."
+        end
+        path = NS.editorEnsureExtension(path, ".luau")
+        if isFolderPath(path) then
+            return nil, "That path is a folder."
+        end
+        if buffers[path] and buffers[path].dirty and pathExists(path) then
+            path = nextUntitledPath()
+        end
+        local payload = tostring(text or "")
+        if buffers[path] then
+            buffers[path].text = payload
+            buffers[path].cursor = 1
+            buffers[path].dirty = true
+            showBuffer(path)
+        else
+            buffers[path] = {
+                text = payload,
+                savedText = "",
+                exists = isFilePath(path),
+                dirty = true,
+                cursor = 1,
+            }
+            table.insert(bufferOrder, path)
+            showBuffer(path)
+        end
+        if activePath == path then
+            loadingEditor = true
+            editor.Text = payload
+            editor.CursorPosition = 1
+            loadingEditor = false
+            updateEditorLayout()
+            scheduleHighlight(true)
+            updateChrome()
+        end
+        setStatus("Opened " .. path .. " in the editor. Press Save in the editor to write it.")
+        return path
+    end
     newFolder = function()
         local raw = trim(nameBox.Text)
         if raw == "" then
@@ -15225,13 +15288,25 @@ function NS.setupEditorTab()
         local thread = coroutine.running() or "main"
         return requireLoad(requireFolder[thread] or EDITOR_ROOT, target)
     end
+    -- ExecuteCommand: the editor's own command API. Any script run from the
+    -- editor can call ExecuteCommand("speed me 50") and it sends the text to
+    -- HD Admin's RequestCommand, the same way the Server tab does. It returns
+    -- true plus the sent text, or false plus the reason it was refused.
     if type(getgenv) == "function" then
         local globals = getgenv()
         local previousGlobal = globals.LocalRequire
+        local previousCommand = globals.ExecuteCommand
+        local function executeCommand(command)
+            return NS.sendServerCommand(command)
+        end
         globals.LocalRequire = localRequire
+        globals.ExecuteCommand = executeCommand
         editorModuleRestore = function()
             if globals.LocalRequire == localRequire then
                 globals.LocalRequire = previousGlobal
+            end
+            if globals.ExecuteCommand == executeCommand then
+                globals.ExecuteCommand = previousCommand
             end
         end
     end
@@ -16716,7 +16791,8 @@ UpdateTab:CreateLabel("- Sub-tabs exist: Tab:CreateSubTabs({...}) puts a tab str
     UpdateTab:CreateLabel("- New live console under the editor: print, warn and errors from anything Exec or Run starts appear as they happen, coloured by kind, with Copy and Clear in its header and the tail followed automatically unless you scroll up to read history. It also fills the empty band that used to sit under the editor: the panel had a fixed 520 px height, so the rows below the editor were never painted by anything, and it now sizes itself to its contents.")
     UpdateTab:CreateLabel("- Saving and loading keeps every mesh: a SpecialMesh child in a .rbxm (such as an R6 Head or Torso mesh) lost its MeshType and came back as an empty FileMesh, and a scaled SpecialMesh on a MeshPart came back unscaled. Every entry now records its MeshType, so Head, Torso, Wedge, Sphere, Cylinder and Brick meshes return as themselves in the JSON, .rbxm and chunked import paths. An older JSON file with no MeshType and an empty MeshId gets Head or Torso from the part name and Brick otherwise, instead of an invisible FileMesh, and capitalised keys such as MeshId or MeshType are read too.")
     UpdateTab:CreateLabel("- Logic graph additions: a Vacant IDs button opens a sub-window that lists every unused whole-number ClassId from 1 to 9999 as intervals (for example 1-9100, 9102-9999); decimals and ids outside 1-9999 are ignored. Every node now has an F button in its top-right corner next to i and TP; clicking it opens a separate Fire node window for that node. The window fires the node's own ClassId (the first whole id from 1 to 9999 on the block); nodes with no ClassId fall back to the lowest vacant temp id. Its firing player dropdown lists the players in the server, and the field still accepts a typed name. Press Fire ;signalas to send the HD Admin command ;signalas <player> <id> through RequestCommand; the window reports Sent or the error it got back, and closing it releases the temp id. It reports Sent or the error it got back, and closing the node releases the temp id again.")
-    UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script. It saves the script as MAS_Code/LogicGraph.luau, shows the source in a window and has a Copy button. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
+    UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
+    UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
     UpdateTab:CreateLabel("- Helpers are now methods on one namespace table (the NS table) instead of one chunk local each: the main chunk declares 109 locals where it used to declare 207, well under Roblox's 200-local register cap that stopped the script before its window could be built.")
     UpdateTab:CreateLabel("v5")
     UpdateTab:CreateLabel("- New Users tab: a live list of copies of this script that are running right now (heartbeat through the public ntfy.sh relay), refreshed by itself every 30 seconds; there is no refresh button to press. Only display name, user id, place, server id and join code are shared; Settings -> Live presence turns it off completely. The server join code (the four characters the lobby panel shows, like 4C3P) is read off that panel automatically and there is no box to type one in, so a copy cannot make itself look like it is in your server: copies showing the same code really are in the same server, a saved code is only trusted in the server it was read in and is dropped on join, and a flood of invented ids is capped so it cannot bury the real people. The join code is only read inside Make a Server!: in any other game the tab is a plain list and no code is read, sent or shown.")

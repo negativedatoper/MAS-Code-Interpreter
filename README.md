@@ -87,11 +87,13 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   The firing player dropdown lists the players in the server, and the field
   still accepts a typed name. **Fire ;signalas** sends HD Admin's
   `;signalas <player> <id>` command.
-- **→ Luau** converts the whole graph to one Luau script. It saves the script
-  as `MAS_Code/LogicGraph.luau`, shows the source in a window and has a Copy
-  button. Each block becomes a handler on its ClassId ids and calls `emit` for
-  its output signals; events, touches, prompts, delays, sequences, rate limits,
-  randomizers, gates, GUI buttons and commands keep their payloads.
+- **→ Luau** converts the whole graph to one Luau script and shows it in a
+  window. **View in editor** opens it in the Editor tab as an unsaved buffer
+  without writing a file; **Save** writes `MAS_Code/LogicGraph.luau`; **Copy**
+  copies the source. Each block becomes a handler on its ClassId ids and calls
+  `emit` for its output signals; events, touches, prompts, delays, sequences,
+  rate limits, randomizers, gates, GUI buttons and commands keep their
+  payloads.
 - GUI bricks appear only when one of their buttons sends a signal; bricks with
   plain signs or no buttons are left out of the graph.
 - Search understands `signal:9201,9203 luck`: it keeps nodes that emit or
@@ -208,6 +210,12 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   made them, and errors carry the module path. Roblox's own `require` is
   untouched, so `require(ModuleScript)` still loads a replicated module inside
   Run and Exec.
+- **ExecuteCommand(command)** is available to any script run from the editor
+  (Run or Exec). It sends the text to HD Admin's `RequestCommand` and adds the
+  default `;` prefix when it is missing. It returns `true` and the sent
+  command, or `false` and the reason it was refused. Example:
+  `local ok, message = ExecuteCommand("speed me 50")` sends `;speed me 50`.
+  HD Admin still checks your rank before it runs the command.
 - The editor is available in Make a Server! and in other games. It uses the
   executor file API (`listfiles`, `readfile`, `writefile`, `makefolder`,
   `renamefile`, `delfile`, `delfolder`); unsupported operations report a status

@@ -161,11 +161,13 @@
         height, so the rows below the editor were never painted by anything,
         and it now sizes itself to its contents.
       - Saving and loading keeps every mesh: SurfaceMesh children read from a
-        .rbxm used to come back as plain parts, and a scaled SpecialMesh on
-        a MeshPart came back unscaled. Every entry now records its MeshType,
-        so Regular, Box, Wedge and Sphere meshes return as themselves in the
-        JSON, .rbxm and chunked import paths, and a file saved before this
-        change still loads as a FileMesh.
+        .rbxm used to come back as plain parts, a scaled SpecialMesh on a
+        MeshPart came back unscaled, and a SpecialMesh child in a .rbxm (such
+        as an R6 Head or Torso mesh) lost its MeshType and came back as an
+        empty FileMesh, so the head did not show. Every entry now records its
+        MeshType, so Head, Torso, Regular, Box, Wedge and Sphere meshes return
+        as themselves in the JSON, .rbxm and chunked import paths, and a file
+        saved before this change still loads as a FileMesh.
       - Logic graph additions: a Vacant IDs button opens a sub-window that lists
         every unused whole-number ClassId from 1 to 9999 as intervals (for
         example 1-9100, 9102-9999); decimals and ids outside 1-9999 are
@@ -9479,6 +9481,9 @@ local function rbxmEntryFromInstance(instance)
     end
     if className == "MeshPart" then
         entry.mesh = {
+            -- MeshPart meshes are always asset file meshes; the field is written
+            -- anyway so every entry.mesh table has the same shape.
+            meshType = "FileMesh",
             meshId = tostring(rbxmProp(instance, "MeshId") or ""),
             textureId = tostring(rbxmProp(instance, "TextureID", "TextureId") or ""),
             scale = { 1, 1, 1 }, offset = { 0, 0, 0 }, vertexColor = { 255, 255, 255 },
@@ -9543,6 +9548,10 @@ local function rbxmEntryFromInstance(instance)
             }
         elseif childClass == "SpecialMesh" and className ~= "MeshPart" then
             entry.mesh = {
+                -- Head and Torso shapes (an R6 head, for example) have no asset
+                -- id, so MeshType must be kept or the mesh falls back to an
+                -- empty FileMesh and the head does not show after import.
+                meshType = rbxmEnumName(Enum.MeshType, rbxmProp(child, "MeshType"), "FileMesh"),
                 meshId = tostring(rbxmProp(child, "MeshId") or ""),
                 textureId = tostring(rbxmProp(child, "TextureId", "TextureID") or ""),
                 scale = modelEncodeVector(rbxmProp(child, "Scale") or Vector3.new(1, 1, 1)),
@@ -9553,13 +9562,25 @@ local function rbxmEntryFromInstance(instance)
             -- A MeshPart carries a SpecialMesh child it builds itself. Its MeshId
             -- is empty and Scale 1,1,1, so the part's own fields win; but a
             -- scaled one holds a non-unit Scale, and dropping it is what made a
-            -- reloaded mesh come back the wrong size.
+            -- reloaded mesh come back the wrong size. If the MeshPart's own
+            -- MeshId or TextureID is empty, the child's copy fills the gap.
+            local current = entry.mesh or {
+                meshType = "FileMesh", meshId = "", textureId = "",
+                scale = { 1, 1, 1 }, offset = { 0, 0, 0 }, vertexColor = { 255, 255, 255 },
+            }
+            local childMeshId = tostring(rbxmProp(child, "MeshId") or "")
+            if current.meshId == "" and childMeshId ~= "" then
+                current.meshId = childMeshId
+            end
+            local childTextureId = tostring(rbxmProp(child, "TextureId", "TextureID") or "")
+            if current.textureId == "" and childTextureId ~= "" then
+                current.textureId = childTextureId
+            end
             local scale = rbxmProp(child, "Scale")
             if typeof(scale) == "Vector3" and (scale.X ~= 1 or scale.Y ~= 1 or scale.Z ~= 1) then
-                local current = entry.mesh or {}
                 current.scale = modelEncodeVector(scale)
-                entry.mesh = current
             end
+            entry.mesh = current
         elseif childClass == "StringValue" and child.name == "Inserted" then
             entry.inserted = tostring(rbxmProp(child, "Value") or "")
         end

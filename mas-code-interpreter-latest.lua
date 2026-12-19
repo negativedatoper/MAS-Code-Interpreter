@@ -4050,6 +4050,67 @@ local function sendCommand(command)
         warn("[graph] command failed: " .. tostring(err))
     end
 end
+-- Logic graph JSON: a compact snapshot of the open graph. Export writes the
+-- current nodes (part, decoded data, output signal ids) to a file; import reads
+-- such a snapshot back and maps each node onto the matching workspace part.
+function NS.exportGraphJson(nodes)
+    local nodeList = type(nodes) == "table" and nodes or {}
+    local snapshot = {}
+    for index = 1, #nodeList do
+        local node = nodeList[index]
+        if type(node) == "table" and node.part and node.data then
+            snapshot[index] = {
+                part = {Name = node.part.Name},
+                data = node.data,
+                outputSignalIds = type(node.outputSignalIds) == "table" and node.outputSignalIds or EMPTY_IDS,
+            }
+        end
+    end
+    local ok, json = pcall(function()
+        return HttpService:JSONEncode(snapshot)
+    end)
+    if not ok or type(json) ~= "string" then
+        return nil
+    end
+    return json
+end
+function NS.importGraphJson(json, findPart)
+    local decodeOk, snapshot = pcall(function()
+        return HttpService:JSONDecode(json)
+    end)
+    if not decodeOk or type(snapshot) ~= "table" then
+        return nil, "JSON is not a valid graph snapshot"
+    end
+    local nodes = {}
+    for index = 1, #snapshot do
+        local entry = snapshot[index]
+        if type(entry) ~= "table" then
+            return nil, "snapshot entry " .. index .. " is not a table"
+        end
+        local name = type(entry.part) == "table" and entry.part.Name
+        if type(name) ~= "string" or name == "" then
+            return nil, "snapshot entry " .. index .. " has no part name"
+        end
+        local part = findPart and findPart(name) or workspace:FindFirstChild(name, true)
+        if not part or not part:IsA("BasePart") then
+            return nil, "snapshot entry " .. index .. " has no matching part"
+        end
+        local data = entry.data
+        if type(data) ~= "table" then
+            return nil, "snapshot entry " .. index .. " has no data"
+        end
+        local ids = entry.outputSignalIds
+        if type(ids) ~= "table" then
+            ids = EMPTY_IDS
+        end
+        nodes[#nodes + 1] = {
+            part = part,
+            data = data,
+            outputSignalIds = ids,
+        }
+    end
+    return nodes, nil
+end
 local variables = {}
 local function getVar(name)
     return variables[name]
@@ -6194,6 +6255,542 @@ function NS.openLogicGraph()
     luauButton.MouseLeave:Connect(function()
         luauButton.BackgroundColor3 = vacantBaseColor
     end)
+    -- Logic graph JSON: a compact snapshot of the open graph that can be imported
+    -- back into a build through the model/import flow. Nodes keep their current
+    -- decoded data and the graph rebuilds its signal ids from that data on import.
+    local GRAPH_FOLDER = MODEL_FOLDER
+    local graphJsonPanel, graphJsonSource = nil, nil
+    local function graphNodeSnapshot(node)
+        return {
+            part = node.part,
+            data = node.data,
+            outputSignalIds = node.outputSignalIds,
+        }
+    end
+    local function graphSnapshotToJson()
+        if type(graphNodes) ~= "table" then
+            return nil
+        end
+        local snapshot = {}
+        for index = 1, #graphNodes do
+            snapshot[index] = graphNodeSnapshot(graphNodes[index])
+        end
+        local ok, json = pcall(function()
+            return HttpService:JSONEncode(snapshot)
+        end)
+        if not ok or type(json) ~= "string" then
+            return nil
+        end
+        return json
+    end
+    local function graphJsonToNodes(json)
+        local decodeOk, snapshot = pcall(function()
+            return HttpService:JSONDecode(json)
+        end)
+        if not decodeOk or type(snapshot) ~= "table" then
+            return nil, "JSON is not a valid graph snapshot"
+        end
+        local nodes = {}
+        for index = 1, #snapshot do
+            local entry = snapshot[index]
+            if type(entry) ~= "table" then
+                return nil, "snapshot entry " .. index .. " is not a table"
+            end
+            local partOk = type(entry.part) == "table" and entry.part:IsA("BasePart")
+            local dataOk = type(entry.data) == "table"
+            if not partOk or not dataOk then
+                return nil, "snapshot entry " .. index .. " is missing part/data"
+            end
+            local ids = entry.outputSignalIds
+            if type(ids) ~= "table" then
+                ids = EMPTY_IDS
+            end
+            nodes[#nodes + 1] = {
+                part = entry.part,
+                data = entry.data,
+                outputSignalIds = ids,
+            }
+        end
+        return nodes, nil
+    end
+    local function openGraphJsonPanel()
+        closeVacantPanel()
+        closeHelp()
+        closeTypeMenu()
+        closeLuauPanel()
+        closeGraphJsonPanel()
+        graphJsonSource = graphSnapshotToJson()
+        if type(graphJsonSource) ~= "string" then
+            -- Delegate to the Model-tab logic-graph controls when those are available.
+            if type(modelStatus) == "table" and modelStatus.Set then
+                modelStatus:Set("Export logic graph from the Model tab to save the snapshot.")
+            end
+            graphJsonPanel = nil
+            return
+        end
+        local panel = Instance.new("Frame")
+        graphJsonPanel = panel
+        panel.Name = "GraphJsonWindow"
+        panel.AnchorPoint = Vector2.new(0.5, 0.5)
+        panel.Position = UDim2.fromScale(0.5, 0.5)
+        panel.Size = UDim2.new(0.8, 0, 0.8, 0)
+        panel.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+        panel.BackgroundTransparency = 0.02
+        panel.BorderSizePixel = 0
+        panel.ZIndex = 64
+        panel.Parent = background
+        local panelCorner = Instance.new("UICorner")
+        panelCorner.CornerRadius = UDim.new(0, 8)
+        panelCorner.Parent = panel
+        local panelStroke = Instance.new("UIStroke")
+        panelStroke.Color = Color3.fromRGB(70, 82, 105)
+        panelStroke.Thickness = 1
+        panelStroke.Transparency = 0.1
+        panelStroke.Parent = panel
+        local panelTitle = Instance.new("TextLabel")
+        panelTitle.Size = UDim2.new(1, -304, 0, 22)
+        panelTitle.Position = UDim2.fromOffset(14, 10)
+        panelTitle.BackgroundTransparency = 1
+        panelTitle.Text = "Logic graph → JSON"
+        panelTitle.TextColor3 = Color3.fromRGB(235, 240, 250)
+        panelTitle.Font = Enum.Font.GothamBold
+        panelTitle.TextSize = 14
+        panelTitle.TextXAlignment = Enum.TextXAlignment.Left
+        panelTitle.ZIndex = 65
+        panelTitle.Parent = panel
+        local panelStatus = Instance.new("TextLabel")
+        panelStatus.Name = "GraphJsonStatus"
+        panelStatus.Size = UDim2.new(1, -28, 0, 16)
+        panelStatus.Position = UDim2.fromOffset(14, 33)
+        panelStatus.BackgroundTransparency = 1
+        panelStatus.Text = "Saved to " .. GRAPH_FOLDER .. "/LogicGraph.json"
+        panelStatus.TextColor3 = Color3.fromRGB(160, 255, 190)
+        panelStatus.Font = Enum.Font.Gotham
+        panelStatus.TextSize = 11
+        panelStatus.TextXAlignment = Enum.TextXAlignment.Left
+        panelStatus.TextTruncate = Enum.TextTruncate.AtEnd
+        panelStatus.ZIndex = 65
+        panelStatus.Parent = panel
+        local closeButton = Instance.new("TextButton")
+        closeButton.Name = "GraphJsonClose"
+        closeButton.Size = UDim2.fromOffset(54, 24)
+        closeButton.Position = UDim2.new(1, -64, 0, 10)
+        closeButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+        closeButton.BorderSizePixel = 0
+        closeButton.Text = "Close"
+        closeButton.TextColor3 = Color3.fromRGB(220, 228, 242)
+        closeButton.Font = Enum.Font.Gotham
+        closeButton.TextSize = 12
+        closeButton.AutoButtonColor = false
+        closeButton.ZIndex = 66
+        closeButton.Parent = panel
+        local closeCorner = Instance.new("UICorner")
+        closeCorner.CornerRadius = UDim.new(0, 4)
+        closeCorner.Parent = closeButton
+        closeButton.Activated:Connect(closeGraphJsonPanel)
+    end
+    local function closeGraphJsonPanel()
+        if graphJsonPanel then
+            graphJsonPanel:Destroy()
+            graphJsonPanel = nil
+        end
+        graphJsonSource = nil
+    end
+    local function pointerInGraphJsonPanel()
+        if not graphJsonPanel then
+            return false
+        end
+        local mouse = UserInputService:GetMouseLocation()
+        local topLeft, size = graphJsonPanel.AbsolutePosition, graphJsonPanel.AbsoluteSize
+        return mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+            and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
+    end
+    local graphJsonButton = Instance.new("TextButton")
+    graphJsonButton.Name = "ExportGraphJsonButton"
+    graphJsonButton.Size = UDim2.fromOffset(92, 28)
+    graphJsonButton.Position = UDim2.new(1, -312, 0.5, -14)
+    graphJsonButton.BackgroundColor3 = vacantBaseColor
+    graphJsonButton.BorderSizePixel = 0
+    graphJsonButton.Text = "→ JSON"
+    graphJsonButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+    graphJsonButton.Font = Enum.Font.Gotham
+    graphJsonButton.TextSize = 14
+    graphJsonButton.AutoButtonColor = false
+    graphJsonButton.ZIndex = 2
+    graphJsonButton.Parent = header
+    local graphJsonCorner = Instance.new("UICorner")
+    graphJsonCorner.CornerRadius = UDim.new(0, 6)
+    graphJsonCorner.Parent = graphJsonButton
+    local graphJsonStroke = Instance.new("UIStroke")
+    graphJsonStroke.Color = Color3.fromRGB(70, 82, 105)
+    graphJsonStroke.Thickness = 1
+    graphJsonStroke.Transparency = 0.1
+    graphJsonStroke.Parent = graphJsonButton
+    graphJsonButton.MouseEnter:Connect(function()
+        graphJsonButton.BackgroundColor3 = vacantHoverColor
+    end)
+    graphJsonButton.MouseLeave:Connect(function()
+        graphJsonButton.BackgroundColor3 = vacantBaseColor
+    end)
+    graphJsonButton.Activated:Connect(function()
+        if graphJsonPanel then
+            closeGraphJsonPanel()
+        else
+            openGraphJsonPanel()
+        end
+    end)
+    -- Main logic-graph import method lives in the graph window. The Model tab
+    -- routes to it, and NS.importGraphJson is the shared parser.
+    local graphImportPanel, graphImportList, graphImportFiles, graphImportSelected = nil, nil, {}, 1
+    local function buildGraphImportFileList()
+        graphImportFiles = {}
+        if type(listfiles) ~= "function" then
+            return
+        end
+        local ok, files = pcall(listfiles, GRAPH_FOLDER)
+        if not ok or type(files) ~= "table" then
+            return
+        end
+        for _, entry in ipairs(files) do
+            if type(entry) == "string" and entry:lower():sub(-5) == ".json" then
+                graphImportFiles[#graphImportFiles + 1] = entry
+            end
+        end
+        table.sort(graphImportFiles)
+        graphImportSelected = math.max(1, math.min(graphImportSelected, #graphImportFiles == 0 and 1 or #graphImportFiles))
+    end
+    local function openGraphImportPanel()
+        closeVacantPanel()
+        closeHelp()
+        closeTypeMenu()
+        closeLuauPanel()
+        closeGraphJsonPanel()
+        closeGraphImportPanel()
+        buildGraphImportFileList()
+        local panel = Instance.new("Frame")
+        graphImportPanel = panel
+        panel.Name = "GraphImportWindow"
+        panel.AnchorPoint = Vector2.new(0.5, 0.5)
+        panel.Position = UDim2.fromScale(0.5, 0.5)
+        panel.Size = UDim2.new(0.7, 0, 0.6, 0)
+        panel.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+        panel.BackgroundTransparency = 0.02
+        panel.BorderSizePixel = 0
+        panel.ZIndex = 64
+        panel.Parent = background
+        local panelCorner = Instance.new("UICorner")
+        panelCorner.CornerRadius = UDim.new(0, 8)
+        panelCorner.Parent = panel
+        local panelStroke = Instance.new("UIStroke")
+        panelStroke.Color = Color3.fromRGB(70, 82, 105)
+        panelStroke.Thickness = 1
+        panelStroke.Transparency = 0.1
+        panelStroke.Parent = panel
+        local panelTitle = Instance.new("TextLabel")
+        panelTitle.Size = UDim2.new(1, -24, 0, 22)
+        panelTitle.Position = UDim2.fromOffset(12, 10)
+        panelTitle.BackgroundTransparency = 1
+        panelTitle.Text = "Import logic graph"
+        panelTitle.TextColor3 = Color3.fromRGB(235, 240, 250)
+        panelTitle.Font = Enum.Font.GothamBold
+        panelTitle.TextSize = 14
+        panelTitle.TextXAlignment = Enum.TextXAlignment.Left
+        panelTitle.ZIndex = 65
+        panelTitle.Parent = panel
+        local status = Instance.new("TextLabel")
+        status.Name = "GraphImportStatus"
+        status.Size = UDim2.new(1, -24, 0, 16)
+        status.Position = UDim2.fromOffset(12, 33)
+        status.BackgroundTransparency = 1
+        status.Text = "Select a JSON snapshot and choose Import."
+        status.TextColor3 = Color3.fromRGB(200, 210, 230)
+        status.Font = Enum.Font.Gotham
+        status.TextSize = 11
+        status.TextXAlignment = Enum.TextXAlignment.Left
+        status.TextTruncate = Enum.TextTruncate.AtEnd
+        status.ZIndex = 65
+        status.Parent = panel
+        local scroll = Instance.new("ScrollingFrame")
+        graphImportList = scroll
+        scroll.Name = "GraphImportList"
+        scroll.Position = UDim2.fromOffset(10, 56)
+        scroll.Size = UDim2.new(1, -20, 0, 240)
+        scroll.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
+        scroll.BorderSizePixel = 0
+        scroll.ScrollBarThickness = 5
+        scroll.ScrollBarImageColor3 = Color3.fromRGB(90, 105, 130)
+        scroll.CanvasSize = UDim2.fromOffset(0, math.max(0, #graphImportFiles * 28 + 8))
+        scroll.ZIndex = 65
+        scroll.Parent = panel
+        local listCorner = Instance.new("UICorner")
+        listCorner.CornerRadius = UDim.new(0, 5)
+        listCorner.Parent = scroll
+        local listRows = Instance.new("Frame")
+        listRows.Name = "GraphImportRows"
+        listRows.Size = UDim2.new(1, 0, 1, 0)
+        listRows.BackgroundTransparency = 1
+        listRows.Parent = scroll
+        local rowLayout = Instance.new("UIListLayout")
+        rowLayout.Padding = UDim.new(0, 2)
+        rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        rowLayout.Parent = listRows
+        local rowPadding = Instance.new("UIPadding")
+        rowPadding.PaddingLeft = UDim.new(0, 6)
+        rowPadding.PaddingRight = UDim.new(0, 6)
+        rowPadding.PaddingTop = UDim.new(0, 4)
+        rowPadding.Parent = listRows
+        local function refreshImportRows()
+            for _, child in ipairs(listRows:GetChildren()) do
+                child:Destroy()
+            end
+            for index, file in ipairs(graphImportFiles) do
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, 0, 0, 24)
+                row.BackgroundColor3 = index == graphImportSelected and Color3.fromRGB(46, 60, 84) or Color3.fromRGB(24, 29, 40)
+                row.BorderSizePixel = 0
+                row.Text = ""
+                row.AutoButtonColor = false
+                row.LayoutOrder = index
+                row.ZIndex = 66
+                row.Parent = listRows
+                local corner = Instance.new("UICorner")
+                corner.CornerRadius = UDim.new(0, 4)
+                corner.Parent = row
+                local text = Instance.new("TextLabel")
+                text.Size = UDim2.new(1, -8, 1, 0)
+                text.Position = UDim2.fromOffset(4, 0)
+                text.BackgroundTransparency = 1
+                text.Text = file
+                text.TextColor3 = index == graphImportSelected and Color3.new(1, 1, 1) or Color3.fromRGB(210, 220, 236)
+                text.Font = Enum.Font.Gotham
+                text.TextSize = 13
+                text.TextXAlignment = Enum.TextXAlignment.Left
+                text.TextTruncate = Enum.TextTruncate.AtEnd
+                text.ZIndex = 67
+                text.Parent = row
+                row.MouseEnter:Connect(function()
+                    if index ~= graphImportSelected then
+                        row.BackgroundColor3 = Color3.fromRGB(40, 50, 70)
+                    end
+                end)
+                row.MouseLeave:Connect(function()
+                    if index ~= graphImportSelected then
+                        row.BackgroundColor3 = Color3.fromRGB(24, 29, 40)
+                    end
+                end)
+                row.Activated:Connect(function()
+                    graphImportSelected = index
+                    for _, child in ipairs(listRows:GetChildren()) do
+                        if child:IsA("TextButton") then
+                            local rowIndex = child.LayoutOrder
+                            local shouldSelect = rowIndex == graphImportSelected
+                            child.BackgroundColor3 = shouldSelect and Color3.fromRGB(46, 60, 84) or Color3.fromRGB(24, 29, 40)
+                            local rowText = child:FindFirstChildWhichIsA("TextLabel")
+                            if rowText then
+                                rowText.TextColor3 = shouldSelect and Color3.new(1, 1, 1) or Color3.fromRGB(210, 220, 236)
+                            end
+                        end
+                    end
+                end)
+            end
+        end
+        refreshImportRows()
+        local importButton = Instance.new("TextButton")
+        importButton.Name = "GraphImportApply"
+        importButton.Size = UDim2.fromOffset(80, 24)
+        importButton.Position = UDim2.new(1, -174, 0, 10)
+        importButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+        importButton.BorderSizePixel = 0
+        importButton.Text = "Import"
+        importButton.TextColor3 = Color3.fromRGB(220, 228, 242)
+        importButton.Font = Enum.Font.Gotham
+        importButton.TextSize = 12
+        importButton.AutoButtonColor = false
+        importButton.ZIndex = 66
+        importButton.Parent = panel
+        local importCorner = Instance.new("UICorner")
+        importCorner.CornerRadius = UDim.new(0, 4)
+        importCorner.Parent = importButton
+        importButton.MouseEnter:Connect(function()
+            importButton.BackgroundColor3 = Color3.fromRGB(60, 76, 104)
+        end)
+        importButton.MouseLeave:Connect(function()
+            importButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+        end)
+        local closeButton = Instance.new("TextButton")
+        closeButton.Name = "GraphImportClose"
+        closeButton.Size = UDim2.fromOffset(54, 24)
+        closeButton.Position = UDim2.new(1, -116, 0, 10)
+        closeButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+        closeButton.BorderSizePixel = 0
+        closeButton.Text = "Close"
+        closeButton.TextColor3 = Color3.fromRGB(220, 228, 242)
+        closeButton.Font = Enum.Font.Gotham
+        closeButton.TextSize = 12
+        closeButton.AutoButtonColor = false
+        closeButton.ZIndex = 66
+        closeButton.Parent = panel
+        local closeCorner = Instance.new("UICorner")
+        closeCorner.CornerRadius = UDim.new(0, 4)
+        closeCorner.Parent = closeButton
+        closeButton.MouseEnter:Connect(function()
+            closeButton.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
+        end)
+        closeButton.MouseLeave:Connect(function()
+            closeButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+        end)
+        closeButton.Activated:Connect(closeGraphImportPanel)
+        local function setImportStatus(text, ok)
+            status.Text = text
+            status.TextColor3 = ok and Color3.fromRGB(160, 255, 190)
+                or Color3.fromRGB(255, 190, 150)
+        end
+        local function refreshImportRowsOnly()
+            for _, child in ipairs(listRows:GetChildren()) do
+                if child:IsA("TextButton") then
+                    local rowIndex = child.LayoutOrder
+                    local shouldSelect = rowIndex == graphImportSelected
+                    child.BackgroundColor3 = shouldSelect and Color3.fromRGB(46, 60, 84) or Color3.fromRGB(24, 29, 40)
+                    local rowText = child:FindFirstChildWhichIsA("TextLabel")
+                    if rowText then
+                        rowText.TextColor3 = shouldSelect and Color3.new(1, 1, 1) or Color3.fromRGB(210, 220, 236)
+                    end
+                end
+            end
+            scroll.CanvasSize = UDim2.fromOffset(0, math.max(0, #graphImportFiles * 28 + 8))
+        end
+        importButton.Activated:Connect(function()
+            local file = graphImportFiles[graphImportSelected]
+            if type(file) ~= "string" then
+                setImportStatus("No file selected.", false)
+                return
+            end
+            local readOk, raw = pcall(readfile, file)
+            if not readOk or type(raw) ~= "string" or raw == "" then
+                setImportStatus("Could not read " .. file .. ".", false)
+                return
+            end
+            local nodes, errorText = graphJsonToNodes(raw)
+            if not nodes then
+                setImportStatus("Bad snapshot: " .. tostring(errorText), false)
+                return
+            end
+            local applied = 0
+            local missing = 0
+            for _, node in ipairs(nodes) do
+                local target = node.part
+                if target then
+                    target:SetAttribute("MAS_Data", node.data)
+                    local ids = node.outputSignalIds
+                    if type(ids) == "table" and #ids > 0 then
+                        target:SetAttribute("MAS_OutputSignalIds", ids)
+                    end
+                    applied += 1
+                else
+                    missing += 1
+                end
+            end
+            if applied > 0 then
+                graphPendingState = {
+                    size = background.AbsoluteSize,
+                    position = background.Position,
+                    contentPosition = content.Position,
+                    scale = scale.Scale,
+                }
+                NS.openLogicGraph()
+                setImportStatus(("Imported %d node(s); %d part(s) not found."):format(applied, missing), applied > 0)
+            else
+                setImportStatus("No matching parts found for any node.", false)
+            end
+        end)
+        local refreshButton = Instance.new("TextButton")
+        refreshButton.Name = "GraphImportRefresh"
+        refreshButton.Size = UDim2.fromOffset(80, 24)
+        refreshButton.Position = UDim2.new(1, -94, 0, 33)
+        refreshButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+        refreshButton.BorderSizePixel = 0
+        refreshButton.Text = "Refresh list"
+        refreshButton.TextColor3 = Color3.fromRGB(220, 228, 242)
+        refreshButton.Font = Enum.Font.Gotham
+        refreshButton.TextSize = 11
+        refreshButton.AutoButtonColor = false
+        refreshButton.ZIndex = 66
+        refreshButton.Parent = panel
+        local refreshCorner = Instance.new("UICorner")
+        refreshCorner.CornerRadius = UDim.new(0, 4)
+        refreshCorner.Parent = refreshButton
+        refreshButton.MouseEnter:Connect(function()
+            refreshButton.BackgroundColor3 = Color3.fromRGB(48, 58, 78)
+        end)
+        refreshButton.MouseLeave:Connect(function()
+            refreshButton.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+        end)
+        refreshButton.Activated:Connect(function()
+            buildGraphImportFileList()
+            refreshImportRowsOnly()
+            setImportStatus(("Found %d snapshot(s) in %s."):format(#graphImportFiles, GRAPH_FOLDER), true)
+        end)
+        if #graphImportFiles == 0 then
+            setImportStatus("No JSON snapshots in " .. GRAPH_FOLDER .. ".", false)
+        else
+            setImportStatus(("Found %d snapshot(s) in %s."):format(#graphImportFiles, GRAPH_FOLDER), true)
+        end
+    end
+    local function closeGraphImportPanel()
+        if graphImportPanel then
+            graphImportPanel:Destroy()
+            graphImportPanel = nil
+        end
+        graphImportList = nil
+        graphImportFiles = {}
+        graphImportSelected = 1
+    end
+    local function pointerInGraphImportPanel()
+        if not graphImportPanel then
+            return false
+        end
+        local mouse = UserInputService:GetMouseLocation()
+        local topLeft, size = graphImportPanel.AbsolutePosition, graphImportPanel.AbsoluteSize
+        return mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+            and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
+    end
+    local graphImportButton = Instance.new("TextButton")
+    graphImportButton.Name = "ImportGraphJsonButton"
+    graphImportButton.Size = UDim2.fromOffset(84, 28)
+    graphImportButton.Position = UDim2.new(1, -224, 0.5, -14)
+    graphImportButton.BackgroundColor3 = vacantBaseColor
+    graphImportButton.BorderSizePixel = 0
+    graphImportButton.Text = "Import JSON"
+    graphImportButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+    graphImportButton.Font = Enum.Font.Gotham
+    graphImportButton.TextSize = 13
+    graphImportButton.AutoButtonColor = false
+    graphImportButton.ZIndex = 2
+    graphImportButton.Parent = header
+    local graphImportCorner = Instance.new("UICorner")
+    graphImportCorner.CornerRadius = UDim.new(0, 6)
+    graphImportCorner.Parent = graphImportButton
+    local graphImportStroke = Instance.new("UIStroke")
+    graphImportStroke.Color = Color3.fromRGB(70, 82, 105)
+    graphImportStroke.Thickness = 1
+    graphImportStroke.Transparency = 0.1
+    graphImportStroke.Parent = graphImportButton
+    graphImportButton.MouseEnter:Connect(function()
+        graphImportButton.BackgroundColor3 = vacantHoverColor
+    end)
+    graphImportButton.MouseLeave:Connect(function()
+        graphImportButton.BackgroundColor3 = vacantBaseColor
+    end)
+    graphImportButton.Activated:Connect(function()
+        if graphImportPanel then
+            closeGraphImportPanel()
+        else
+            openGraphImportPanel()
+        end
+    end)
+    local function openGraphImportFromModelTab()
+        openGraphImportPanel()
+    end
     local function closeLuauPanel()
         if luauPanel then
             luauPanel:Destroy()
@@ -7501,6 +8098,47 @@ function NS.openLogicGraph()
             end
             return luauSource or "", luauPanel ~= nil
         end
+        -- Testing hooks: export and import the logic graph as a JSON snapshot.
+        masInterpreter.exportGraphJson = function()
+            if type(graphNodes) ~= "table" then
+                return nil
+            end
+            return graphSnapshotToJson()
+        end
+        masInterpreter.openGraphImport = function()
+            if graphImportPanel then
+                closeGraphImportPanel()
+            else
+                openGraphImportPanel()
+            end
+            return graphImportPanel ~= nil
+        end
+        masInterpreter.importGraphJson = function(json)
+            local nodes, errorText = graphJsonToNodes(json)
+            if not nodes then
+                return false, tostring(errorText)
+            end
+            local applied, missing = 0, 0
+            for _, node in ipairs(nodes) do
+                local target = graphImportFindPart(node.part)
+                if target then
+                    importGraphNode(target, node)
+                    applied += 1
+                else
+                    missing += 1
+                end
+            end
+            if applied > 0 then
+                graphPendingState = {
+                    size = background.AbsoluteSize,
+                    position = background.Position,
+                    contentPosition = content.Position,
+                    scale = scale.Scale,
+                }
+                NS.openLogicGraph()
+            end
+            return applied, missing
+        end
         -- Testing hook: open the fire section (optionally with a player and firing straight away).
         masInterpreter.openFireNode = function(fireNow, firingPlayer)
             if firingPlayer ~= nil then
@@ -7573,7 +8211,7 @@ function NS.openLogicGraph()
             local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
             if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
                 and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
-                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() then
+                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() then
                 dragging = true
                 dragStart = input.Position
                 contentStart = content.Position
@@ -7613,7 +8251,7 @@ function NS.openLogicGraph()
             local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
             if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
                 and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
-                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() then
+                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() then
                 local oldScale = scale.Scale
                 local newScale = math.clamp(oldScale * (input.Position.Z > 0 and 1.15 or 1 / 1.15), 0.08, 8)
                 local cursorX, cursorY = mouse.X - topLeft.X, mouse.Y - topLeft.Y
@@ -11358,6 +11996,60 @@ modelImportBox = ModelTab:CreateTextbox({
         modelSelection = nil
     end,
 })
+ModelTab:CreateLabel("Logic graph")
+local graphExportLabel
+local graphExportLabelColor
+local graphExportBusy = false
+local function runGraphExport(button, label, idleColor)
+    if graphExportBusy then
+        return
+    end
+    local graphNodesLocal = type(graphNodes) == "table" and graphNodes or {}
+    if #graphNodesLocal == 0 then
+        modelStatus:Set("No logic graph open yet - open the logic graph before exporting.")
+        return
+    end
+    graphExportBusy = true
+    setButtonBusy(button, label, idleColor, true, "Exporting graph...", "Export logic graph")
+    modelStatus:Set("Building logic graph snapshot...")
+    task.spawn(function()
+        local json = NS.exportGraphJson(graphNodesLocal)
+        if type(json) ~= "string" then
+            graphExportBusy = false
+            setButtonBusy(button, label, idleColor, false, "Exporting graph...", "Export logic graph")
+            modelStatus:Set("Logic graph export failed: could not encode the snapshot.")
+            return
+        end
+        if type(makefolder) == "function" then
+            pcall(makefolder, MODEL_FOLDER)
+        end
+        local path = MODEL_FOLDER .. "/LogicGraph.json"
+        local ok, err = pcall(writefile, path, json)
+        graphExportBusy = false
+        setButtonBusy(button, label, idleColor, false, "Exporting graph...", "Export logic graph")
+        if ok then
+            modelStatus:Set("Logic graph saved to " .. path)
+            if refreshModelList then
+                refreshModelList()
+            end
+        else
+            modelStatus:Set("Logic graph save failed: " .. tostring(err))
+        end
+    end)
+end
+graphExportButton = ModelTab:CreateButton({
+    Name = "Export logic graph",
+    Callback = function() runGraphExport(graphExportButton, graphExportLabel, graphExportLabelColor) end,
+})
+graphExportLabel = graphExportButton.Instance and graphExportButton.Instance:FindFirstChildOfClass("TextLabel")
+if graphExportLabel then
+    graphExportLabelColor = graphExportLabel.TextColor3
+end
+ModelTab:CreateButton({
+    Name = "Import logic graph",
+    Callback = function() openGraphImportFromModelTab() end,
+})
+end
 local modelOffsetBox = ModelTab:CreateTextbox({
     Name = "Offset X,Y,Z",
     Default = "0,0,0",

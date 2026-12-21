@@ -211,12 +211,26 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   (`getPlaceInfoJson()`, `getPlayersJson()`, `getPresenceJson()`).
 - Event hooks are plain globals too: `onJoin(fn)`, `onLeave(fn)`, `onSpawn(fn)`,
   `onDeath(fn)`, `onChat(fn)`, `onTouch(classId, fn)` and `onPrompt(classId, fn)`,
-  each with a `...Json` twin (`onChatJson`, `onSpawnJson` and so on). The callback
-  gets one table with `event`, `plr`, `displayName`, `userId` and the event fields
-  (`msg` for chat, `part` for touch, `prompt` for prompt, `character` for spawn).
-  The JSON twin gets the same fields as a JSON string, for example
-  `{"event":"chat","plr":"p0rtant","msg":"hello"}`. Each call returns a stop
-  function, and unload disconnects every listener.
+  each with a `...Json` twin (`onChatJson`, `onSpawnJson` and so on). The plain
+  hook calls your function with one table. Every event table has these fields:
+
+  | Field | Type | Meaning |
+  | --- | --- | --- |
+  | `event` | string | `"join"`, `"leave"`, `"spawn"`, `"death"`, `"chat"`, `"touch"` or `"prompt"` |
+  | `plr` | string | player name |
+  | `displayName` | string | player display name |
+  | `userId` | number | player user id |
+
+  Each event adds its own fields: chat adds `msg` (string, the chat text); touch
+  adds `blockId` (string), `part` (string, name of the touched part) and `hit`
+  (the touched part Instance); prompt adds `blockId` (string), `prompt` (string,
+  prompt name) and `promptInstance` (the ProximityPrompt Instance); spawn adds
+  `character` (the character model Instance). The `...Json` twin calls your
+  function with a JSON string instead of a table, with the same string and
+  number fields; Instance fields (`character`, `hit`, `promptInstance`) are left
+  out. Example for `onChatJson`:
+  `{"event":"chat","plr":"p0rtant","displayName":"p0rtant","userId":7582175129,"msg":"hello"}`.
+  Each call returns a stop function, and unload disconnects every listener.
 - Open files get their own tabs with a dirty dot, an active accent line and a
   close button. Clicking a tab switches buffers without losing cursor position.
   Closing a changed buffer asks for a second click within four seconds; deleting

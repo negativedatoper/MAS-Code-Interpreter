@@ -82,11 +82,16 @@
         collectors: onJoin(fn), onLeave(fn), onSpawn(fn), onDeath(fn),
         onChat(fn), onTouch(classId, fn) and onPrompt(classId, fn), each with a
         ...Json twin (onJoinJson, onChatJson and so on). The callback gets one
-        table: event, plr, displayName, userId plus the event fields (chat adds
-        msg, touch adds part, prompt adds prompt, spawn adds character). The Json
-        twin gets the same fields as a JSON string, for example
-        {"event":"chat","plr":"p0rtant","msg":"hello"}. Each call returns a stop
-        function; unload disconnects every listener.
+        table. Every table has event (a string: join, leave, spawn, death, chat,
+        touch or prompt), plr (player name), displayName and userId (number).
+        Chat adds msg (chat text). Spawn adds character (the character model
+        Instance). Touch adds blockId, part (name of the touched part) and hit
+        (the touched part Instance). Prompt adds blockId, prompt (prompt name)
+        and promptInstance (the ProximityPrompt Instance). The Json twin gets a
+        JSON string instead of a table, with the same string and number fields;
+        Instance fields stay out, for example
+        {"event":"chat","plr":"p0rtant","displayName":"p0rtant","userId":7582175129,"msg":"hello"}.
+        Each call returns a stop function; unload disconnects every listener.
       - End of v8. This is the final v8 build.
     v7
       - New Server tab: read-only inspection of the HD Admin server this game is
@@ -16436,16 +16441,16 @@ function NS.setupEditorTab()
         { "getPresenceJson()", "Same as getPresence, encoded as JSON." },
     })
     infoGroup("Events", {
-        { "onJoin(fn)", "Runs fn when a player joins the server. Callback gets one table." },
-        { "onLeave(fn)", "Runs fn when a player leaves the server." },
-        { "onSpawn(fn)", "Runs fn when a player spawns, for players already here too." },
-        { "onDeath(fn)", "Runs fn when a player's character dies." },
-        { "onChat(fn)", "Runs fn when a player chats." },
-        { "onTouch(classId, fn)", "Runs fn when a player touches the block with that ClassId." },
-        { "onPrompt(classId, fn)", "Runs fn when a player triggers the ProximityPrompt with that ClassId." },
-        { "on...Json(fn)", "JSON twins: onJoinJson, onLeaveJson, onSpawnJson, onDeathJson, onChatJson, onTouchJson, onPromptJson." },
-        { "Event table", "Fields: event, plr, displayName, userId, plus msg (chat), part (touch), prompt (prompt), character (spawn, table only). Each call returns a stop function." },
-        { "Example", "onChat(function(e) print(e.plr, e.msg) end); onChatJson gives {\"event\":\"chat\",\"plr\":\"p0rtant\",\"msg\":\"hello\"}." },
+        { "onJoin(fn)", "Runs fn when a player joins the server. Table: event=\"join\", plr, displayName, userId." },
+        { "onLeave(fn)", "Runs fn when a player leaves the server. Table: event=\"leave\", plr, displayName, userId." },
+        { "onSpawn(fn)", "Runs fn when a player spawns, for players already here too. Table: event=\"spawn\", plr, displayName, userId, character (the character model Instance)." },
+        { "onDeath(fn)", "Runs fn when a player's character dies. Table: event=\"death\", plr, displayName, userId." },
+        { "onChat(fn)", "Runs fn when a player chats. Table: event=\"chat\", plr, displayName, userId, msg (the chat text)." },
+        { "onTouch(classId, fn)", "Runs fn when a player touches the block with that ClassId. Table: event=\"touch\", plr, displayName, userId, blockId, part (name of the touched part), hit (the touched part Instance)." },
+        { "onPrompt(classId, fn)", "Runs fn when a player triggers the ProximityPrompt with that ClassId. Table: event=\"prompt\", plr, displayName, userId, blockId, prompt (prompt name), promptInstance (the ProximityPrompt Instance)." },
+        { "on...Json(fn)", "JSON twins: onJoinJson, onLeaveJson, onSpawnJson, onDeathJson, onChatJson, onTouchJson, onPromptJson. The callback gets a JSON string, not a table, with the same string and number fields. Instance fields (character, hit, promptInstance) stay out." },
+        { "Field types", "event, plr, displayName, msg, blockId, part and prompt are strings. userId is a number. character, hit and promptInstance are Roblox Instances and appear in the table form only. Each call returns a stop function." },
+        { "Example", "onChat(function(e) print(e.plr, e.msg) end). onChatJson(function(text) print(text) end) gets {\"event\":\"chat\",\"plr\":\"p0rtant\",\"displayName\":\"p0rtant\",\"userId\":7582175129,\"msg\":\"hello\"}." },
     })
     infoGroup("masInterpreter", {
         { "masInterpreter.version", "The script version string." },

@@ -4,6 +4,8 @@
 
 Created in DeepAI Code.
 
+Current release: v8 (final, end of v8).
+
 An executor-only companion for *Make a Server!*. It reads the logic blocks the
 game builds in your workspace, labels them, draws their wires, and can export or
 import the build as a local JSON or binary RBXM model.
@@ -19,7 +21,7 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 
 - **Inside Make a Server!** (universe `5933739102`, root place `17341382599`) you
   get the full window: Main, Stats, Model, Validate, Scripts, Editor, Settings,
-  Users and Update Log.
+  Users, Server, Crashing and Update Log.
 - **Any other game** gets **Export**, **Scripts**, **Editor**, **Users** and
   **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
   graph and model importing do not exist there — there is no build remote to
@@ -66,10 +68,13 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 ## Logic graph
 
 - Scroll to zoom, drag the canvas to pan, drag the bottom-right corner to resize,
+  use the zoom buttons (**Zoom Out**, **Zoom In**, **Fit**) on the graph toolbar,
   and use the refresh button to rebuild from the workspace without losing the
-  window rect or your pan/zoom. With **Remember graph layout** enabled, closing
-  and reopening it — or starting a later executor session — restores the same
-  rect and camera.
+  window rect or your pan/zoom. Each fresh open zooms and pans the canvas to fit
+  every node (root branches included) centred in the view, so it never opens on
+  empty space. With **Remember graph layout** enabled, closing and reopening it —
+  or starting a later executor session — restores the same window rect; the
+  camera still fits the graph on open.
 - The search box filters nodes by block name and code text; **All types** opens a
   checkbox menu with every block kind and its count — tick as many as you like,
   and **All types** clears the ticks. Both filters combine, and the title shows
@@ -79,6 +84,22 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 - Every node has **i** and **TP** buttons in its top-right corner: **i** opens a
   black card listing the signal ids that node listens to and sends, **TP**
   teleports the character next to that block in the world.
+- **✎ Edit mode** is available only when you hold btools (Building Tools) or
+  your HD Admin rank is Admin or higher; otherwise the button shows
+  **✎ Edit (locked)** and does nothing. Turned on, every node gets two extra
+  buttons: **✎** opens an edit panel with the block's **command text**
+  (CommandExecutor blocks), its **input signal ids** (the wiring, comma
+  separated, so deleting an id disconnects that wire) and its **full data
+  JSON** (delays, gates, sequencers and every other payload field). **Save**
+  writes the input ids to the block's `ClassId` attribute and the payload to
+  its `Inserted` value on your client, then refreshes the graph. **Clear
+  inputs** empties the id box so Save removes every input wire. **W** on a
+  source node marks it, then **W** on another node adds the source's first
+  output signal to that node's inputs (press **W** on the same node again to
+  cancel). Edits are client-side: they change this graph and what this client
+  sees, not the server-side save. The edit panel also has a **Reset** button
+  that reloads the command text, input ids and data JSON boxes from the
+  block's current values, so you can undo in-memory edits without saving.
 - **Vacant IDs** opens a sub-window listing every unused whole-number ClassId
   from 1 to 9999 as intervals (`1-9100, 9102-9999`); non-integers and ids
   outside that range are ignored. Every node also has an **F** button next to **i** and
@@ -90,10 +111,16 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 - **→ Luau** converts the whole graph to one Luau script and shows it in a
   window. **View in editor** opens it in the Editor tab as an unsaved buffer
   without writing a file; **Save** writes `MAS_Code/LogicGraph.luau`; **Copy**
-  copies the source. Each block becomes a handler on its ClassId ids and calls
-  `emit` for its output signals; events, touches, prompts, delays, sequences,
-  rate limits, randomizers, gates, GUI buttons and commands keep their
-  payloads.
+  copies the source. Connected blocks are grouped into trees, one
+  `local function tree_N()` each; `;setvariable`/`;set` become local variables,
+  `;getvariable`/`;getstat` read them, compound commands become `+=`/`-=` and
+  other commands stay `sendCommand` calls (a generated `sendCommand` checks
+  your rank first and skips the command when you are unranked). Event blocks bind their tree with
+  `onJoin`, `onChat`, `onTouch` and so on; delays, sequences, gates and
+  randomizers become `task.wait` and `if` blocks. The generated script can be
+  stopped: the chunk returns a `stop` function, and it also registers
+  `getgenv().MAS_StopClientReading()`, which stops every generated graph script
+  started this session. Stopping disconnects every event and listener it made.
 - GUI bricks appear only when one of their buttons sends a signal; bricks with
   plain signs or no buttons are left out of the graph.
 - Search understands `signal:9201,9203 luck`: it keeps nodes that emit or
@@ -133,11 +160,11 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   equipped automatically (one copy), and if you do not own it the import is refused
   instead of building client-only parts.
 - Import creates anchored parts first, applies `SyncBehavior1` before any loose
-  part starts, then keeps sixteen create calls in flight. Everything else is
+  part starts, then keeps up to 32 create calls in flight. Everything else is
   batched into list calls: names are grouped so one `SetName1` covers every part
   with the same name, the four property syncs go out as chunks with all four
   calls in flight together, and meshes, decorations, textures, `SyncConfigure`
-  and `CreateGroup1` are sent as chunks instead of one call per part. A plain
+  and `CreateGroup1` are sent as chunks instead of one call per part, with several chunks in flight at once, and unique names are sent a few at a time. A plain
   build needs roughly half the server calls it did before; textured or
   logic-heavy builds save much more. The visual refresh runs once at the end.
 - **Saved models** scans `MAS_Models` and up to three levels of subfolders for
@@ -172,6 +199,16 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   `listfiles` (some return bare names, Xeno returns `./MAS_Code/...` paths for the
   whole subtree), so the browser resolves each entry and only shows the direct
   children of the current folder.
+- A fixed **Info** tab sits first in the tab strip. It lists the MAS script
+  APIs: the `MAS_...` globals, `LocalRequire`, `ExecuteCommand` and the
+  `masInterpreter` helpers. They are plain globals in every Editor Run and Exec
+  chunk, with no setup step: `MAS_StopClientReading()` is always installed and
+  `MASCodeEditor` is always available (no debug flag). `getgenv()` still works
+  too. Click a file tab to go back to the code. The same install adds read-only
+  data collectors: `getRank(name)`, `getRankJson(name)`, `isRanked(name)`,
+  `isAdmin(name)`, `isMAS()`, `getVersion()`, `getJoinCode()`, `getPlaceInfo()`,
+  `getPlayers()`, `getPresence()` and JSON variants of the table results
+  (`getPlaceInfoJson()`, `getPlayersJson()`, `getPresenceJson()`).
 - Open files get their own tabs with a dirty dot, an active accent line and a
   close button. Clicking a tab switches buffers without losing cursor position.
   Closing a changed buffer asks for a second click within four seconds; deleting
@@ -190,7 +227,8 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   the hidden glyphs, both are drawn by hand from `CursorPosition`/`SelectionStart`
   with the same monospace metrics (selection bands only for the rows on screen, a
   caret that blinks only while the pane is focused). Text above 60,000 characters
-  stays plain so typing never stutters.
+  stays plain so typing never stutters. Long files are painted as stacked labels,
+  because one TextLabel stops drawing after 16,384 characters.
 - The code pane has a line-number gutter, a modified pill in the breadcrumb and a
   status bar with `Ln`/`Col`, line count and path. **Check** compiles the buffer
   with `loadstring` without running it; **Run** compiles and runs the whole buffer
@@ -215,7 +253,9 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   default `;` prefix when it is missing. It returns `true` and the sent
   command, or `false` and the reason it was refused. Example:
   `local ok, message = ExecuteCommand("speed me 50")` sends `;speed me 50`.
-  HD Admin still checks your rank before it runs the command.
+  It reads your rank from `RetrieveServerRanks` first and refuses without
+  sending when you have no rank on the server. HD Admin still checks the
+  command's own required rank on the server.
 - The editor is available in Make a Server! and in other games. It uses the
   executor file API (`listfiles`, `readfile`, `writefile`, `makefolder`,
   `renamefile`, `delfile`, `delfolder`); unsupported operations report a status
@@ -223,7 +263,25 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 - The window itself is resizable: drag any edge or corner (minimum 480×300,
   clamped to the viewport). The opposite edge stays pinned while you drag, so a
   corner grows towards the cursor instead of sliding the window, and minimize
-  restores the size you dragged to. The editor relays out as you resize.
+  restores the size you dragged to. The minus button shrinks the window to a
+  small logo with the window title at the top edge of the screen; drag the logo
+  to move the strip, or click it to expand back to the size and place you left
+  it. The editor relays out as you resize.
+
+## Crashing tab
+
+- One button, **Crash server**. It is enabled only when you hold btools (a
+  `Building Tools` tool in your character or backpack) or your HD Admin rank is
+  Admin or higher, read from `RetrieveServerRanks` with the Admin threshold from
+  `RetrieveRanksInfo`. When you have neither, the label says Disabled and the
+  button does nothing.
+- **Parts per second** sets the creation rate (default 200, must be a positive
+  number). Pressing the button creates 100000 new Parts in the Workspace from
+  worker threads, paced at that rate, with a live `created / 100000` status.
+  Lower the rate if your own laptop lags. When all parts exist, every part is
+  sized to 2048×2048×2048 and the status says Done.
+- The tab is also shown outside Make a Server!, where it is disabled unless
+  HD Admin answers with an Admin rank.
 
 ## Scripts tab
 
@@ -317,7 +375,7 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   server it was read in, is dropped when you join a different one, and is replaced
   by whatever the panel shows if the two disagree.
 - The window title shows the live count (for example "12 using") while the
-  counter has people in it. The list re-reads the relay every 30 seconds on its
+  counter has people in it. The list re-reads the relay every 20 seconds on its
   own; Refresh polls it at once. The relay is public, so a flood of invented
   user ids is capped at 200 entries and cannot push the real rows out.
 - The join code is a Make a Server! feature: in any other experience the tab

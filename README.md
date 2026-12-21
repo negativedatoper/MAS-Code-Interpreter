@@ -209,6 +209,14 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   `isAdmin(name)`, `isMAS()`, `getVersion()`, `getJoinCode()`, `getPlaceInfo()`,
   `getPlayers()`, `getPresence()` and JSON variants of the table results
   (`getPlaceInfoJson()`, `getPlayersJson()`, `getPresenceJson()`).
+- Event hooks are plain globals too: `onJoin(fn)`, `onLeave(fn)`, `onSpawn(fn)`,
+  `onDeath(fn)`, `onChat(fn)`, `onTouch(classId, fn)` and `onPrompt(classId, fn)`,
+  each with a `...Json` twin (`onChatJson`, `onSpawnJson` and so on). The callback
+  gets one table with `event`, `plr`, `displayName`, `userId` and the event fields
+  (`msg` for chat, `part` for touch, `prompt` for prompt, `character` for spawn).
+  The JSON twin gets the same fields as a JSON string, for example
+  `{"event":"chat","plr":"p0rtant","msg":"hello"}`. Each call returns a stop
+  function, and unload disconnects every listener.
 - Open files get their own tabs with a dirty dot, an active accent line and a
   close button. Clicking a tab switches buffers without losing cursor position.
   Closing a changed buffer asks for a second click within four seconds; deleting

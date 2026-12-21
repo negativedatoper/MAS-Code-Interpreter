@@ -78,6 +78,15 @@
       - JoinEvent and LeaveEvent now report their target value as an output
         signal, so the world wiring creates the output node and beams and
         the logic graph shows the same connection.
+      - New event hooks for Editor scripts, plain globals like the data
+        collectors: onJoin(fn), onLeave(fn), onSpawn(fn), onDeath(fn),
+        onChat(fn), onTouch(classId, fn) and onPrompt(classId, fn), each with a
+        ...Json twin (onJoinJson, onChatJson and so on). The callback gets one
+        table: event, plr, displayName, userId plus the event fields (chat adds
+        msg, touch adds part, prompt adds prompt, spawn adds character). The Json
+        twin gets the same fields as a JSON string, for example
+        {"event":"chat","plr":"p0rtant","msg":"hello"}. Each call returns a stop
+        function; unload disconnects every listener.
       - End of v8. This is the final v8 build.
     v7
       - New Server tab: read-only inspection of the HD Admin server this game is
@@ -16426,6 +16435,18 @@ function NS.setupEditorTab()
         { "getPresence()", "Returns the Users tab list: name, userName, userId, placeId, placeName, inServer, self, joinCode, version." },
         { "getPresenceJson()", "Same as getPresence, encoded as JSON." },
     })
+    infoGroup("Events", {
+        { "onJoin(fn)", "Runs fn when a player joins the server. Callback gets one table." },
+        { "onLeave(fn)", "Runs fn when a player leaves the server." },
+        { "onSpawn(fn)", "Runs fn when a player spawns, for players already here too." },
+        { "onDeath(fn)", "Runs fn when a player's character dies." },
+        { "onChat(fn)", "Runs fn when a player chats." },
+        { "onTouch(classId, fn)", "Runs fn when a player touches the block with that ClassId." },
+        { "onPrompt(classId, fn)", "Runs fn when a player triggers the ProximityPrompt with that ClassId." },
+        { "on...Json(fn)", "JSON twins: onJoinJson, onLeaveJson, onSpawnJson, onDeathJson, onChatJson, onTouchJson, onPromptJson." },
+        { "Event table", "Fields: event, plr, displayName, userId, plus msg (chat), part (touch), prompt (prompt), character (spawn, table only). Each call returns a stop function." },
+        { "Example", "onChat(function(e) print(e.plr, e.msg) end); onChatJson gives {\"event\":\"chat\",\"plr\":\"p0rtant\",\"msg\":\"hello\"}." },
+    })
     infoGroup("masInterpreter", {
         { "masInterpreter.version", "The script version string." },
         { "masInterpreter.toggle(enabled)", "Shows or hides the workspace visual overlay, the same as the visuals toggle." },
@@ -17409,6 +17430,280 @@ function NS.setupEditorTab()
             ExecuteCommand = executeCommand,
             MAS_StopClientReading = stopClientReading,
         }
+        -- Event hooks for Editor scripts. Each on... global takes a callback and
+        -- returns a stop function. The callback gets one table; the ...Json
+        -- twin gets the same fields as a JSON string, for example
+        -- {"event":"chat","plr":"p0rtant","msg":"hello"}. The handlers live in
+        -- nested functions so setupEditorTab keeps its registers.
+        local function addEventApis()
+            local evHttp = game:GetService("HttpService")
+            local evPlayers = game:GetService("Players")
+            local function encode(value)
+                local ok, text = pcall(function()
+                    return evHttp:JSONEncode(value)
+                end)
+                if ok then
+                    return text
+                end
+                return nil
+            end
+            local function playerFields(player)
+                return {
+                    plr = player.Name,
+                    displayName = player.DisplayName,
+                    userId = player.UserId,
+                }
+            end
+            local function payload(eventName, player, extra)
+                local data = playerFields(player)
+                data.event = eventName
+                for key, value in pairs(extra or {}) do
+                    data[key] = value
+                end
+                return data
+            end
+            -- JSON cannot encode Instances, so only plain values pass through.
+            local function plain(value)
+                local out = {}
+                for key, item in pairs(value) do
+                    local kind = type(item)
+                    if kind == "string" or kind == "number" or kind == "boolean" then
+                        out[key] = item
+                    end
+                end
+                return out
+            end
+            local function listen(name, jsonName, wire)
+                local function make(jsonMode)
+                    return function(fn)
+                        if type(fn) ~= "function" then
+                            return function() end
+                        end
+                        local stopped = false
+                        local connections = {}
+                        local function emit(data)
+                            if stopped then
+                                return
+                            end
+                            if jsonMode then
+                                local text = encode(plain(data))
+                                if text then
+                                    pcall(fn, text)
+                                end
+                            else
+                                pcall(fn, data)
+                            end
+                        end
+                        for _, connection in ipairs(wire(emit) or {}) do
+                            connections[#connections + 1] = track(connection)
+                        end
+                        return function()
+                            if stopped then
+                                return
+                            end
+                            stopped = true
+                            for _, connection in ipairs(connections) do
+                                pcall(function()
+                                    connection:Disconnect()
+                                end)
+                            end
+                            table.clear(connections)
+                        end
+                    end
+                end
+                installed[name] = make(false)
+                installed[jsonName] = make(true)
+            end
+            listen("onJoin", "onJoinJson", function(emit)
+                return {
+                    evPlayers.PlayerAdded:Connect(function(player)
+                        emit(payload("join", player))
+                    end),
+                }
+            end)
+            listen("onLeave", "onLeaveJson", function(emit)
+                return {
+                    evPlayers.PlayerRemoving:Connect(function(player)
+                        emit(payload("leave", player))
+                    end),
+                }
+            end)
+            listen("onChat", "onChatJson", function(emit)
+                local made = {}
+                local function hook(player)
+                    made[#made + 1] = player.Chatted:Connect(function(message)
+                        emit(payload("chat", player, { msg = tostring(message) }))
+                    end)
+                end
+                made[#made + 1] = evPlayers.PlayerAdded:Connect(hook)
+                for _, player in ipairs(evPlayers:GetPlayers()) do
+                    hook(player)
+                end
+                return made
+            end)
+            listen("onSpawn", "onSpawnJson", function(emit)
+                local made = {}
+                local function hook(player)
+                    made[#made + 1] = player.CharacterAdded:Connect(function(character)
+                        emit(payload("spawn", player, { character = character }))
+                    end)
+                    if player.Character then
+                        emit(payload("spawn", player, { character = player.Character }))
+                    end
+                end
+                made[#made + 1] = evPlayers.PlayerAdded:Connect(hook)
+                for _, player in ipairs(evPlayers:GetPlayers()) do
+                    hook(player)
+                end
+                return made
+            end)
+            listen("onDeath", "onDeathJson", function(emit)
+                local made = {}
+                local function hookCharacter(player, character)
+                    local humanoid = character:FindFirstChildOfClass("Humanoid")
+                    if not humanoid then
+                        local ok, found = pcall(function()
+                            return character:WaitForChild("Humanoid", 5)
+                        end)
+                        humanoid = ok and found or nil
+                    end
+                    if not humanoid then
+                        return
+                    end
+                    made[#made + 1] = humanoid.Died:Connect(function()
+                        emit(payload("death", player))
+                    end)
+                end
+                local function hook(player)
+                    made[#made + 1] = player.CharacterAdded:Connect(function(character)
+                        hookCharacter(player, character)
+                    end)
+                    if player.Character then
+                        hookCharacter(player, player.Character)
+                    end
+                end
+                made[#made + 1] = evPlayers.PlayerAdded:Connect(hook)
+                for _, player in ipairs(evPlayers:GetPlayers()) do
+                    hook(player)
+                end
+                return made
+            end)
+            local function findBlock(wanted)
+                for _, object in ipairs(workspace:GetDescendants()) do
+                    if object:IsA("BasePart") then
+                        for _, id in ipairs(NS.getClassIds(object)) do
+                            if id == wanted then
+                                return object
+                            end
+                        end
+                    end
+                end
+                return nil
+            end
+            local function findPrompt(wanted)
+                for _, object in ipairs(workspace:GetDescendants()) do
+                    if object:IsA("ProximityPrompt") then
+                        for _, id in ipairs(NS.getClassIds(object)) do
+                            if id == wanted then
+                                return object
+                            end
+                        end
+                        if object.Parent then
+                            for _, id in ipairs(NS.getClassIds(object.Parent)) do
+                                if id == wanted then
+                                    return object
+                                end
+                            end
+                        end
+                    end
+                end
+                return nil
+            end
+            local function listenTouch(jsonMode)
+                return function(classId, fn)
+                    if type(fn) ~= "function" then
+                        return function() end
+                    end
+                    local wanted = tostring(classId)
+                    local part = findBlock(wanted)
+                    if not part then
+                        warn("[MAS] onTouch: no block with ClassId " .. wanted)
+                        return function() end
+                    end
+                    local stopped = false
+                    local connection = track(part.Touched:Connect(function(hit)
+                        if stopped then
+                            return
+                        end
+                        local player = evPlayers:GetPlayerFromCharacter(hit.Parent)
+                        if not player then
+                            return
+                        end
+                        local data = payload("touch", player, { blockId = wanted, part = hit.Name })
+                        if jsonMode then
+                            local text = encode(plain(data))
+                            if text then
+                                pcall(fn, text)
+                            end
+                        else
+                            data.hit = hit
+                            pcall(fn, data)
+                        end
+                    end))
+                    return function()
+                        if stopped then
+                            return
+                        end
+                        stopped = true
+                        pcall(function()
+                            connection:Disconnect()
+                        end)
+                    end
+                end
+            end
+            local function listenPrompt(jsonMode)
+                return function(classId, fn)
+                    if type(fn) ~= "function" then
+                        return function() end
+                    end
+                    local wanted = tostring(classId)
+                    local prompt = findPrompt(wanted)
+                    if not prompt then
+                        warn("[MAS] onPrompt: no prompt with ClassId " .. wanted)
+                        return function() end
+                    end
+                    local stopped = false
+                    local connection = track(prompt.Triggered:Connect(function(player)
+                        if stopped then
+                            return
+                        end
+                        local data = payload("prompt", player, { blockId = wanted, prompt = prompt.Name })
+                        if jsonMode then
+                            local text = encode(plain(data))
+                            if text then
+                                pcall(fn, text)
+                            end
+                        else
+                            data.promptInstance = prompt
+                            pcall(fn, data)
+                        end
+                    end))
+                    return function()
+                        if stopped then
+                            return
+                        end
+                        stopped = true
+                        pcall(function()
+                            connection:Disconnect()
+                        end)
+                    end
+                end
+            end
+            installed.onTouch = listenTouch(false)
+            installed.onTouchJson = listenTouch(true)
+            installed.onPrompt = listenPrompt(false)
+            installed.onPromptJson = listenPrompt(true)
+        end
         -- Data collectors: read-only helpers for Editor scripts. They live in
         -- one nested function so this big setup function stays under Luau's
         -- 200 register limit.
@@ -17609,6 +17904,7 @@ function NS.setupEditorTab()
             end
         end
         addDataApis()
+        addEventApis()
         local previous = {}
         for name, fn in pairs(installed) do
             previous[name] = globals[name]
@@ -19303,6 +19599,7 @@ end
     UpdateTab:CreateLabel("v8 - end of v8")
     UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
     UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
+    UpdateTab:CreateLabel("- New event hooks for Editor scripts, plain globals like the data collectors: onJoin(fn), onLeave(fn), onSpawn(fn), onDeath(fn), onChat(fn), onTouch(classId, fn) and onPrompt(classId, fn), each with a ...Json twin. The callback gets one table with event, plr, displayName, userId and the event fields; the Json twin gets the same data as a JSON string like {\"event\":\"chat\",\"plr\":\"p0rtant\",\"msg\":\"hello\"}. Each call returns a stop function, and unload disconnects every listener.")
     UpdateTab:CreateLabel("- End of v8. This is the final v8 build.")
     UpdateTab:CreateLabel("v7")
     UpdateTab:CreateLabel("- New Server tab: read-only inspection of the HD Admin server this game is running. Refresh server info prints the server name, category, access and description from SSGeneral. Read rank ladder pulls Ranks, PermRanks and Permissions from RetrieveRanksInfo instead of trusting a wiki table, and it is the only authority: the live ladder is 0 Player, 1 VIP, 3 Mod, 5 Admin, 7 Head Admin, 10 Server Owner, 11 Overseers, 12 Developer, so the numbers some pages publish are wrong. The Who is ranked here button lists every player the server ranks, and it says whether your local player is ranked from RetrieveServerRanks so it can match your own entry when the server ranks you.")

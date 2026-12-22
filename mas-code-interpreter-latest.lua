@@ -3207,6 +3207,14 @@ else
     NS.drawUserIcon(UsersTab and UsersTab._icon)
     NS.drawCrashIcon(CrashTab and CrashTab._icon)
 end
+-- Users has two sub-tabs: the live copies (as before) and every user the relay
+-- history or the local history file has ever recorded.
+NS.documentedUsersTabs = UsersTab:CreateSubTabs({
+    { Name = "Live" },
+    { Name = "All documented users" },
+})
+NS.documentedUsersTabs:Select("Live")
+NS.documentedUsersLivePage = NS.documentedUsersTabs:Page()
 -- The title bar carries two live bits: the update marker and the presence count.
 -- One composer builds both, so one never overwrites the other.
 local updateBadge = ""
@@ -3287,13 +3295,464 @@ local function presenceHoverButton(button)
         }):Play()
     end)
 end
+-- ==========================================================================
+-- Documented users: every user the relay history or this machine has seen,
+-- kept in a small JSON file so the count survives reloads.
+-- ==========================================================================
+NS.documentedUsers = NS.documentedUsers or {
+    file = "MAS_Code_Interpreter_documented_users.json",
+    users = {},
+    loaded = false,
+    dirty = false,
+    fetching = false,
+    raw = "",
+    query = "",
+    signature = "",
+    status = "",
+    rows = {},
+    page = nil,
+    countLabel = nil,
+    summaryLabel = nil,
+    statusLabel = nil,
+    searchBox = nil,
+}
+function NS.documentedLoad()
+    local d = NS.documentedUsers
+    if d.loaded then
+        return
+    end
+    d.loaded = true
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then
+        return
+    end
+    local existsOk, exists = pcall(isfile, d.file)
+    if not existsOk or not exists then
+        return
+    end
+    local readOk, raw = pcall(readfile, d.file)
+    if not readOk or type(raw) ~= "string" or raw == "" then
+        return
+    end
+    local decodeOk, data = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not decodeOk or type(data) ~= "table" then
+        return
+    end
+    local list = data.users or data
+    if type(list) ~= "table" then
+        return
+    end
+    for _, item in pairs(list) do
+        if type(item) == "table" then
+            local id = tonumber(item.u or item.user)
+            if id then
+                d.users[id] = {
+                    u = id,
+                    n = tostring(item.n or item.name or ("user " .. tostring(id))),
+                    a = tostring(item.a or item.userName or ""),
+                    p = tonumber(item.p or item.place) or 0,
+                    g = tostring(item.g or item.placeName or ""),
+                    j = tostring(item.j or item.job or ""),
+                    v = tostring(item.v or item.version or ""),
+                    first = tonumber(item.first) or tonumber(item.last) or 0,
+                    last = tonumber(item.last) or tonumber(item.first) or 0,
+                }
+            end
+        end
+    end
+end
+function NS.documentedMerge(entry, stamp)
+    local d = NS.documentedUsers
+    NS.documentedLoad()
+    if type(entry) ~= "table" then
+        return false
+    end
+    local id = tonumber(entry.user or entry.u)
+    if not id then
+        return false
+    end
+    local prev = d.users[id]
+    local function text(value, fallback)
+        local textValue = value ~= nil and tostring(value) or ""
+        if textValue ~= "" then
+            return textValue
+        end
+        return tostring(fallback or "")
+    end
+    local time = tonumber(stamp) or tonumber(entry.time) or tonumber(entry.last) or os.time()
+    local place = tonumber(entry.place or entry.p)
+    if not place or place == 0 then
+        place = prev and prev.p or 0
+    end
+    local rec = {
+        u = id,
+        n = text(entry.name or entry.n, prev and prev.n or ("user " .. tostring(id))),
+        a = text(entry.userName or entry.a, prev and prev.a or ""),
+        p = place,
+        g = text(entry.placeName or entry.g, prev and prev.g or ""),
+        j = text(entry.job or entry.j, prev and prev.j or ""),
+        v = text(entry.version or entry.v, prev and prev.v or ""),
+        first = prev and math.min(prev.first, time) or time,
+        last = prev and math.max(prev.last, time) or time,
+    }
+    local changed = prev == nil
+        or prev.n ~= rec.n or prev.a ~= rec.a or prev.p ~= rec.p
+        or prev.g ~= rec.g or prev.j ~= rec.j or prev.v ~= rec.v
+        or prev.last ~= rec.last or prev.first ~= rec.first
+    d.users[id] = rec
+    if changed then
+        d.dirty = true
+    end
+    return changed
+end
+function NS.documentedSync()
+    local d = NS.documentedUsers
+    NS.documentedLoad()
+    for _, entry in pairs(presence.entries) do
+        NS.documentedMerge(entry, entry.time)
+    end
+end
+function NS.documentedSave()
+    local d = NS.documentedUsers
+    if not d.dirty or type(writefile) ~= "function" then
+        return
+    end
+    local list = {}
+    for _, rec in pairs(d.users) do
+        list[#list + 1] = rec
+    end
+    table.sort(list, function(a, b)
+        return (a.last or 0) > (b.last or 0)
+    end)
+    local ok = pcall(writefile, d.file, HttpService:JSONEncode({ users = list }))
+    if ok then
+        d.dirty = false
+    end
+end
+function NS.documentedFetch()
+    local d = NS.documentedUsers
+    if d.fetching then
+        return
+    end
+    if not settings.presence then
+        d.status = "Live presence is off: no history is read from the relay."
+        if d.statusLabel then
+            d.statusLabel.Text = d.status
+        end
+        return
+    end
+    d.fetching = true
+    task.spawn(function()
+        local ok, res = NS.presenceHttp({
+            Url = PRESENCE_TOPIC .. "/json?poll=1&since=all",
+            Method = "GET",
+        })
+        local newCount = 0
+        if ok and type(res) == "table" and tonumber(res.StatusCode) == 200 then
+            for line in tostring(res.Body or ""):gmatch("[^\r\n]+") do
+                local lineOk, event = pcall(HttpService.JSONDecode, HttpService, line)
+                if lineOk and type(event) == "table" and (event.event == nil or event.event == "message") then
+                    local msgOk, data = pcall(HttpService.JSONDecode, HttpService, tostring(event.message or ""))
+                    if msgOk and type(data) == "table" then
+                        local id = tonumber(data.u)
+                        -- Leave messages (x) carry no profile, so they must not create a user.
+                        local leaving = data.x == true or data.x == 1 or data.x == "1"
+                        if id and not leaving then
+                            local stamp = tonumber(event.time) or tonumber(data.t) or os.time()
+                            if NS.documentedMerge({
+                                user = id,
+                                name = data.n,
+                                userName = data.a,
+                                place = data.p,
+                                placeName = data.g,
+                                job = data.j,
+                                version = data.v,
+                            }, stamp) then
+                                newCount = newCount + 1
+                            end
+                        end
+                    end
+                end
+            end
+            d.status = "Relay history read. New records: " .. tostring(newCount) .. "."
+        else
+            d.status = "Could not read the relay history right now."
+        end
+        d.fetching = false
+        NS.documentedSave()
+        NS.documentedRender()
+    end)
+end
+function NS.documentedRow(parent, index)
+    local d = NS.documentedUsers
+    local theme = presenceTheme()
+    local row = presencePart("Frame", {
+        Name = "DocumentedUserRow" .. index, BackgroundColor3 = theme.Secondary, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 54), LayoutOrder = 100 + index,
+    }, parent)
+    row:SetAttribute("ElementColor", "Secondary")
+    row:SetAttribute("StrokeColor", "Stroke")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 8) }, row)
+    presencePart("UIStroke", { Color = theme.Stroke, Transparency = 0.65, Thickness = 1 }, row)
+    local nameLabel = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "-", FontFace = presenceFontBold,
+        TextColor3 = theme.Text, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -170, 0, 20),
+    }, row)
+    nameLabel:SetAttribute("TextColor", "Text")
+    local subLabel = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "", FontFace = presenceFont,
+        TextColor3 = theme.SubText, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.new(0, 12, 0, 28), Size = UDim2.new(1, -170, 0, 18),
+    }, row)
+    subLabel:SetAttribute("TextColor", "SubText")
+    local badge = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "", FontFace = presenceFontBold,
+        TextColor3 = theme.Accent, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right,
+        TextYAlignment = Enum.TextYAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.new(0, 150, 0, 30),
+    }, row)
+    badge:SetAttribute("TextColor", "Accent")
+    local api = { Instance = row, nameLabel = nameLabel, subLabel = subLabel, badge = badge }
+    d.rows[index] = api
+    return api
+end
+function NS.documentedRender()
+    local d = NS.documentedUsers
+    if not d.page then
+        return
+    end
+    NS.documentedSync()
+    NS.documentedSave()
+    local all = {}
+    for _, rec in pairs(d.users) do
+        all[#all + 1] = rec
+    end
+    table.sort(all, function(a, b)
+        if (a.last or 0) ~= (b.last or 0) then
+            return (a.last or 0) > (b.last or 0)
+        end
+        return tostring(a.n or "") < tostring(b.n or "")
+    end)
+    local words = {}
+    for word in string.gmatch(string.lower(d.raw or ""), "%S+") do
+        words[#words + 1] = word
+    end
+    local list = {}
+    for _, rec in ipairs(all) do
+        local matched = true
+        if #words > 0 then
+            local hay = string.lower(table.concat({
+                tostring(rec.n or ""), tostring(rec.a or ""), tostring(rec.u or ""),
+                tostring(rec.p or ""), tostring(rec.g or ""), tostring(rec.j or ""), tostring(rec.v or ""),
+            }, " "))
+            for _, word in ipairs(words) do
+                if not string.find(hay, word, 1, true) then
+                    matched = false
+                    break
+                end
+            end
+        end
+        if matched then
+            list[#list + 1] = rec
+        end
+    end
+    if d.countLabel then
+        d.countLabel.Text = tostring(#all)
+    end
+    if d.summaryLabel then
+        local summary
+        if #words > 0 then
+            summary = tostring(#list) .. " of " .. tostring(#all) .. " documented users match \"" .. tostring(d.raw or "") .. "\""
+            if #list == 0 then
+                summary = "No documented users match \"" .. tostring(d.raw or "") .. "\""
+            end
+        elseif #all == 0 then
+            summary = "No documented users recorded yet. Press Refresh to read the relay history."
+        else
+            summary = "Every user the relay history or this machine has recorded, newest first."
+        end
+        d.summaryLabel.Text = summary
+    end
+    if d.statusLabel then
+        d.statusLabel.Text = tostring(d.status or "")
+    end
+    local now = os.time()
+    local signatureParts = { tostring(#list), tostring(#all), tostring(d.status or ""), d.raw or "" }
+    for _, rec in ipairs(list) do
+        local ageMinutes = math.floor(math.max(0, now - (tonumber(rec.last) or now)) / 60)
+        signatureParts[#signatureParts + 1] = table.concat({
+            tostring(rec.u), tostring(rec.n), tostring(rec.a), tostring(rec.p),
+            tostring(rec.g), tostring(rec.v), tostring(rec.last), tostring(ageMinutes),
+        }, "|")
+    end
+    local signature = table.concat(signatureParts, "\n")
+    if signature == d.signature then
+        return
+    end
+    d.signature = signature
+    for index = 1, #list do
+        local rec = list[index]
+        local row = d.rows[index] or NS.documentedRow(d.page, index)
+        row.Instance.Visible = true
+        row.Instance.LayoutOrder = 100 + index
+        row.nameLabel.Text = tostring(rec.n or ("user " .. tostring(rec.u)))
+        local sub = tostring(rec.a or "") ~= "" and ("@" .. tostring(rec.a)) or "username unknown"
+        sub = sub .. "  -  user ID " .. tostring(rec.u or "?")
+        if tostring(rec.v or "") ~= "" then
+            sub = sub .. "  -  v" .. tostring(rec.v)
+        end
+        local place = tostring(rec.g or "") ~= "" and tostring(rec.g)
+            or (tonumber(rec.p or 0) > 0 and ("place " .. tostring(rec.p)) or "")
+        if place ~= "" then
+            sub = sub .. "  -  " .. place
+        end
+        row.subLabel.Text = sub
+        local age = math.max(0, now - (tonumber(rec.last) or now))
+        local ageText
+        if age < 60 then
+            ageText = tostring(age) .. "s ago"
+        elseif age < 3600 then
+            ageText = tostring(math.floor(age / 60)) .. "m ago"
+        elseif age < 86400 then
+            ageText = tostring(math.floor(age / 3600)) .. "h ago"
+        else
+            ageText = tostring(math.floor(age / 86400)) .. "d ago"
+        end
+        row.badge.Text = "last seen " .. ageText
+    end
+    for index = #list + 1, #d.rows do
+        d.rows[index].Instance.Visible = false
+    end
+end
+function NS.buildDocumentedUsersUI(page)
+    local d = NS.documentedUsers
+    d.page = page
+    local theme = presenceTheme()
+    local countCard = presencePart("Frame", {
+        Name = "DocumentedCount", BackgroundColor3 = theme.Secondary, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 86), LayoutOrder = 10,
+    }, page)
+    countCard:SetAttribute("ElementColor", "Secondary")
+    countCard:SetAttribute("StrokeColor", "Stroke")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 10) }, countCard)
+    presencePart("UIStroke", { Color = theme.Stroke, Transparency = 0.55, Thickness = 1.5 }, countCard)
+    local count = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "0", FontFace = presenceFontBold,
+        TextColor3 = theme.Accent, TextSize = 40, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        Position = UDim2.new(0, 18, 0, 8), Size = UDim2.new(0, 220, 0, 70),
+    }, countCard)
+    count:SetAttribute("TextColor", "Accent")
+    d.countLabel = count
+    local caption = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "documented users have used this script", FontFace = presenceFontBold,
+        TextColor3 = theme.Text, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.new(0, 146, 0, 12), Size = UDim2.new(1, -164, 0, 40),
+    }, countCard)
+    caption:SetAttribute("TextColor", "Text")
+    local captionSub = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "Counted from the relay history and this machine's saved history.", FontFace = presenceFont,
+        TextColor3 = theme.SubText, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true,
+        Position = UDim2.new(0, 146, 0, 48), Size = UDim2.new(1, -164, 0, 28),
+    }, countCard)
+    captionSub:SetAttribute("TextColor", "SubText")
+    local searchRow = presencePart("Frame", {
+        Name = "DocumentedSearch", BackgroundColor3 = theme.Secondary, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 20,
+    }, page)
+    searchRow:SetAttribute("ElementColor", "Secondary")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 8) }, searchRow)
+    presencePart("UIStroke", { Color = theme.Stroke, Transparency = 0.7, Thickness = 1 }, searchRow)
+    local box = presencePart("TextBox", {
+        BackgroundColor3 = theme.Element, BorderSizePixel = 0, ClearTextOnFocus = false,
+        FontFace = presenceFont, Text = "", PlaceholderText = "Search all users: name, @username, user id, place, version...",
+        PlaceholderColor3 = theme.SubText, TextColor3 = theme.Text, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Position = UDim2.new(0, 8, 0, 5), Size = UDim2.new(1, -174, 0, 30),
+    }, searchRow)
+    box:SetAttribute("ElementColor", "Element")
+    box:SetAttribute("TextColor", "Text")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 6) }, box)
+    presencePart("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, box)
+    d.searchBox = box
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        local raw = box.Text or ""
+        if raw == d.raw then
+            return
+        end
+        d.raw = raw
+        d.query = string.lower(raw)
+        d.signature = ""
+        NS.documentedRender()
+    end)
+    local refreshBtn = presencePart("TextButton", {
+        Text = "", AutoButtonColor = false, BackgroundColor3 = theme.Element, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -70, 0.5, 0), Size = UDim2.new(0, 78, 0, 30),
+    }, searchRow)
+    refreshBtn:SetAttribute("ElementColor", "Element")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 6) }, refreshBtn)
+    local refreshLabel = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "Refresh", FontFace = presenceFontBold,
+        TextColor3 = theme.Text, TextSize = 13, Size = UDim2.new(1, 0, 1, 0),
+    }, refreshBtn)
+    refreshLabel:SetAttribute("TextColor", "Text")
+    presenceHoverButton(refreshBtn)
+    refreshBtn.Activated:Connect(function()
+        NS.documentedFetch()
+    end)
+    local clearBtn = presencePart("TextButton", {
+        Text = "", AutoButtonColor = false, BackgroundColor3 = theme.Element, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 56, 0, 30),
+    }, searchRow)
+    clearBtn:SetAttribute("ElementColor", "Element")
+    presencePart("UICorner", { CornerRadius = UDim.new(0, 6) }, clearBtn)
+    local clearLabel = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "Clear", FontFace = presenceFontBold,
+        TextColor3 = theme.Text, TextSize = 13, Size = UDim2.new(1, 0, 1, 0),
+    }, clearBtn)
+    clearLabel:SetAttribute("TextColor", "Text")
+    presenceHoverButton(clearBtn)
+    clearBtn.Activated:Connect(function()
+        box.Text = ""
+    end)
+    local summary = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "", FontFace = presenceFontBold,
+        TextColor3 = theme.Text, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 30,
+    }, page)
+    summary:SetAttribute("TextColor", "Text")
+    d.summaryLabel = summary
+    local status = presencePart("TextLabel", {
+        BackgroundTransparency = 1, Text = "", FontFace = presenceFont,
+        TextColor3 = theme.SubText, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 40,
+    }, page)
+    status:SetAttribute("TextColor", "SubText")
+    d.statusLabel = status
+end
+do
+    NS.documentedUsersTabs:Select("All documented users")
+    local documentedPage = NS.documentedUsersTabs:Page()
+    NS.documentedUsersTabs:Select("Live")
+    NS.buildDocumentedUsersUI(documentedPage)
+end
+NS.documentedRender()
+if settings.presence then
+    NS.documentedFetch()
+end
 local presenceSearchRaw = ""
 local presenceSearchQuery = ""
 local presenceSearchTheme = presenceTheme()
 local presenceSearchRow = presencePart("Frame", {
     Name = "PresenceSearch", BackgroundColor3 = presenceSearchTheme.Secondary, BorderSizePixel = 0,
     Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 50,
-}, UsersTab._page)
+}, NS.documentedUsersLivePage)
 presenceSearchRow:SetAttribute("ElementColor", "Secondary")
 presenceSearchRow:SetAttribute("StrokeColor", "Stroke")
 presencePart("UICorner", { CornerRadius = UDim.new(0, 8) }, presenceSearchRow)
@@ -3366,7 +3825,7 @@ local function makePresenceCard()
     local card = presencePart("Frame", {
         Name = "PresenceCard", BackgroundColor3 = theme.Element, BorderSizePixel = 0,
         Size = UDim2.new(1, 0, 0, PRESENCE_CARD_HEIGHT),
-    }, UsersTab._page)
+    }, NS.documentedUsersLivePage)
     card:SetAttribute("ElementColor", "Element")
     card:SetAttribute("StrokeColor", "Stroke")
     presencePart("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
@@ -3727,6 +4186,7 @@ function NS.presenceRender()
     for index = shown + 1, #presenceCards do
         presenceCards[index].Instance.Visible = false
     end
+    NS.documentedRender()
     NS.refreshWindowTitle()
 end
 presence.onUpdate = NS.presenceRender
@@ -16369,6 +16829,516 @@ function NS.setupEditorTab()
         end
     end
     ----------------------------------------------------------------
+    -- Editor autocomplete
+    ----------------------------------------------------------------
+    -- Keyword, global and member suggestions under the caret.
+    -- Tab and Enter accept, Up and Down cycle, Escape hides.
+    -- One IIFE so setupEditorTab keeps its registers.
+    ----------------------------------------------------------------
+    local completion = (function()
+        local armed = false
+        local popup = nil
+        local popupRows = {}
+        local popupLabels = {}
+        local matches = {}
+        local matchIndex = 1
+        local hoverIndex = 0
+        local hovering = false
+        local lastContext = nil
+        local busy = false
+        local MAX_ROWS = 8
+        local ROW_HEIGHT = 18
+        local POPUP_WIDTH = 230
+        -- Black-neon style: near-black panel, neon green glow, black text on neon.
+        local NEON_BG = Color3.fromRGB(5, 7, 6)
+        local NEON_ROW = Color3.fromRGB(9, 13, 11)
+        local NEON_LINE = Color3.fromRGB(57, 255, 136)
+        local NEON_TEXT = Color3.fromRGB(196, 255, 220)
+        local NEON_ON = Color3.fromRGB(2, 8, 4)
+        local neonStroke = nil
+        local UserInputService = game:GetService("UserInputService")
+        local function isIdentByte(byte)
+            return byte ~= nil and ((byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95)
+        end
+        local function isIdentCharAt(text, index)
+            return isIdentByte(string.byte(text, index))
+        end
+        local function hidePopup()
+            if popup then
+                popup.Visible = false
+            end
+            for index = 1, #popupRows do
+                popupRows[index].Visible = false
+            end
+        end
+        local function lineIsCode(text, position)
+            local prefix = text:sub(1, position - 1)
+            local line = prefix:match("([^\n]*)$") or ""
+            local lineStart = position - #line
+            local newline = string.find(text, "\n", lineStart, true)
+            local lineEnd = newline and (newline - 1) or #text
+            local fullLine = string.sub(text, lineStart, lineEnd)
+            if fullLine:match("^%s*%-%-") then
+                return false
+            end
+            local quotes = 0
+            local index = 1
+            while index <= #fullLine do
+                local byte = string.byte(fullLine, index)
+                if byte == 34 or byte == 39 then
+                    quotes = quotes + 1
+                elseif byte == 92 then
+                    index = index + 1
+                end
+                index = index + 1
+            end
+            if quotes % 2 == 1 then
+                return false
+            end
+            return true
+        end
+        local function getContext()
+            if not editor then
+                return nil
+            end
+            local text = editor.Text or ""
+            local position = editor.CursorPosition or -1
+            if position < 1 then
+                position = lastCursor
+            end
+            if position < 1 then
+                return nil
+            end
+            position = math.min(position, #text + 1)
+            local selectionStart = editor.SelectionStart or -1
+            if selectionStart >= 1 and selectionStart ~= position then
+                return nil
+            end
+            local wordStart = position
+            local memberMode = false
+            local owner = nil
+            if position > 1 and isIdentCharAt(text, position - 1) then
+                wordStart = position - 1
+                while wordStart > 1 and isIdentCharAt(text, wordStart - 1) do
+                    wordStart = wordStart - 1
+                end
+            else
+                local tail = text:sub(1, position - 1)
+                local found = tail:match("([%w_]+)%.$")
+                if not found then
+                    return nil
+                end
+                owner = found
+                memberMode = true
+            end
+            if not lineIsCode(text, position) then
+                return nil
+            end
+            local word = text:sub(wordStart, position - 1)
+            return {
+                text = text,
+                position = position,
+                word = word,
+                wordStart = wordStart,
+                memberMode = memberMode,
+                owner = owner,
+            }
+        end
+        local wordList = nil
+        local function sortedWordList()
+            if wordList then
+                return wordList
+            end
+            local seen = {}
+            local list = {}
+            for label in pairs(SYN_GLOBALS) do
+                if not seen[label] then
+                    seen[label] = true
+                    list[#list + 1] = { label = label, tag = "built-in" }
+                end
+            end
+            for label in pairs(SYN_KEYWORDS) do
+                if not seen[label] then
+                    seen[label] = true
+                    list[#list + 1] = { label = label, tag = "built-in" }
+                end
+            end
+            for label in pairs(SYN_TYPES) do
+                if not seen[label] then
+                    seen[label] = true
+                    list[#list + 1] = { label = label, tag = "built-in" }
+                end
+            end
+            for _, extra in ipairs({ "package", "_G", "_VERSION" }) do
+                if not seen[extra] then
+                    seen[extra] = true
+                    list[#list + 1] = { label = extra, tag = "built-in" }
+                end
+            end
+            -- MAS script APIs, the same names the Info tab lists.
+            for _, extra in ipairs({
+                "MAS_CodeInterpreter_Unload", "MAS_StopClientReading", "MAS_LogicGraphStops", "MAS_Hud", "MAS_RichText", "MASCodeEditor",
+                "LocalRequire", "ExecuteCommand", "masInterpreter",
+                "getRank", "getRankJson", "isRanked", "isAdmin", "isMAS", "getVersion", "getJoinCode",
+                "getPlaceInfo", "getPlaceInfoJson", "getPlayers", "getPlayersJson", "getPresence", "getPresenceJson",
+                "onJoin", "onJoinJson", "onLeave", "onLeaveJson", "onSpawn", "onSpawnJson", "onDeath", "onDeathJson",
+                "onChat", "onChatJson", "onTouch", "onTouchJson", "onPrompt", "onPromptJson",
+            }) do
+                if not seen[extra] then
+                    seen[extra] = true
+                    list[#list + 1] = { label = extra, tag = "MAS" }
+                end
+            end
+            table.sort(list, function(a, b)
+                return a.label < b.label
+            end)
+            wordList = list
+            return list
+        end
+        local function resolveOwner(owner)
+            if type(owner) ~= "string" then
+                return nil
+            end
+            local ok, env = pcall(function()
+                return getgenv()
+            end)
+            if not ok or type(env) ~= "table" then
+                return nil
+            end
+            local okTable, tableObj = pcall(function()
+                return env[owner]
+            end)
+            if okTable and type(tableObj) == "table" then
+                return tableObj
+            end
+            return nil
+        end
+        local function buildMatches(context)
+            local list = {}
+            local seen = {}
+            if context.memberMode then
+                local tableObj = resolveOwner(context.owner)
+                if type(tableObj) == "table" then
+                    for label in pairs(tableObj) do
+                        if type(label) == "string" and not seen[label] then
+                            seen[label] = true
+                            list[#list + 1] = { label = label, tag = nil }
+                        end
+                    end
+                    table.sort(list, function(a, b)
+                        return a.label < b.label
+                    end)
+                end
+            else
+                local prefix = context.word:lower()
+                for _, item in ipairs(sortedWordList()) do
+                    if item.label:lower():sub(1, #prefix) == prefix and item.label:lower() ~= prefix and not seen[item.label] then
+                        seen[item.label] = true
+                        list[#list + 1] = { label = item.label, tag = item.tag }
+                    end
+                end
+            end
+            return list
+        end
+        local function acceptMatch(index, baseContext)
+            local match = matches[index]
+            if not match then
+                return
+            end
+            local context = baseContext or getContext()
+            if not context then
+                return
+            end
+            busy = true
+            local text = context.text
+            local position = context.position
+            local newText
+            local newCursor
+            if context.memberMode then
+                newText = text:sub(1, position - 1) .. match.label .. text:sub(position)
+                newCursor = position + #match.label
+            else
+                newText = text:sub(1, context.wordStart - 1) .. match.label .. text:sub(position)
+                newCursor = context.wordStart + #match.label
+            end
+            editor.Text = newText
+            editor.CursorPosition = newCursor
+            editor.SelectionStart = newCursor
+            task.defer(function()
+                local current = editor.Text or ""
+                if current ~= newText then
+                    local prefix = string.sub(newText, 1, newCursor - 1)
+                    local suffix = string.sub(newText, newCursor)
+                    if current == prefix .. "\t" .. suffix
+                        or current == prefix .. "\n" .. suffix
+                        or current == prefix .. "\r" .. suffix then
+                        editor.Text = newText
+                        editor.CursorPosition = newCursor
+                        editor.SelectionStart = newCursor
+                    end
+                end
+            end)
+            hidePopup()
+            busy = false
+        end
+        local function ensurePopup()
+            if popup then
+                return
+            end
+            popup = make("Frame", {
+                Name = "EditorCompletionPopup",
+                BackgroundColor3 = NEON_BG,
+                BorderSizePixel = 0,
+                Size = UDim2.new(0, POPUP_WIDTH, 0, 0),
+                Position = UDim2.new(0, 50, 0, 8),
+                ClipsDescendants = true,
+                ZIndex = 30,
+                Parent = editorPane,
+            })
+            rounded(popup, 6)
+            neonStroke = outline(popup, ACCENT, 0.05)
+            neonStroke.Thickness = 1.5
+            popupRows = {}
+            popupLabels = {}
+            for index = 1, MAX_ROWS do
+                local row = make("TextButton", {
+                    Name = "EditorCompletionRow" .. index,
+                    Text = "",
+                    AutoButtonColor = false,
+                    Size = UDim2.new(1, 0, 0, ROW_HEIGHT),
+                    Position = UDim2.new(0, 0, 0, (index - 1) * ROW_HEIGHT),
+                    BorderSizePixel = 0,
+                    ClipsDescendants = true,
+                    ZIndex = 31,
+                    Active = true,
+                    BackgroundColor3 = NEON_ROW,
+                    Parent = popup,
+                })
+                local label = make("TextLabel", {
+                    Text = "",
+                    BackgroundTransparency = 1,
+                    Font = UI_FONT,
+                    TextSize = 12,
+                    TextColor3 = NEON_TEXT,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Center,
+                    Position = UDim2.new(0, 6, 0, 0),
+                    Size = UDim2.new(1, -12, 1, 0),
+                    Parent = row,
+                })
+                track(row.MouseEnter:Connect(function()
+                    hoverIndex = index
+                    matchIndex = index
+                    for otherIndex = 1, #popupRows do
+                        local other = popupRows[otherIndex]
+                        if other then
+                            local selected = otherIndex == index
+                            other.BackgroundColor3 = selected and NEON_ON or NEON_ROW
+                            local otherLabel = popupLabels[otherIndex]
+                            if otherLabel then
+                                otherLabel.TextColor3 = selected and NEON_LINE or NEON_TEXT
+                            end
+                        end
+                    end
+                end))
+                track(row.MouseLeave:Connect(function()
+                    hoverIndex = 0
+                end))
+                track(row.Activated:Connect(function()
+                    acceptMatch(index)
+                end))
+                popupRows[index] = row
+                popupLabels[index] = label
+            end
+            track(popup.MouseEnter:Connect(function()
+                hovering = true
+            end))
+            track(popup.MouseLeave:Connect(function()
+                hovering = false
+            end))
+        end
+        local function render()
+            local visibleCount = math.min(#matches, MAX_ROWS)
+            ensurePopup()
+            popup.Visible = true
+            for index = 1, #popupRows do
+                popupRows[index].Visible = false
+            end
+            for index = 1, visibleCount do
+                local row = popupRows[index]
+                if row then
+                    row.Visible = true
+                    local label = popupLabels[index]
+                    if label and matches[index] then
+                        label.Text = matches[index].label
+                        if matches[index].tag then
+                            label.Text = matches[index].label .. "  " .. matches[index].tag
+                        end
+                    end
+                    if index == matchIndex then
+                        row.BackgroundColor3 = NEON_ON
+                        if label then
+                            label.TextColor3 = NEON_LINE
+                        end
+                    else
+                        row.BackgroundColor3 = NEON_ROW
+                        if label then
+                            label.TextColor3 = NEON_TEXT
+                        end
+                    end
+                    row.Position = UDim2.new(0, 0, 0, (index - 1) * ROW_HEIGHT)
+                    row.Size = UDim2.new(1, 0, 0, ROW_HEIGHT)
+                end
+            end
+            if neonStroke then
+                neonStroke.Color = ACCENT
+            end
+            if popup then
+                local height = visibleCount * ROW_HEIGHT
+                if popup.Size.Y.Offset ~= height then
+                    popup.Size = UDim2.new(0, POPUP_WIDTH, 0, height)
+                end
+                local context = getContext()
+                if context then
+                    local prefix = context.text:sub(1, context.position - 1)
+                    local _, rowIndex = string.gsub(prefix, "\n", "")
+                    local lineText = prefix:match("([^\n]*)$") or ""
+                    local x = 50 + textWidth(lineText)
+                    local paneWidth = editorPane.AbsoluteSize.X or 0
+                    if paneWidth > POPUP_WIDTH then
+                        x = math.clamp(x, 0, paneWidth - POPUP_WIDTH)
+                    end
+                    local y = 8 + (rowIndex + 1) * LINE_HEIGHT
+                    if popup.Position.X.Offset ~= x or popup.Position.Y.Offset ~= y then
+                        popup.Position = UDim2.new(0, x, 0, y)
+                    end
+                end
+            end
+        end
+        local function update()
+            if busy then
+                return
+            end
+            if popup and popup.Visible and lastContext and #matches > 0 and armed then
+                local liveText = editor and editor.Text or ""
+                local livePosition = editor and editor.CursorPosition or -1
+                if livePosition >= 2 and livePosition <= #liveText + 1 then
+                    local inserted = liveText:sub(livePosition - 1, livePosition - 1)
+                    if inserted == "\n" or inserted == "\t" then
+                        local restored = liveText:sub(1, livePosition - 2) .. liveText:sub(livePosition)
+                        if restored == lastContext.text then
+                            acceptMatch(matchIndex, lastContext)
+                            return
+                        end
+                    end
+                end
+            end
+            if not editor then
+                hidePopup()
+                return
+            end
+            local context = getContext()
+            if not context then
+                hidePopup()
+                return
+            end
+            local focused = false
+            pcall(function()
+                focused = editor:IsFocused()
+            end)
+            if not focused then
+                hidePopup()
+                return
+            end
+            if not (activePath and buffers[activePath]) then
+                hidePopup()
+                return
+            end
+            if not armed then
+                hidePopup()
+                return
+            end
+            matches = buildMatches(context)
+            if #matches == 0 then
+                hidePopup()
+                return
+            end
+            local sameQuery = lastContext ~= nil
+                and lastContext.word == context.word
+                and lastContext.wordStart == context.wordStart
+                and lastContext.memberMode == context.memberMode
+                and lastContext.owner == context.owner
+            if not sameQuery then
+                matchIndex = 1
+            elseif matchIndex > math.min(#matches, MAX_ROWS) then
+                matchIndex = 1
+            end
+            lastContext = context
+            render()
+        end
+        local function arm()
+            armed = true
+        end
+        local function disarm()
+            armed = false
+            hidePopup()
+        end
+        track(UserInputService.InputBegan:Connect(function(input)
+            if not popup or not popup.Visible or #matches == 0 then
+                return
+            end
+            local focused = false
+            pcall(function()
+                focused = editor:IsFocused()
+            end)
+            if not focused then
+                return
+            end
+            local key = input.KeyCode
+            if key == Enum.KeyCode.Escape then
+                hidePopup()
+            elseif key == Enum.KeyCode.Up then
+                local visibleCount = math.min(#matches, MAX_ROWS)
+                if visibleCount > 0 then
+                    if matchIndex > 1 then
+                        matchIndex = matchIndex - 1
+                    else
+                        matchIndex = visibleCount
+                    end
+                    render()
+                end
+            elseif key == Enum.KeyCode.Down then
+                local visibleCount = math.min(#matches, MAX_ROWS)
+                if visibleCount > 0 then
+                    if matchIndex < visibleCount then
+                        matchIndex = matchIndex + 1
+                    else
+                        matchIndex = 1
+                    end
+                    render()
+                end
+            elseif key == Enum.KeyCode.Tab or key == Enum.KeyCode.Return or key == Enum.KeyCode.KeypadEnter then
+                acceptMatch(matchIndex)
+            end
+        end))
+        track(editor.FocusLost:Connect(function()
+            if hovering and popup then
+                task.defer(function()
+                    if not hovering then
+                        hidePopup()
+                    end
+                end, 0.4)
+            else
+                hidePopup()
+            end
+        end))
+        return {
+            update = update,
+            arm = arm,
+            disarm = disarm,
+        }
+    end)()
+    ----------------------------------------------------------------
     -- Info tab: lists the globals and helpers a script can call.
     ----------------------------------------------------------------
     local infoPane = make("ScrollingFrame", {
@@ -16647,8 +17617,10 @@ function NS.setupEditorTab()
         end
         updateCaret()
         updateSelection()
+        completion.update()
     end
     showBuffer = function(path)
+        completion.disarm()
         local buffer = buffers[path]
         if not buffer then
             return
@@ -18298,6 +19270,7 @@ function NS.setupEditorTab()
         if loadingEditor then
             return
         end
+        completion.arm()
         if activePath and buffers[activePath] then
             local buffer = buffers[activePath]
             buffer.text = editor.Text

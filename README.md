@@ -21,9 +21,9 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 
 - **Inside Make a Server!** (universe `5933739102`, root place `17341382599`) you
   get the full window: Main, Stats, Model, Validate, Scripts, Editor, Settings,
-  Users, Server, Crashing and Update Log.
-- **Any other game** gets **Export**, **Scripts**, **Editor**, **Users** and
-  **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
+  Users, Players, Server, Crashing and Update Log.
+- **Any other game** gets **Export**, **Scripts**, **Editor**, **Users**,
+  **Players** and **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
   graph and model importing do not exist there — there is no build remote to
   import into, so the export tab dumps the place to a JSON or RBXM file you can
   carry into Make a Server!.
@@ -62,6 +62,12 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   zoom across sessions. **Reset graph layout** returns it to the centred default.
 - **Performance presets** set the Main tab's render distance and block cap:
   Low (250 studs / 80 blocks), Balanced (500 / 200), High (1,000 / 500).
+- **Auto-reload after teleport** queues this script with `queue_on_teleport` so
+  it runs again on the next server; it needs the script file in the executor
+  workspace and an executor that exposes `queue_on_teleport`. If this script
+  was saved under another name (for example `mas-code-interpreter-latest_2.lua`),
+  auto-reload also finds it by its file header in the workspace root and
+  `MAS_Code`. The status line says when the queue call or the script file is missing.
 - The status line reports whether the file loaded, saved, or could not be
   written by the current executor.
 
@@ -109,18 +115,28 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   still accepts a typed name. **Fire ;signalas** sends HD Admin's
   `;signalas <player> <id>` command.
 - **→ Luau** converts the whole graph to one Luau script and shows it in a
-  window. **View in editor** opens it in the Editor tab as an unsaved buffer
-  without writing a file; **Save** writes `MAS_Code/LogicGraph.luau`; **Copy**
-  copies the source. Connected blocks are grouped into trees, one
-  `local function tree_N()` each; `;setvariable`/`;set` become local variables,
-  `;getvariable`/`;getstat` read them, compound commands become `+=`/`-=` and
-  other commands stay `sendCommand` calls (a generated `sendCommand` checks
-  your rank first and skips the command when you are unranked). Event blocks bind their tree with
-  `onJoin`, `onChat`, `onTouch` and so on; delays, sequences, gates and
+  window. **Refresh** rebuilds the script from the current graph, and View,
+  Save and Copy rebuild it first too. **View in editor** opens it in the
+  Editor tab as an unsaved buffer without writing a file; **Save** writes
+  `MAS_Code/LogicGraph.luau`; **Copy** copies the source. Each event root gets
+  its own `local function tree_N()`; `;setvariable`/`;set` and
+  `;changevariable`/`;add`/`;subtract` store values with `setVar`, and
+  `;getvariable`/`;getstat` (and logic gates) read them with `getVar`, so
+  variables work across trees. Other commands stay `sendCommand` calls (a
+  generated `sendCommand` checks your rank first and skips the command when
+  you are unranked). Event blocks bind their tree with
+  `onJoin`, `onChat`, `onTouch` and so on; touch and prompt blocks bind every
+  matching part and retry for 15 seconds while the workspace loads. Every
+  block emits its output signal ids; delays, sequences, gates and
   randomizers become `task.wait` and `if` blocks. The generated script can be
   stopped: the chunk returns a `stop` function, and it also registers
   `getgenv().MAS_StopClientReading()`, which stops every generated graph script
   started this session. Stopping disconnects every event and listener it made.
+- **→ JSON** saves the open graph snapshot to `MAS_Models/LogicGraph.json`
+  (Model tab **Export logic graph** writes the same file). **Import logic
+  graph** reads `MAS_Models/*.json`: each entry stores the part's full name,
+  its block data and its input signal ids, so import finds the workspace block
+  by name and writes its Inserted data and ClassId inputs back.
 - GUI bricks appear only when one of their buttons sends a signal; bricks with
   plain signs or no buttons are left out of the graph.
 - Search understands `signal:9201,9203 luck`: it keeps nodes that emit or
@@ -248,9 +264,18 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   so nothing can drift or double up. Because the native caret and selection go with
   the hidden glyphs, both are drawn by hand from `CursorPosition`/`SelectionStart`
   with the same monospace metrics (selection bands only for the rows on screen, a
-  caret that blinks only while the pane is focused). Text above 60,000 characters
-  stays plain so typing never stutters. Long files are painted as stacked labels,
-  because one TextLabel stops drawing after 16,384 characters.
+  caret that blinks only while the pane is focused). Long files are painted as
+  stacked labels, because one TextLabel stops drawing after 16,384 characters.
+  Click and drag selection is mapped to text offsets by hand for the same
+  reason: a TextBox only hit-tests its first 16,384 glyphs, so selecting below
+  about line 400 used to snap back near the top. Shift-click, double-click word
+  selection and auto-scroll while dragging outside the pane are handled there
+  too. Mouse-down converts its position with the GUI inset before mapping, so
+  the selection starts at the clicked character. Every file the editor can
+  open (up to the 195,000-character TextBox cap) keeps its colours; long files
+  repaint after a short delay so typing stays smooth, the colour pass and chunk
+  splitter are single-pass, and the caret, selection, status bar and pointer
+  mapper share one cached line index and one monospace advance width.
 - The code pane has a line-number gutter, a modified pill in the breadcrumb and a
   status bar with `Ln`/`Col`, line count and path. **Check** compiles the buffer
   with `loadstring` without running it; **Run** compiles and runs the whole buffer
@@ -293,15 +318,23 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 ## Crashing tab
 
 - One button, **Crash server**. It is enabled only when you hold btools (a
-  `Building Tools` tool in your character or backpack) or your HD Admin rank is
-  Admin or higher, read from `RetrieveServerRanks` with the Admin threshold from
-  `RetrieveRanksInfo`. When you have neither, the label says Disabled and the
-  button does nothing.
-- **Parts per second** sets the creation rate (default 200, must be a positive
-  number). Pressing the button creates 100000 new Parts in the Workspace from
-  worker threads, paced at that rate, with a live `created / 100000` status.
-  Lower the rate if your own laptop lags. When all parts exist, every part is
-  sized to 2048×2048×2048 and the status says Done.
+  Tool in your character or backpack whose name matches `Building Tools`,
+  `BuildingTools`, `Building Tools by F3X`, `B-Tools` or any F3X tool, or a
+  classic HopperBin tool) or your HD Admin rank is Admin or higher, read from
+  `RetrieveServerRanks` with the Admin threshold from `RetrieveRanksInfo`. When
+  you have neither, the label says Disabled and the button does nothing.
+- **Target part amount** is a slider (default 100000) that sets the total
+  number of parts to reach.
+- Pressing the button selects all parts and then duplicates them (each new
+  part is a copy of an existing part), repeating until the target part
+  amount is reached. New parts are parented to the folder the source parts
+  are in, so they spawn where the originals are.
+- Only parts are duplicated. The logic blocks' physical I/O nodes and
+  wires are left unaffected.
+- **Parts per second** sets the pace of the duplicates (default 200, must
+  be a positive number). Lower the rate if your own laptop lags.
+- When the target is reached, every part is sized to 2048×2048×2048 and
+  the status says Done.
 - The tab is also shown outside Make a Server!, where it is disabled unless
   HD Admin answers with an Admin rank.
 
@@ -405,6 +438,28 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 - ntfy.sh allows 250 messages a day per visitor, which is about six hours of
   running at 90 seconds. After that the heartbeat pauses for ten minutes at a
   time ("relay daily limit") and the list keeps updating from everyone else.
+
+## Players tab
+
+- Lists every player in the server. It is available in Make a Server! and in
+  other games. Each card shows the display name (with `(you)` for you), the
+  `@username`, user id, account age in days, and live distance and health from
+  your character.
+- The rank badge comes from HD Admin's `RetrieveServerRanks` and
+  `RetrieveRanksInfo` when the server runs HD Admin; the badge shows the rank
+  name and number, for example `Admin  (5)`. Without HD Admin on the server the
+  badge says `No rank`. Ranks are re-read every 15 seconds while the tab is
+  open.
+- **Teleport** moves your character next to that player's character. It fails
+  with a message when you or the other player have no character, and does
+  nothing when the row is you. **Copy info** copies the display name, `@username`
+  and user id to the clipboard when the executor has `setclipboard`.
+- The search box filters cards by name, username or user id as you type, and
+  **Clear** empties it. **Refresh** re-reads the players and the ranks at once.
+  The top line shows how many players are in the server, how many are ranked,
+  and how many cards are showing.
+- The list updates by itself while the tab is open: a new or leaving player
+  rebuilds the cards, and distance and health refresh every second.
 
 ## Stats and Update Log
 

@@ -491,6 +491,8 @@ node agent/mas-agent.mjs --help         # flags and env vars
   Progress goes to stderr, the final answer to stdout.
 - The agent can call `mas_code_eval`, so it runs Luau in your client. Use one
   agent per room and give it narrow goals.
+- **Safe mode:** `mas_code_eval` asks for your yes before it runs. Pass
+  `--yes` (or `-y`) to skip the prompt.
 - `node _scratch/agent-test.mjs` checks both provider loops against a local mock.
 
 ## Crashing tab

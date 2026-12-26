@@ -100,6 +100,7 @@ Options:
   --relay <value>      Full relay URL (https://host/r/<room>) or just the room key.
   --room <key>         Relay room key (default base: ${DEFAULT_RELAY_BASE}).
   --max-steps <n>      Model turns before the agent stops (default ${DEFAULT_MAX_STEPS}).
+  --yes                Skip the confirmation prompt before mas_code_eval (safe mode is on by default).
   --help               Print this text.
 
 Environment overrides: MAS_AGENT_PROVIDER, MAS_AGENT_API_KEY, MAS_AGENT_MODEL,
@@ -132,6 +133,7 @@ function parseArgs(argv) {
         const a = argv[i];
         if (a === "--help" || a === "-h") opts.help = true;
         else if (a === "--setup") opts.setup = true;
+        else if (a === "--yes" || a === "-y") opts.yes = true;
         else if (takesValue.has(a)) {
             const v = argv[i + 1];
             if (v === undefined) fail(`missing value for ${a}`);
@@ -496,7 +498,7 @@ function shorten(text, max) {
     return s.length > max ? s.slice(0, max) + `\n[truncated ${s.length - max} chars]` : s;
 }
 
-async function runGoal(goal, maxSteps) {
+async function runGoal(goal, maxSteps, yes) {
     if (!goal) fail('no goal given. Example: node agent/mas-agent.mjs "list the players"');
     const mcp = new McpClient(cfg.relayUrl);
     let info;
@@ -540,6 +542,17 @@ async function runGoal(goal, maxSteps) {
                 continue;
             }
             console.error(`-> ${call.name} ${shorten(JSON.stringify(call.args), 200)}`);
+            if (call.name === "mas_code_eval" && !yes) {
+                const code = (call.args && (call.args.code || call.args.luau || call.args.script)) || "";
+                console.error("safe mode: mas_code_eval needs your yes. Code:");
+                console.error(redact(String(code)));
+                const answer = await ask("Run this code? [y/N] ", "");
+                if (!/^y(es)?$/i.test(answer.trim())) {
+                    console.error("   skipped: you did not confirm");
+                    results.push({ id: call.id, text: "Skipped: you did not confirm running mas_code_eval. Re-run with --yes to skip this prompt.", isError: true });
+                    continue;
+                }
+            }
             try {
                 const out = await mcp.callTool(call.name, call.args);
                 const shown = out.text.length > 500 ? out.text.slice(0, 500) + "…" : out.text;
@@ -582,7 +595,7 @@ async function main() {
         }
     }
     const goal = opts.positional.join(" ").trim() || (process.stdin.isTTY ? await ask("Goal: ", "") : "");
-    await runGoal(goal, opts.maxSteps);
+    await runGoal(goal, opts.maxSteps, Boolean(opts.yes));
 }
 
 main().catch((error) => fail(error && error.message ? error.message : String(error)));

@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MAS Code Interpreter - GUI parser</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px 12px 40px;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;background:#0d0d0d}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:15px;margin:0 0 4px;font-weight:600}
+.sub{font-size:12px;color:#9a9a9a;line-height:1.5;margin-bottom:12px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
+input.src{flex:1 1 320px;min-width:0;font:11px ui-monospace,Menlo,Consolas,monospace;padding:7px 9px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#e3e3e3}
+button.go,select.sel{font-size:11px;padding:7px 11px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#dcdcdc;cursor:pointer}
+button.go{background:var(--accent,#5e73ff);border-color:transparent;color:#fff;font-weight:600}
+button.go:hover{filter:brightness(1.1)}
+.status{font-size:11px;color:#8f8f8f;margin-bottom:12px;min-height:14px;line-height:1.5;white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace}
+.status b{color:#d7d7d7;font-weight:600}
+.status .err{color:#ff8080}
+/* window chrome mirrors VLib */
+.window{width:var(--win-w,900px);max-width:100%;margin:0 auto;background:var(--bg,#101010);border-radius:10px;box-shadow:0 18px 60px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);overflow:hidden;transition:width .2s}
+.topbar{height:45px;background:var(--sec,#1b1b1b);display:flex;align-items:center;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.06)}
+.title{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;font-weight:600;font-family:Jura,Inter,sans-serif}
+.cbtns{display:flex;gap:4px}
+.cbtn{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:#afafaf;font-size:13px}
+.body{display:flex;height:460px}
+.tabs{width:134px;background:var(--sec,#1b1b1b);border-right:1px solid rgba(255,255,255,.06);padding:8px 6px;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+.tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 9px;border-radius:6px;font-size:13px;color:#cfcfcf;cursor:pointer;user-select:none;white-space:nowrap}
+.tab:hover{background:rgba(255,255,255,.05)}
+.tab.active{background:rgba(255,255,255,.09);color:#fff}
+.tab .ic{width:18px;height:18px;flex:0 0 18px;display:grid;place-items:center}
+.tab .ic svg{width:16px;height:16px}
+.tab.active .ic svg{stroke:var(--accent,#5e73ff)}
+.tab .ic svg{stroke:#afafaf}
+.content{flex:1;overflow-y:auto;padding:12px 14px}
+.row{background:var(--el,#222);border-radius:6px;padding:9px 11px;margin-bottom:6px;font-size:13px;color:#efefef;display:flex;align-items:center;gap:10px;justify-content:space-between;line-height:1.4}
+.row.plain{background:transparent;justify-content:flex-start;color:#c9c9c9}
+.row.plain.long{color:#a8a8a8;font-size:12px}
+.btn{background:var(--el,#222);border-radius:6px;padding:9px 12px;margin-bottom:6px;font-size:13px;text-align:center;color:#fff;border:1px solid rgba(255,255,255,.12)}
+.btn.accent{background:var(--accent,#5e73ff);border-color:transparent}
+.box{background:var(--sec,#1b1b1b);border-radius:6px;padding:9px 11px;margin-bottom:6px;font-size:13px;color:#8f8f8f;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.box .val{color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toggle{width:34px;height:18px;border-radius:9px;background:var(--elH,#2a2a2a);position:relative;flex:0 0 34px}
+.toggle .knob{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.toggle.on{background:var(--accent,#5e73ff)}
+.toggle.on .knob{left:18px}
+.drop{background:var(--el,#222);border-radius:6px;padding:9px 11px;margin-bottom:6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;color:#fff}
+.drop .caret{color:#8f8f8f;font-size:10px;margin-left:4px}
+.wrapnote{font-size:11px;color:#7d7d7d;line-height:1.5;margin:-2px 0 8px}
+.pill{display:inline-block;font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.08);color:#9a9a9a;margin-left:6px}
+@media(max-width:720px){.body{flex-direction:column;height:auto}.tabs{width:100%;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid rgba(255,255,255,.06)}.content{min-height:340px}}
+.themebox{display:none;margin:14px 0 4px;padding:14px;border:1px solid var(--line,#262626);border-radius:10px;background:#101010}
+.themebox.open{display:block}
+.themebox .thead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#e8e8e8}
+
+input[type=color]{-webkit-appearance:none;appearance:none}
+.themebox .hint{font-size:11px;color:#777;line-height:1.5}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-bottom:12px}
+.tgrid label{display:block;font-size:11px;color:#8a8a8a;margin-bottom:4px}
+.tgrid input[type=color]{-webkit-appearance:none;appearance:none;width:100%;height:30px;padding:0;border:1px solid #2a2a2a;border-radius:7px;background:#151515;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:2px}
+input[type=color]::-webkit-color-swatch{border:none;border-radius:5px}
+input[type=color]::-moz-color-swatch{border:none;border-radius:5px}
+.graphwrap{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+#rgbgraph{border-radius:10px;cursor:crosshair;background:#0b0b0b;border:1px solid #262626;flex:0 0 auto}
+.legend{flex:1 1 190px;min-width:170px;display:flex;flex-direction:column;gap:8px}
+.pickinfo{font:12px/1.4 ui-monospace,Menlo,monospace;color:#cfcfcf}
+.ramp{height:18px;border-radius:6px;border:1px solid #2a2a2a;position:relative;cursor:crosshair}
+.ramp span{position:absolute;top:-3px;width:2px;height:22px;background:#fff;box-shadow:0 0 0 1px #000}
+.slots{display:flex;flex-wrap:wrap;gap:6px}
+.slots button{font:11px/1 ui-monospace,Menlo,monospace;padding:6px 8px;border-radius:7px;border:1px solid #2a2a2a;background:#171717;color:#bbb;cursor:pointer}
+.slots button.on{border-color:#5e73ff;color:#fff;background:#1d2140}
+.slots i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.rgbbar{display:flex;gap:8px;margin-top:2px}
+.rgbbar label{flex:1;display:flex;align-items:center;gap:5px;font:11px/1 ui-monospace,Menlo,monospace;color:#8a8a8a}
+.rgbbar input{width:100%;min-width:0;padding:4px 5px;border-radius:6px;border:1px solid #2a2a2a;background:#151515;color:#ddd;font:11px/1 ui-monospace,Menlo,monospace}
+.go.small{padding:6px 10px;font-size:11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MAS Code Interpreter &mdash; GUI parser</h1>
+  <div class="sub">This page fetches the script and walks its Luau source: every <code>CreateTab</code>, <code>CreateLabel</code>, <code>CreateButton</code>, <code>CreateToggle</code>, <code>CreateTextbox</code> and <code>CreateDropdown</code> call is located, its arguments balanced and its strings evaluated, then laid out as the VLib window it builds. Nothing is hard-coded &mdash; point it at any build and the preview follows.</div>
+  <div class="bar">
+    <input class="src" id="src" spellcheck="false" value="https://raw.githubusercontent.com/negativedatoper/MAS-Code-Interpreter/main/mas-code-interpreter-latest.lua" />
+    <button class="go" id="load">Parse</button>
+    <select class="sel" id="mode"><option value="mas">Make a Server!</option><option value="other">Other game</option></select>
+    <select class="sel" id="style"><option>Default</option><option>Ocean</option><option>Orange</option><option>Red</option><option>Peach</option><option>Mint</option><option>Violet</option><option>Gold</option><option>Mono</option><option>Custom</option></select>
+    <input type="file" id="file" class="sel" accept=".lua,.txt,.luau" style="max-width:130px" />
+  </div>
+  <div class="themebox" id="themebox">
+    <div class="thead"><span>Custom theme</span><span class="hint">pick a colour, or drag the RGB graph</span></div>
+    <div class="tgrid">
+      <div><label>Accent</label><input type="color" id="t-a" value="#5e73ff" /></div>
+      <div><label>Window</label><input type="color" id="t-bg" value="#101010" /></div>
+      <div><label>Sidebar</label><input type="color" id="t-sec" value="#1b1b1b" /></div>
+      <div><label>Element</label><input type="color" id="t-el" value="#222222" /></div>
+      <div><label>Hover</label><input type="color" id="t-elh" value="#2a2a2a" /></div>
+      <div><label>Mode</label><select id="t-mode" class="sel"><option value="dark">dark</option><option value="light">light</option></select></div>
+    </div>
+    <div class="graphwrap">
+      <canvas id="rgbgraph" width="248" height="248"></canvas>
+      <div class="legend">
+        <div id="pickinfo" class="pickinfo">&nbsp;</div>
+        <div class="ramp" id="rampwrap"><span></span></div>
+        <div class="hint">Click the square to set the active slot. The ramp under it shades the selected hue from black to white.</div>
+        <div class="slots" id="slots"></div>
+        <div class="rgbbar">
+          <label>R <input type="number" min="0" max="255" id="t-r" /></label>
+          <label>G <input type="number" min="0" max="255" id="t-g" /></label>
+          <label>B <input type="number" min="0" max="255" id="t-b" /></label>
+        </div>
+        <button class="go small" id="tsave">Copy as Luau</button>
+      </div>
+    </div>
+  </div>
+  <div class="status" id="status">Waiting for a source&hellip;</div>
+  <div class="window" id="win">
+    <div class="topbar"><div class="title" id="wintitle">MAS Code Interpreter</div><div class="cbtns"><div class="cbtn">&#8211;</div><div class="cbtn">&#10005;</div></div></div>
+    <div class="body"><div class="tabs" id="tabs"></div><div class="content" id="content"></div></div>
+  </div>
+</div>
+<script>
+const WS = '[ \t\r\n]*';
+/* ------------------------------------------------------------------
+   1. A small Luau reader: comment/string aware bracket matching.
+   ------------------------------------------------------------------ */
+/* character constants, built via fromCharCode so no literal needs escaping */
+const CH_DQ = String.fromCharCode(34);
+const SQ = String.fromCharCode(39);
+const CH_BS = String.fromCharCode(92, 92);
+const CL_BS = String.fromCharCode(92);
+const CH_NL = String.fromCharCode(10);
+const OP_C = String.fromCharCode(40);
+const CL_C = String.fromCharCode(41);
+const OP_B = String.fromCharCode(123);
+const CL_B = String.fromCharCode(125);
+const OP_S = String.fromCharCode(91);
+
+function neutralise(src){
+  const out = src.split('');
+  const strings = [];
+  const n = src.length;
+  let i = 0;
+  while (i < n){
+    const c = src[i];
+    if (c === '-' && src[i+1] === '-'){
+      const m = /^-(\[(=*)\[)/.exec(src.slice(i, i + 64));
+      if (m){
+        const close = ']' + m[1] + ']';
+        const end = src.indexOf(close, i + m[0].length);
+        const stop = end === -1 ? n : end + close.length;
+        for (let k = i; k < stop; k++){ if (out[k] !== CH_NL) out[k] = ' '; }
+        i = stop;
+        continue;
+      }
+      let k = i;
+      while (k < n && src[k] !== CH_NL){ out[k] = ' '; k++; }
+      i = k;
+      continue;
+    }
+    if (c === '[' && /^\[(=*)\[/.test(src.slice(i, i + 64))){
+      const m = /^\[(=*)\[/.exec(src.slice(i, i + 64));
+      const close = ']' + m[1] + ']';
+      const end = src.indexOf(close, i + m[0].length);
+      const stop = end === -1 ? n : end + close.length;
+      strings.push({start:i, end:stop, value: src.slice(i + m[0].length, end === -1 ? n : end)});
+      for (let k = i + 1; k < stop - 1; k++){ if (out[k] !== CH_NL) out[k] = '_'; }
+      i = stop;
+      continue;
+    }
+    if (c === CH_DQ || c === SQ){
+      let k = i + 1;
+      let value = '';
+      while (k < n && src[k] !== c){
+        if (src[k] === CH_BS){ value += src[k+1]; k += 2; continue; }
+        if (src[k] === CH_NL) break;
+        value += src[k]; k++;
+      }
+      strings.push({start:i, end:k+1, value:value});
+      for (let z = i + 1; z < k; z++){ out[z] = '_'; }
+      i = k + 1;
+      continue;
+    }
+    i++;
+  }
+  return {flat: out.join(''), strings: strings};
+}
+
+function matchBalanced(flat, openIdx){
+  const open = flat[openIdx];
+  if (open !== OP_C && open !== OP_B){ return -1; }
+  const close = open === OP_C ? CL_C : CL_B;
+  let depth = 0;
+  for (let i = openIdx; i < flat.length; i++){
+    const ch = flat[i];
+    if (ch === open) depth++;
+    else if (ch === close){ depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
+function findCalls(flat, method){
+  const hits = [];
+  const start = new RegExp('[A-Za-z_][A-Za-z0-9_]*[' + CL_BS + 's]*[:.][' + CL_BS + 's]*' + method + '[' + CL_BS + 's]*[(]?[' + CL_BS + 's]*[{]', 'g');
+  let m;
+  while ((m = start.exec(flat))){
+    const brace = m.index + m[0].lastIndexOf('{');
+    const end = matchBalanced(flat, brace);
+    if (end === -1){ start.lastIndex = brace + 1; continue; }
+    hits.push({start: m.index, open: brace, end: end, text: flat.slice(m.index, brace)});
+    start.lastIndex = end;
+  }
+  return hits;
+}
+
+function parseTable(body, ctx){
+  const step = neutralise(body);
+  const flat = step.flat;
+  const strings = step.strings;
+  const n = flat.length;
+  const res = {};
+  let i = 0;
+  function skipWs(){ while (i < n && /[ \t\r\n]/.test(flat[i])) i++; }
+  function skipExpr(pos){
+    let depth = 0;
+    while (pos < n){
+      const ch = flat[pos];
+      if (ch === ',' && depth === 0) break;
+      if (ch === OP_C || ch === OP_B || ch === OP_S){ depth++; pos++; continue; }
+      if (ch === CL_C || ch === CL_B || ch === ']'){ if (depth === 0) break; depth--; pos++; continue; }
+      pos++;
+    }
+    return pos;
+  }
+  function lookup(pos){
+    for (let k = 0; k < strings.length; k++){
+      const st = strings[k];
+      if (st.start === pos) return st;
+      if (st.start > pos && st.start - pos <= 8){
+        let only = true;
+        for (let z = pos; z < st.start; z++){ if (!/[ \t\r\n]/.test(flat[z])){ only = false; break; } }
+        if (only) return st;
+      }
+    }
+    return null;
+  }
+  function readValue(){
+    skipWs();
+    if (flat[i] === OP_B){
+      const end = matchBalanced(flat, i);
+      if (end === -1){ i++; return undefined; }
+      const inner = body.slice(i + 1, end);
+      i = end + 1;
+      return parseTable(inner, ctx);
+    }
+    if (flat[i] === OP_C){
+      const end = matchBalanced(flat, i);
+      if (end === -1){ i++; return undefined; }
+      i = end + 1;
+      return {__expr: true, text: '(...)'};
+    }
+    if (flat[i] === CH_DQ || flat[i] === SQ){
+      let acc = '';
+      while (true){
+        skipWs();
+        const st = lookup(i);
+        if (!st) break;
+        acc += st.value;
+        i = st.end;
+        skipWs();
+        if (flat.startsWith('..', i)){
+          let j = i + 2;
+          while (j < n && /[ \t\r\n]/.test(flat[j])) j++;
+          if (lookup(j)){ i = j; continue; }
+          acc += '\u2026';
+          i = skipExpr(j);
+          break;
+        }
+        break;
+      }
+      return acc;
+    }
+    const m = /^(?:-?[0-9.]+|[A-Za-z_][A-Za-z0-9_.]*)/.exec(flat.slice(i));
+    if (!m){ i++; return undefined; }
+    const raw = m[0];
+    i += raw.length;
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    if (/^-?[0-9.]+$/.test(raw)) return Number(raw);
+    let after = i;
+    while (after < n && /[ \t]/.test(flat[after])) after++;
+    if (flat[after] === OP_C){
+      const end = matchBalanced(flat, after);
+      if (end !== -1){
+        const inner = body.slice(after + 1, end).trim();
+        i = end + 1;
+        if ((raw === 'tostring' || raw === 'tonumber') && /^(-?[0-9.]+|"[^\n]*"|'[^\n]*')$/.test(inner)){
+          const lit = /^(-?[0-9.]+)$/.test(inner) ? Number(inner) : inner.slice(1, -1);
+          return raw === 'tostring' ? String(lit) : lit;
+        }
+        return {__expr: true, text: raw};
+      }
+    }
+    if (ctx && ctx.lookup) return ctx.lookup(raw);
+    if (raw.indexOf('.') !== -1) return {__expr: true, text: raw};
+    return raw;
+  }
+  while (i < n){
+    skipWs();
+    if (i >= n) break;
+    if (flat[i] === ','){ i++; continue; }
+    let key;
+    if (flat[i] === OP_S){
+      const end = matchBalanced(flat, i);
+      if (end === -1){ i++; continue; }
+      key = body.slice(i + 1, end).trim();
+      i = end + 1;
+    } else {
+      const km = /^[A-Za-z_][A-Za-z0-9_]*/.exec(flat.slice(i));
+      if (!km){ i++; continue; }
+      key = km[0];
+      i += km[0].length;
+      skipWs();
+      if (flat[i] !== '='){ (res.__items = res.__items || []).push(key); continue; }
+      i++;
+    }
+    res[key] = readValue();
+  }
+  return res;
+}
+
+function extractModel(src){
+  const step = neutralise(src);
+  const flat = step.flat;
+  const model = {title:'MAS Code Interpreter', version:'?', masTabs:[], otherTabs:[], rail:[]};
+  const ver = /SCRIPT_VERSION[ \t]*=[ \t]*.[0-9]+./.exec(src);
+  if (ver) model.version = /[0-9]+/.exec(ver[0])[0];
+  const wm = /CreateWindow\s*\(\s*\{/.exec(flat);
+  if (wm){
+    const open = wm.index + wm[0].lastIndexOf('{');
+    const end = matchBalanced(flat, open);
+    if (end !== -1){
+      const cfg = parseTable(src.slice(open + 1, end));
+      if (cfg.Title){ const base = String(cfg.Title).replace(/[ \t]*v[ \t]*$/, '').replace(/[.]{2,}$/, '').trim(); model.title = /[0-9]$/.test(base) ? base : base + ' v' + model.version; }
+    }
+  }
+  const tabRe = /([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*[:.][ \t]*CreateTab[ \t]*[(]?[ \t]*\{/g;
+  let tm;
+  const anchors = [];
+  let order = 0;
+  while ((tm = tabRe.exec(flat))){
+    const open = tm.index + tm[0].lastIndexOf('{');
+    const end = matchBalanced(flat, open);
+    if (end === -1){ tabRe.lastIndex = open + 1; continue; }
+    const cfg = parseTable(src.slice(open + 1, end));
+    if (cfg.Name){ order++; anchors.push({name: String(cfg.Name), icon: cfg.Icon ? String(cfg.Icon) : 'circle', var: tm[1], start: end, order: order}); }
+    tabRe.lastIndex = end;
+  }
+  const first = anchors.length ? anchors[0].start : 0;
+  const em = /\n[ \t]*else/.exec(flat.slice(first));
+  const cut = (em && anchors.length) ? first + em.index : -1;
+  model.masTabs = anchors.filter(t => cut === -1 || t.start < cut);
+  model.otherTabs = anchors.filter(t => cut !== -1 && t.start > cut);
+  model.widgetsFor = function(varName, kind){
+    const list = [];
+    if (kind === 'Label'){
+      // Labels take a plain string argument: Tab:CreateLabel("text"), not a table.
+      const re = new RegExp('\\b' + varName + '[ \\t]*[:.][ \\t]*CreateLabel[ \\t]*[(]', 'g');
+      let lm;
+      while ((lm = re.exec(flat))){
+        const paren = lm.index + lm[0].lastIndexOf('(');
+        const end = matchBalanced(flat, paren);
+        if (end === -1){ re.lastIndex = paren + 1; continue; }
+        const inner = src.slice(paren + 1, end);
+        const parsed = parseTable('X = ' + inner);
+        let arg = parsed.X;
+        let text = '';
+        if (arg && typeof arg === 'object' && arg.__expr !== true){
+          text = arg.Text !== undefined ? arg.Text : (arg.Name !== undefined ? arg.Name : (arg.Default !== undefined ? arg.Default : ''));
+        } else if (arg && typeof arg === 'object'){
+          text = '';
+        } else if (arg !== undefined && arg !== null){
+          text = String(arg);
+        }
+        list.push({kind: 'Label', start: lm.index, end: end, text: text});
+        re.lastIndex = end;
+      }
+    } else {
+      for (const call of findCalls(flat, 'Create' + kind)){
+        if (call.text.indexOf(varName + ':') !== -1 || call.text.indexOf(varName + '.') !== -1){
+          list.push({kind: kind, start: call.start, end: call.end, cfg: parseTable(src.slice(call.open + 1, call.end))});
+        }
+      }
+    }
+    return list.sort((a, b) => a.start - b.start);
+  };
+  return model;
+}
+function esc(s){ return String(s === undefined ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function renderWidget(w, note){
+  if (w.kind === 'Label'){
+    const text = String(w.text === undefined ? '' : w.text);
+    const long = text.length > 90 || text.indexOf(CH_NL) !== -1;
+    return '<div class="row plain' + (long ? ' long' : '') + '">' + esc(text) + (note ? '<span class="pill">' + esc(note) + '</span>' : '') + '</div>';
+  }
+  const cfg = w.cfg || {};
+  const name = cfg.Name ? esc(String(cfg.Name)) : '';
+  if (w.kind === 'Button') return '<div class="btn">' + name + '</div>';
+  if (w.kind === 'Toggle') return '<div class="row"><span>' + name + '</span><span class="toggle' + (cfg.Default ? ' on' : '') + '"><span class="knob"></span></span></div>';
+  const isExpr = (v) => v && typeof v === 'object';
+  const looksExpr = (v) => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_.]*$/.test(v) && v !== 'true' && v !== 'false';
+  if (w.kind === 'Textbox'){
+    let raw = cfg.Default;
+    if (isExpr(raw) || looksExpr(raw)) raw = undefined;
+    const val = raw !== undefined ? esc(String(raw)) : (cfg.Placeholder ? esc(String(cfg.Placeholder)) : '');
+    return '<div class="box"><span>' + name + '</span><span class="val">' + (val || '&nbsp;') + '</span></div>';
+  }
+  if (w.kind === 'Dropdown'){
+    let raw = cfg.Default;
+    if (isExpr(raw) || looksExpr(raw)) raw = undefined;
+    const def = raw !== undefined ? esc(String(raw)) : '&hellip;';
+    return '<div class="drop"><span>' + name + '</span><span>' + def + '<span class="caret">&#9660;</span></span></div>';
+  }
+  return '';
+}
+
+
+
+/* ------------------------------------------------------------------
+   5. Styles + page wiring.
+   ------------------------------------------------------------------ */
+/* ---- theme system: presets + full RGB customisation -------------------- */
+const STYLES = {
+  Default:{a:'#5e73ff',bg:'#101010',sec:'#1b1b1b',el:'#222222',elH:'#2a2a2a'},
+  Ocean:{a:'#2fb8d0',bg:'#0c1116',sec:'#131c22',el:'#1a262e',elH:'#22323c'},
+  Orange:{a:'#ff9f43',bg:'#12100d',sec:'#1c1813',el:'#251f18',elH:'#2f271d'},
+  Red:{a:'#ff5b5b',bg:'#120d0d',sec:'#1c1414',el:'#251a1a',elH:'#2f2020'},
+  Peach:{a:'#ffb4a2',bg:'#141112',sec:'#1e191a',el:'#282121',elH:'#332a2a'},
+  Mint:{a:'#57d9a3',bg:'#0d1210',sec:'#141c18',el:'#1a251f',elH:'#22302a'},
+  Violet:{a:'#b177ff',bg:'#110e14',sec:'#191521',el:'#211a2b',elH:'#2a2236'},
+  Gold:{a:'#e6c15a',bg:'#12110d',sec:'#1c1a13',el:'#252218',elH:'#2f2b1d'},
+  Mono:{a:'#e6e6e6',bg:'#0e0e0e',sec:'#191919',el:'#202020',elH:'#282828'},
+};
+const SLOTS = [
+  {key:'a',  label:'Accent',   role:'accent / selection'},
+  {key:'bg', label:'Window',   role:'window background'},
+  {key:'sec',label:'Sidebar',  role:'tab strip'},
+  {key:'el', label:'Element',  role:'buttons, toggles, textboxes'},
+  {key:'elH',label:'Element Hover', role:'hover state'},
+];
+
+function hexToRgb(hex){
+  const m = /^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.exec(String(hex).trim());
+  if (!m) return [0, 0, 0];
+  let h = m[1];
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+}
+function rgbToHex(r, g, b){
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return '#' + f(r) + f(g) + f(b);
+}
+function mix(hex, other, t){
+  const a = hexToRgb(hex), b = hexToRgb(other);
+  return rgbToHex(a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t);
+}
+function luminance(hex){
+  const c = hexToRgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); });
+  return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2];
+}
+function contrast(a, b){ const x = luminance(a), y = luminance(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); }
+
+/* Build the five VLib colours from a single accent + dark base. */
+function deriveTheme(accentHex, baseHex, contrastMode){
+  const accent = accentHex;
+  const base = baseHex;
+  const step = mix(base, '#ffffff', contrastMode === 'light' ? 0.16 : 0.09);
+  return {
+    a: accent,
+    bg: base,
+    sec: mix(base, '#ffffff', contrastMode === 'light' ? 0.10 : 0.045),
+    el: step,
+    elH: mix(base, '#ffffff', contrastMode === 'light' ? 0.24 : 0.15),
+  };
+}
+const state = {model:null, tab:null, mode:'mas', source:null, custom:null, contrast:'dark'};
+state.custom = deriveTheme(STYLES.Default.a, STYLES.Default.bg, 'dark');
+function currentTheme(doc){
+  const sel = doc.getElementById('style').value;
+  if (sel === 'Custom') return state.custom;
+  return STYLES[sel] || STYLES.Default;
+}
+function paint(doc){
+  const t = currentTheme(doc);
+  const win = doc.getElementById('win');
+  win.style.setProperty('--accent', t.a);
+  win.style.setProperty('--bg', t.bg);
+  win.style.setProperty('--sec', t.sec);
+  win.style.setProperty('--el', t.el);
+  win.style.setProperty('--elH', t.elH);
+  win.style.setProperty('--on-accent', contrast(t.a, '#ffffff') > contrast(t.a, '#000000') ? '#ffffff' : '#101010');
+  const box = doc.getElementById('themebox');
+  if (box) box.classList.toggle('open', doc.getElementById('style').value === 'Custom');
+  paintGraph(doc, t);
+}
+/* ---- RGB wheel + shade ramp ------------------------------------------ */
+const pick = {slot:'a', h:0, s:0, light:0};
+function activeColor(){ return state.custom[pick.slot] || '#000000'; }
+function syncPickFromSlot(){
+  const [r, g, b] = hexToRgb(activeColor());
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  pick.light = max / 255;
+  pick.s = max === 0 ? 0 : (max - min) / max;
+  if (max === min) pick.h = 0;
+  else if (max === r) pick.h = ((g - b) / (max - min) + 6) % 6;
+  else if (max === g) pick.h = (b - r) / (max - min) + 2;
+  else pick.h = (r - g) / (max - min) + 4;
+  pick.h *= 60;
+}
+function hslToHex(h, s, l){
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2*l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let rgb;
+  if (h < 60) rgb = [c, x, 0];
+  else if (h < 120) rgb = [x, c, 0];
+  else if (h < 180) rgb = [0, c, x];
+  else if (h < 240) rgb = [0, x, c];
+  else if (h < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  return rgbToHex((rgb[0]+m)*255, (rgb[1]+m)*255, (rgb[2]+m)*255);
+}
+function paintGraph(doc, theme){
+  const cv = doc.getElementById('rgbgraph');
+  if (!cv || !cv.getContext) return;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height, R = W / 2 - 3;
+  ctx.clearRect(0, 0, W, H);
+  // hue/saturation disc, lightness per ring
+  for (let y = 0; y < H; y += 2){
+    for (let x = 0; x < W; x += 2){
+      const dx = x - W/2, dy = y - H/2;
+      const d = Math.sqrt(dx*dx + dy*dy);
+      if (d > R) continue;
+      const hue = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+      const sat = d / R;
+      ctx.fillStyle = hslToHex(hue, sat, 0.5);
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  // selection marker
+  const rad = pick.h * Math.PI / 180;
+  const px = W/2 + Math.cos(rad) * pick.s * R;
+  const py = H/2 + Math.sin(rad) * pick.s * R;
+  ctx.beginPath();
+  ctx.arc(px, py, 6, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1.5; ctx.stroke();
+  // accent swatch in the corner
+  ctx.fillStyle = theme.a;
+  ctx.beginPath(); ctx.arc(W - 18, 18, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
+  const info = doc.getElementById('pickinfo');
+  if (info){
+    const [r, g, b] = hexToRgb(activeColor());
+    info.innerHTML = '<b>' + esc(SLOTS.find(s => s.key === pick.slot).label) + '</b> ' + activeColor() + '<br>rgb(' + r + ', ' + g + ', ' + b + ')' +
+      '<br>hsl(' + Math.round(pick.h) + ', ' + Math.round(pick.s*100) + '%, ' + Math.round(pick.light*100) + '%)';
+  }
+  const ramp = doc.getElementById('rampwrap');
+  if (ramp){
+    ramp.firstElementChild.style.background = 'linear-gradient(90deg, #000, ' + hslToHex(pick.h, pick.s, 0.5) + ', #fff)';
+    ramp.firstElementChild.style.left = (pick.light * 100) + '%';
+  }
+  const slots = doc.getElementById('slots');
+  if (slots && !slots.children.length){
+    slots.innerHTML = SLOTS.map(s => '<button data-slot="' + s.key + '"><i></i>' + esc(s.label) + '</button>').join('');
+    slots.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { pick.slot = b.dataset.slot; syncPickFromSlot(); syncInputs(doc); paint(doc); }));
+  }
+  if (slots) slots.querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', b.dataset.slot === pick.slot);
+    const swatch = b.querySelector('i');
+    if (swatch) swatch.style.background = state.custom[b.dataset.slot] || '#000';
+  });
+}
+function syncInputs(doc){
+  const cur = hexToRgb(activeColor());
+  ['r','g','b'].forEach((k, idx) => { const el = doc.getElementById('t-' + k); if (el && !el.matches(':focus')) el.value = cur[idx]; });
+  SLOTS.forEach(s => { const el = doc.getElementById('t-' + s.key); if (el) el.value = state.custom[s.key]; });
+}
+function applySlot(doc){
+  state.custom[pick.slot] = hslToHex(pick.h, pick.s, pick.light);
+  // keep derived companions in step unless the user pinned them
+  syncInputs(doc);
+  const sel = doc.getElementById('style');
+  if (sel.value !== 'Custom') sel.value = 'Custom';
+  paint(doc);
+}
+function iconFor(name){
+  const map = {
+    'eye': '\u25CF', 'bar-chart-3': '\u25A4', 'box': '\u25A3', 'code': '\u2318',
+    'file-text': '\u2261', 'settings': '\u2699', 'scroll-text': '\u2630', 'users': '\u263A',
+    'circle': '\u25CB'
+  };
+  return map[name] || '\u25CB';
+}
+
+function tabsForMode(){
+  if (!state.model) return [];
+  return state.mode === 'mas' ? state.model.masTabs : state.model.otherTabs;
+}
+function widgetsOf(tab){
+  const model = state.model;
+  const kinds = ['Label','Button','Toggle','Textbox','Dropdown'];
+  const list = [];
+  for (const kind of kinds){
+    for (const w of model.widgetsFor(tab.var, kind)){
+      if (w.start > tab.start) list.push(w);
+    }
+  }
+  return list.sort((a, b) => a.start - b.start);
+}
+function build(doc){
+  const model = state.model;
+  if (!model) return;
+  doc.getElementById('wintitle').textContent = model.title || 'MAS Code Interpreter';
+  const list = tabsForMode();
+  const holder = doc.getElementById('tabs');
+  holder.innerHTML = list.map((t, i) =>
+    '<div class="tab' + (state.tab === t.name ? ' active' : '') + '" data-i="' + i + '"><span class="ic">' + esc(iconFor(t.icon)) + '</span>' + esc(t.name) + '</div>'
+  ).join('');
+  holder.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => {
+    state.tab = list[Number(el.dataset.i)].name; build(doc);
+  }));
+  const tab = list.find(t => t.name === state.tab) || list[0];
+  if (!tab){ doc.getElementById('content').innerHTML = '<div class="row plain">This build creates no tabs.</div>'; return; }
+  state.tab = tab.name;
+  const widgets = widgetsOf(tab);
+  doc.getElementById('content').innerHTML = widgets.length
+    ? widgets.map(w => renderWidget(w)).join('')
+    : '<div class="row plain">No controls found under <code>' + esc(tab.var) + '</code>.</div>';
+}
+async function run(doc){
+  const status = doc.getElementById('status');
+  const url = doc.getElementById('src').value.trim();
+  status.textContent = 'Fetching ' + url + ' …';
+  try {
+    const res = await fetch(url, {cache:'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    status.innerHTML = '<b>' + text.length.toLocaleString() + '</b> bytes, <b>' + text.split('\n').length.toLocaleString() + '</b> lines parsed';
+    state.model = extractModel(text);
+    state.source = text;
+    const mas = state.model.masTabs.length, other = state.model.otherTabs.length;
+    status.innerHTML += ' &nbsp;·&nbsp; <b>' + mas + '</b> Make a Server! tabs, <b>' + other + '</b> other-game tabs';
+    if (!mas && other) state.mode = 'other';
+    state.tab = null;
+    build(doc);
+  } catch (e){
+    status.innerHTML = '<span class="err">Could not parse: ' + esc(e.message) + '</span>';
+  }
+}
+const doc = document;
+doc.getElementById('load').addEventListener('click', () => run(doc));
+doc.getElementById('style').addEventListener('change', () => paint(doc));
+doc.getElementById('mode').addEventListener('change', (e) => { state.mode = e.target.value; const list = tabsForMode(); state.tab = list.length ? list[0].name : null; build(doc); });
+doc.getElementById('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const text = await f.text();
+  doc.getElementById('src').value = f.name;
+  doc.getElementById('status').innerHTML = '<b>' + text.length.toLocaleString() + '</b> bytes from ' + esc(f.name);
+  state.model = extractModel(text);
+  state.tab = null;
+  build(doc);
+});
+paint(doc);
+run(doc);
+/* ---- theme panel wiring ---------------------------------------------- */
+SLOTS.forEach(s => {
+  const el = document.getElementById('t-' + s.key);
+  if (!el) return;
+  el.addEventListener('input', () => {
+    state.custom[s.key] = el.value;
+    if (s.key === 'a' || s.key === 'bg'){
+      const d = deriveTheme(s.key === 'a' ? el.value : state.custom.a, s.key === 'bg' ? el.value : state.custom.bg, document.getElementById('t-mode').value);
+      if (s.key === 'bg'){ state.custom.sec = d.sec; state.custom.el = d.el; state.custom.elH = d.elH; }
+      else { state.custom.a = d.a; }
+      syncInputs(document);
+    }
+    document.getElementById('style').value = 'Custom';
+    pick.slot = s.key; syncPickFromSlot();
+    paint(document);
+  });
+});
+['r','g','b'].forEach((k, idx) => {
+  const el = document.getElementById('t-' + k);
+  if (!el) return;
+  el.addEventListener('input', () => {
+    const rgb = ['r','g','b'].map(x => Number(document.getElementById('t-' + x).value) || 0);
+    state.custom[pick.slot] = rgbToHex(rgb[0], rgb[1], rgb[2]);
+    syncPickFromSlot();
+    document.getElementById('style').value = 'Custom';
+    syncInputs(document); paint(document);
+  });
+});
+document.getElementById('t-mode').addEventListener('change', () => {
+  const d = deriveTheme(state.custom.a, state.custom.bg, document.getElementById('t-mode').value);
+  Object.assign(state.custom, d);
+  syncInputs(document); paint(document);
+});
+(() => {
+  const cv = document.getElementById('rgbgraph');
+  if (!cv) return;
+  const hit = (ev) => {
+    const r = cv.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (cv.width / r.width);
+    const y = (ev.clientY - r.top) * (cv.height / r.height);
+    const dx = x - cv.width/2, dy = y - cv.height/2;
+    const R = cv.width/2 - 3;
+    pick.h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    pick.s = Math.min(1, Math.sqrt(dx*dx + dy*dy) / R);
+    applySlot(document);
+  };
+  let dragging = false;
+  cv.addEventListener('pointerdown', (e) => { dragging = true; hit(e); e.preventDefault(); });
+  window.addEventListener('pointermove', (e) => { if (dragging) hit(e); });
+  window.addEventListener('pointerup', () => { dragging = false; });
+  const ramp = document.getElementById('rampwrap');
+  if (ramp){
+    const setL = (ev) => {
+      const r = ramp.getBoundingClientRect();
+      pick.light = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+      applySlot(document);
+    };
+    let rdrag = false;
+    ramp.addEventListener('pointerdown', (e) => { rdrag = true; setL(e); e.preventDefault(); });
+    window.addEventListener('pointermove', (e) => { if (rdrag) setL(e); });
+    window.addEventListener('pointerup', () => { rdrag = false; });
+  }
+  document.getElementById('tsave').addEventListener('click', () => {
+    const t = state.custom;
+    const code = 'local Theme = {\n' + SLOTS.map(s => '  ' + s.key + ' = Color3.fromHex("' + t[s.key] + '")').join(',\n') + '\n}';
+    navigator.clipboard && navigator.clipboard.writeText(code);
+    const info = document.getElementById('pickinfo');
+    if (info) info.textContent = 'Copied Luau theme to clipboard';
+  });
+});
+paint(document);
+syncPickFromSlot();
+</script>
+</body>
+</html>

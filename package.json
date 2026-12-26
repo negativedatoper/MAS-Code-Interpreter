@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "luau-parser": "^1.1.0"
+  },
+  "scripts": {
+    "mcp": "node mcp-server.js",
+    "mcp:install": "node tools/install-mcp.js",
+    "agent": "node agent/mas-agent.mjs"
+  }
+}

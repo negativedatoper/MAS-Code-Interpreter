@@ -1,0 +1,81 @@
+local function applyUiStyle(name)
+    local style = UI_STYLES[name] and name or "Default"
+    local palette = UI_STYLES[style]
+    settings.uiStyle = style
+    local theme = VLib and VLib.Theme
+    if not theme then
+        return style
+    end
+    -- Remembered once, before the first style rewrites them, so Default is exact.
+    if not uiStyleApplied and next(uiBaseTheme) == nil then
+        for _, key in ipairs(UI_STYLE_KEYS) do
+            if type(theme[key]) == "Color3" then
+                uiBaseTheme[key] = theme[key]
+            end
+        end
+        for key, value in pairs(EditorTheme or {}) do
+            if type(value) == "Color3" then
+                uiBaseEditor[key] = value
+            end
+        end
+    end
+    -- Default inherits the library palette; every other style overrides it.
+    local source = (style == "Default") and uiBaseTheme or palette
+    for _, key in ipairs(UI_STYLE_KEYS) do
+        if type(source[key]) == "Color3" then
+            theme[key] = source[key]
+        end
+    end
+    -- Shades the editor needs but the library has no slot for.
+    theme.AccentHover = shadeColor(theme.Accent, 0.09) or theme.ElementHover
+    theme.AccentGlow = shadeColor(theme.Accent, 0.2) or theme.Accent
+
+    if EditorTheme then
+        local editorSource = (style == "Default") and uiBaseEditor or {
+            PanelBg = theme.Background,
+            PanelSoft = theme.Secondary,
+            EditorBg = theme.Background,
+            SidebarBg = theme.Secondary,
+            GutterBg = theme.Secondary,
+            Element = theme.Element,
+            ElementHover = theme.ElementHover,
+            Border = theme.Stroke,
+            Text = theme.Text,
+            Muted = theme.SubText,
+            Accent = theme.Accent,
+        }
+        for key, value in pairs(editorSource) do
+            if type(value) == "Color3" then
+                EditorTheme[key] = value
+            end
+        end
+    end
+
+    local gui = Window.Instance
+    if gui then
+        -- The window tags the colours it baked in with attributes, so only those
+        -- elements are rewritten; runtime colours (status text, warnings) stay.
+        for _, descendant in ipairs(gui:GetDescendants()) do
+            local elementColor = descendant:GetAttribute("ElementColor")
+            if type(elementColor) == "string" and type(theme[elementColor]) == "Color3" then
+                descendant.BackgroundColor3 = theme[elementColor]
+            end
+            local strokeColor = descendant:GetAttribute("StrokeColor")
+            if type(strokeColor) == "string" and type(theme[strokeColor]) == "Color3" then
+                local line = descendant:FindFirstChild("UIStroke")
+                if line and line:IsA("UIStroke") then
+                    line.Color = theme[strokeColor]
+                end
+            end
+        end
+        if type(VLib.UpdateTheme) == "function" then
+            pcall(VLib.UpdateTheme, theme)
+        end
+        -- The editor keeps its palette in EditorTheme and relayouts on demand.
+        if type(EditorTheme.repaint) == "function" then
+            pcall(EditorTheme.repaint)
+        end
+    end
+    uiStyleApplied = true
+    return style
+end

@@ -1,0 +1,202 @@
+
+-- ==========================================================================
+-- UI styles
+--
+-- The whole window is painted from VLib.Theme, so a style is just a palette:
+-- change the accent (and the greys around it) and every tab, toggle, text box,
+-- drawn tab icon, build marker and editor surface follows. The editor keeps its
+-- own greys, so the ones it reads from this table are re-applied live too.
+-- Styles are picked in Settings -> UI style and stored with the settings.
+-- ==========================================================================
+local UI_STYLES = {
+    Default = { label = "Default (blue)" },
+    Ocean = {
+        label = "Ocean (blue)",
+        Accent = Color3.fromRGB(64, 156, 255),
+        Background = Color3.fromRGB(14, 18, 22),
+        Secondary = Color3.fromRGB(24, 31, 38),
+        Element = Color3.fromRGB(31, 40, 49),
+        ElementHover = Color3.fromRGB(40, 51, 62),
+        Off = Color3.fromRGB(51, 61, 72),
+        Stroke = Color3.fromRGB(68, 82, 96),
+        Text = Color3.fromRGB(238, 245, 252),
+        SubText = Color3.fromRGB(168, 184, 200),
+    },
+    Orange = {
+        label = "Orange",
+        Accent = Color3.fromRGB(255, 150, 61),
+        Background = Color3.fromRGB(20, 16, 13),
+        Secondary = Color3.fromRGB(29, 23, 18),
+        Element = Color3.fromRGB(38, 30, 23),
+        ElementHover = Color3.fromRGB(49, 38, 29),
+        Off = Color3.fromRGB(59, 47, 36),
+        Stroke = Color3.fromRGB(78, 62, 47),
+        Text = Color3.fromRGB(255, 247, 240),
+        SubText = Color3.fromRGB(199, 182, 167),
+    },
+        Red = {
+        label = "Red",
+        Accent = Color3.fromRGB(242, 74, 74),
+        AccentText = Color3.fromRGB(255, 255, 255),
+        Background = Color3.fromRGB(20, 13, 13),
+        Secondary = Color3.fromRGB(30, 18, 18),
+        Element = Color3.fromRGB(38, 25, 25),
+        ElementHover = Color3.fromRGB(49, 32, 32),
+        Off = Color3.fromRGB(58, 39, 39),
+        Stroke = Color3.fromRGB(78, 52, 52),
+        Text = Color3.fromRGB(255, 243, 243),
+        SubText = Color3.fromRGB(198, 170, 170),
+    },
+    Peach = {
+        label = "Peach",
+        Accent = Color3.fromRGB(255, 160, 143),
+        AccentText = Color3.fromRGB(40, 20, 17),
+        Background = Color3.fromRGB(22, 17, 16),
+        Secondary = Color3.fromRGB(33, 25, 24),
+        Element = Color3.fromRGB(42, 32, 30),
+        ElementHover = Color3.fromRGB(54, 41, 38),
+        Off = Color3.fromRGB(64, 50, 47),
+        Stroke = Color3.fromRGB(86, 68, 64),
+        Text = Color3.fromRGB(255, 246, 243),
+        SubText = Color3.fromRGB(206, 185, 180),
+    },
+    Mint = {
+        label = "Mint",
+        Accent = Color3.fromRGB(89, 222, 186),
+        AccentText = Color3.fromRGB(16, 36, 30),
+        Background = Color3.fromRGB(13, 19, 17),
+        Secondary = Color3.fromRGB(20, 29, 26),
+        Element = Color3.fromRGB(26, 38, 34),
+        ElementHover = Color3.fromRGB(34, 49, 44),
+        Off = Color3.fromRGB(44, 60, 54),
+        Stroke = Color3.fromRGB(58, 79, 71),
+        Text = Color3.fromRGB(240, 250, 247),
+        SubText = Color3.fromRGB(164, 188, 180),
+    },
+    Violet = {
+        label = "Violet",
+        Accent = Color3.fromRGB(167, 139, 250),
+        Background = Color3.fromRGB(17, 15, 23),
+        Secondary = Color3.fromRGB(26, 23, 34),
+        Element = Color3.fromRGB(34, 30, 44),
+        ElementHover = Color3.fromRGB(44, 39, 57),
+        Off = Color3.fromRGB(54, 48, 69),
+        Stroke = Color3.fromRGB(71, 63, 90),
+        Text = Color3.fromRGB(246, 243, 255),
+        SubText = Color3.fromRGB(185, 177, 206),
+    },
+    Gold = {
+        label = "Gold",
+        Accent = Color3.fromRGB(230, 191, 79),
+        AccentText = Color3.fromRGB(36, 27, 6),
+        Background = Color3.fromRGB(19, 17, 13),
+        Secondary = Color3.fromRGB(28, 25, 19),
+        Element = Color3.fromRGB(36, 32, 24),
+        ElementHover = Color3.fromRGB(46, 41, 31),
+        Off = Color3.fromRGB(56, 50, 38),
+        Stroke = Color3.fromRGB(74, 66, 50),
+        Text = Color3.fromRGB(252, 249, 240),
+        SubText = Color3.fromRGB(192, 184, 164),
+    },
+    Mono = {
+        label = "Mono",
+        Accent = Color3.fromRGB(214, 214, 214),
+        AccentText = Color3.fromRGB(16, 16, 16),
+        Background = Color3.fromRGB(16, 16, 16),
+        Secondary = Color3.fromRGB(25, 25, 25),
+        Element = Color3.fromRGB(33, 33, 33),
+        ElementHover = Color3.fromRGB(42, 42, 42),
+        Off = Color3.fromRGB(52, 52, 52),
+        Stroke = Color3.fromRGB(70, 70, 70),
+        Text = Color3.fromRGB(245, 245, 245),
+        SubText = Color3.fromRGB(170, 170, 170),
+    },
+}
+local UI_STYLE_ORDER = { "Default", "Ocean", "Orange", "Red", "Peach", "Mint", "Violet", "Gold", "Mono" }
+local UI_STYLE_KEYS = {
+    "Accent", "AccentText", "Background", "Secondary", "Element",
+    "ElementHover", "Off", "Stroke", "Text", "SubText",
+}
+-- What the default palette was before any style was applied, so Default can be
+-- restored exactly (VLib builds its theme from these values).
+local uiDefaultTheme = {}
+local uiDefaultEditor = {}
+if VLib and VLib.Theme then
+    for _, key in ipairs(UI_STYLE_KEYS) do
+        if type(VLib.Theme[key]) == "Color3" then
+            uiDefaultTheme[key] = VLib.Theme[key]
+        end
+    end
+end
+if EditorTheme then
+    for _, key in ipairs({ "PanelBg", "PanelSoft", "EditorBg", "SidebarBg", "GutterBg", "Element", "ElementHover", "Border", "Text", "Muted", "Faint", "Accent" }) do
+        if type(EditorTheme[key]) == "Color3" then
+            uiDefaultEditor[key] = EditorTheme[key]
+        end
+    end
+end
+
+-- A hover/accent shade one step lighter than the accent, so a red style hover
+-- does not flash blue.
+local function shadeColor(color, amount)
+    if type(color) ~= "Color3" then
+        return nil
+    end
+    return Color3.new(
+        math.clamp(color.R + amount, 0, 1),
+        math.clamp(color.G + amount, 0, 1),
+        math.clamp(color.B + amount, 0, 1)
+    )
+end
+
+local function applyUiStyle(name)
+    local style = UI_STYLES[name] and name or "Default"
+    local palette = UI_STYLES[style]
+    settings.uiStyle = style
+    if VLib and VLib.Theme then
+        -- Default inherits the library palette; every other style overrides it.
+        local source = style == "Default" and uiDefaultTheme or palette
+        for _, key in ipairs(UI_STYLE_KEYS) do
+            if type(source[key]) == "Color3" then
+                VLib.Theme[key] = source[key]
+            end
+        end
+        -- Elements were built with the old colours already baked in.
+        local gui = Window.Instance
+        if gui then
+            -- The accent every tab label/icon and toggle track reads live.
+            for _, descendant in ipairs(gui:GetDescendants()) do
+                if descendant:IsA("GuiObject") then
+                    if descendant.Name == "TabIcon" or descendant.Name == "Caret" then
+                        descendant.TextColor3 = VLib.Theme.Accent
+                    end
+                end
+            end
+        end
+    end
+    if EditorTheme and type(palette) == "table" then
+        local source = style == "Default" and uiDefaultEditor or {
+            PanelBg = VLib.Theme.Background,
+            PanelSoft = VLib.Theme.Secondary,
+            EditorBg = VLib.Theme.Background,
+            SidebarBg = VLib.Theme.Secondary,
+            GutterBg = VLib.Theme.Secondary,
+            Element = VLib.Theme.Element,
+            ElementHover = VLib.Theme.ElementHover,
+            Border = VLib.Theme.Stroke,
+            Text = VLib.Theme.Text,
+            Muted = VLib.Theme.SubText,
+            Accent = VLib.Theme.Accent,
+        }
+        for key, value in pairs(source) do
+            if not EditorTheme.defaults then
+                EditorTheme.defaults = {}
+            end
+            EditorTheme.defaults[key] = EditorTheme.defaults[key] or EditorTheme[key]
+            if type(value) == "Color3" then
+                EditorTheme[key] = value
+            end
+        end
+    end
+    return style
+end

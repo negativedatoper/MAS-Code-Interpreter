@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#0b0d11;font:11px monospace;color:#8a94a3}
+.wrap{display:flex;gap:28px;padding:18px}
+.box{width:520px}
+h3{font:600 12px sans-serif;color:#c9d1d9;margin:0 0 8px}
+.stage{position:relative;height:560px;border:1px solid #242a33;background:#0a0c0f}
+.abs{position:absolute;box-sizing:border-box}
+.lbl{position:absolute;font:9px monospace;color:#6b7a8f;white-space:nowrap}
+</style></head><body>
+<div class="wrap">
+  <div class="box"><h3>Before — fixed 520px panel</h3><div class="stage" id="a"></div></div>
+  <div class="box"><h3>After — auto height + console</h3><div class="stage" id="b"></div></div>
+</div>
+<script>
+const BORDER="rgba(36,42,51,1)", PANEL="#0a0c0f";
+function el(parent,{x,y,w,h,bg,border,label,dashed}){
+  const d=document.createElement("div");
+  d.className="abs"; d.style.left=x+"px"; d.style.top=y+"px";
+  d.style.width=w+"px"; d.style.height=h+"px";
+  d.style.background=bg||"transparent";
+  if(border) d.style.border="1px solid "+(dashed?"#7a4b4b":BORDER);
+  if(dashed) d.style.background="repeating-linear-gradient(45deg,rgba(255,118,118,.07) 0 6px,transparent 6px 12px)";
+  parent.appendChild(d);
+  if(label){const l=document.createElement("div");l.className="lbl";
+    l.style.left=x+"px";l.style.top=(y+h/2-5)+"px";l.style.width=w+"px";l.style.textAlign="center";
+    l.textContent=label;parent.appendChild(l);}
+  return d;
+}
+// BEFORE: panel 520 tall; body 1,-88 => 432 tall starting at 66 => ends at 498
+const A=document.getElementById("a");
+el(A,{x:10,y:10,w:500,h:520,border:true,bg:PANEL});
+el(A,{x:16,y:16,w:488,h:26,bg:"#0f1216",label:"tabs 34"});
+el(A,{x:16,y:50,w:488,h:24,bg:"#0f1216",label:"breadcrumb 32"});
+el(A,{x:16,y:82,w:480,h:432,bg:"#080a0d",label:"body 1,-88 (ends y=498)"});
+el(A,{x:20,y:90,w:176,h:410,bg:"#0b0d11",label:"files"});
+el(A,{x:204,y:90,w:288,h:410,bg:"#080a0d",label:"editor"});
+el(A,{x:16,y:522,w:488,h:22,bg:"#0f1216",label:"status 22"});
+// dead band: from y=82+432=514 to status top y=520 -> tiny; the real gap is that
+// panel page is taller than 520, drawn below
+el(A,{x:10,y:530,w:500,h:60,dashed:true,label:"empty space under the panel (dead)"});
+
+// AFTER: panel auto height = 66 + body + console(148) + status(22) = 236 + body
+const B=document.getElementById("b");
+const CONSOLE=148, bodyH=432-88; // body shrinks by console height
+el(B,{x:10,y:10,w:500,h:10+66+bodyH+CONSOLE+22,border:true,bg:PANEL});
+el(B,{x:16,y:16,w:488,h:26,bg:"#0f1216",label:"tabs 34"});
+el(B,{x:16,y:50,w:488,h:24,bg:"#0f1216",label:"breadcrumb 32"});
+el(B,{x:16,y:82,w:480,h:bodyH,bg:"#080a0d",label:"body 1,-88-148"});
+el(B,{x:20,y:90,w:176,h:bodyH-16,bg:"#0b0d11",label:"files"});
+el(B,{x:204,y:90,w:288,h:bodyH-16,bg:"#080a0d",label:"editor"});
+const cy=82+bodyH;
+el(B,{x:16,y:cy,w:480,h:CONSOLE,bg:"#0d1014",border:true});
+el(B,{x:16,y:cy,w:480,h:22,bg:"#0d1014",label:"CONSOLE  ·  0 lines        Copy  Clear"});
+el(B,{x:26,y:cy+26,w:460,h:14,label:"print() output …",bg:"transparent"});
+el(B,{x:26,y:cy+42,w:460,h:14,label:"warn()",bg:"transparent"});
+el(B,{x:26,y:cy+58,w:460,h:14,label:"error",bg:"transparent"});
+el(B,{x:16,y:cy+CONSOLE,w:480,h:22,bg:"#0f1216",label:"status 22"});
+</script></body></html>

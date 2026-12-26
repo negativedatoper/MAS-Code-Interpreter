@@ -1,0 +1,5 @@
+From: http://raw.githubusercontent.com/.../main.lua
+Notes:
+Old executable that cannot open on today's Android: it opens fine on a laptop, and the executor
+also does not accept the "Load" tap on my Samsung Galaxy Powered by Android. This is the older
+executable copy for older or more complete operation with the tablet.

@@ -4,7 +4,7 @@
 
 Created in DeepAI Code.
 
-Current release: v8 (final, end of v8).
+Current release: v9 (MCP).
 
 An executor-only companion for *Make a Server!*. It reads the logic blocks the
 game builds in your workspace, labels them, draws their wires, and can export or
@@ -20,10 +20,11 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 ## Where it runs
 
 - **Inside Make a Server!** (universe `5933739102`, root place `17341382599`) you
-  get the full window: Main, Stats, Model, Validate, Scripts, Editor, Settings,
-  Users, Players, Server, Crashing and Update Log.
-- **Any other game** gets **Export**, **Scripts**, **Editor**, **Users**,
-  **Players** and **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
+  get the full window: Main, Stats, Model, Validate, Scripts, Editor,
+  Rich Text, Snippets, Chat, Settings, Users, Players, Server, Crashing and
+  Update Log.
+- **Any other game** gets **Export**, **Scripts**, **Editor**, **Rich Text**,
+  **Snippets**, **Chat**, **Users**, **Players** and **Update Log** tabs. Nothing is scanned, no billboards or wires are created, and the logic
   graph and model importing do not exist there — there is no build remote to
   import into, so the export tab dumps the place to a JSON or RBXM file you can
   carry into Make a Server!.
@@ -315,6 +316,183 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
   to move the strip, or click it to expand back to the size and place you left
   it. The editor relays out as you resize.
 
+- **Find** in the sidebar, or **Ctrl+F** while the code pane is focused, opens a
+  find bar over the code pane. It searches the active file case-insensitively,
+  selects each match and scrolls it into view; **Prev** / **Next** step through
+  the matches, and Enter in the find box jumps to the next one. **Replace**
+  replaces the current match or the next one, **Replace All** replaces every
+  match at once, and Escape (or **×**) closes the bar.
+- Readability: code text is 15 px instead of 14 px, line numbers and comments
+  use brighter colours, and a faint band marks the current line while the code
+  pane is focused. The caret, selection bands and mouse mapping use the same
+  measured text metrics as the coloured glyphs, so they stay aligned.
+- Editor drafts: unsaved buffers are written to `MAS_Code/editor-drafts.json`
+  1.5 seconds after a change and reopened the next time the script runs.
+  Settings -> **Keep Editor drafts between runs** turns it off.
+- Editor run history: **Run** and **Exec** save the code they ran (time, mode,
+  file and length) to `MAS_Code/editor-history.json`, newest first, up to 25
+  entries. `MASCodeEditor.history()` returns the list and
+  `MASCodeEditor.clearHistory()` empties it.
+
+## Snippets tab
+
+`MAS_Code/editor-snippets.json` holds named snippets. Type a name and code and
+press **Save snippet** (type `\n` in the code box for a line break). Pick one
+from **Saved snippets** to **Open snippet in Editor**, **Run snippet in
+Editor**, **Copy snippet code** or **Delete snippet**. Below that, **Recent
+runs** lists the last 10 Editor Run/Exec entries; **Open selected run in
+Editor** reopens one and **Clear run history** empties the list.
+- Server tab: press **Up** or **Down** in the Command box to recall commands
+  sent in this session, up to 30.
+
+## Chat tab
+
+- Shows every player's chat in this server, newest last, and keeps the last
+  200 lines (the label shows the newest 12).
+- Type in the **Message** box and press Enter (or **Send message**) to chat as
+  yourself. **Send gg**, **Send ez** and **Send nice** send a quick message.
+- Sending uses TextChatService `SendAsync` when that chat system is active,
+  and the legacy `SayMessageRequest` remote otherwise.
+- **Freeze chat log** pauses the display while new messages still collect;
+  **Copy chat log** copies every kept line; **Clear chat log** empties it.
+
+## MCP server (relay, zero install)
+
+The default path needs nothing on the PC and no site to visit: the setup is
+all in the script (MCP tab). The relay URL starts with `https://` because the
+relay host (Cloudflare) redirects plain `http://` to `https://`.
+`relay/worker.js` is a small public
+relay (Freebuff Sites Worker + D1) at
+`https://mas-mcp-relay-26elnb.freebuff.site`. The first time MAS Code
+Interpreter v9 runs, it makes its own random room key, saves it in settings,
+and connects out to `https://mas-mcp-relay-26elnb.freebuff.site/r/<room>` with
+the executor request function. Point any MCP client at
+`https://mas-mcp-relay-26elnb.freebuff.site/r/<room>/mcp` (MCP tab -> **Copy
+client config**). The relay serves the 21 MAS tools (`mas_get_version`,
+`mas_code_eval`, `mas_editor_*`, ...). The room key is the shared secret; use
+**New relay room key** in the MCP tab to replace it. The relay is built from
+`mcp-server.js` tools with `node _scratch/build-relay.mjs`; site id and URLs
+are in `relay/site.json`. **Use public relay** in the MCP tab turns it off.
+
+`mcp-server.js` stays as the local fallback and speaks the same protocol:
+Streamable HTTP (or `--stdio`). It
+puts the MAS APIs in front of any MCP client. It listens on a localhost port
+you choose (default `16385`, flag `--port` or `MAS_MCP_PORT`). The MAS script
+v9 connects to it by itself when executed; when no script client is connected,
+the server falls back to **roblox-executor-mcp** on
+`http://localhost:16384/mcp` (override with `--roblox-url` or
+`MAS_ROBLOX_MCP_URL`).
+
+**Local server over stdio:** let the MCP client start the server itself.
+No port to open, no server to launch by hand.
+
+```bash
+node tools/install-mcp.js
+# adds "mas-code-interpreter": node <path>/mcp-server.js --stdio to the MCP
+# client configs that already exist on this PC (Gemini CLI, GitHub Copilot,
+# Claude Code, Cursor, Codex, Claude Desktop).
+# --remove takes it out again, --dry-run only prints.
+```
+
+Manual entry for a stdio client:
+
+```json
+{"mcpServers":{"mas-code-interpreter":{"command":"node","args":["C:/path/to/mcp-server.js","--stdio"]}}}
+```
+
+`--stdio` still listens on the bridge port (default `16385`) when it is free,
+so the script connects to the client-started server by itself. If another copy
+already holds the port, the server keeps serving over stdio and uses the
+roblox-executor-mcp fallback (the MAS APIs are plain globals, so tools work
+there too).
+
+Background HTTP mode (optional):
+
+```bash
+node mcp-server.js --port 16385
+# then point an MCP client at http://127.0.0.1:16385/mcp
+```
+
+- **Script setup:** execute MAS Code Interpreter v9 in the Roblox client. It
+  connects to the MCP server by itself: open **Settings -> MCP bridge** and
+  check the toggle (on by default), and set the port box if you did not use
+  the default `16385`. The script long-polls
+  `http://127.0.0.1:<port>/client/poll` with the executor `request`,
+  `http_request` or `syn.request` function, runs the queued Luau call with the
+  MAS globals, and posts the result back to `/client/result`. The Settings tab
+  shows the live bridge status (connecting, connected, waiting, off).
+- **roblox-executor-mcp fallback:** when no script client is connected, the
+  server falls back to **roblox-executor-mcp** on `http://localhost:16384/mcp`
+  (override with `--roblox-url` or `MAS_ROBLOX_MCP_URL`). The `roblox_*` tools
+  always use that server. The MCP server binds to `127.0.0.1` only.
+  `GET /health` reports the port, bridge URL, `scriptClients` list and tool
+  count.
+- **MAS tools:** `mas_get_version`, `mas_is_mas`, `mas_get_join_code`,
+  `mas_get_place_info`, `mas_get_players`, `mas_get_presence`, `mas_get_rank`,
+  `mas_is_ranked`, `mas_is_admin`, `mas_execute_command`,
+  `mas_stop_client_reading`, `mas_local_require`, `mas_code_eval`, and the
+  editor controls `mas_editor_get_text`, `mas_editor_set_text`,
+  `mas_editor_select`, `mas_editor_run`, `mas_editor_exec`, `mas_editor_focus`,
+  `mas_editor_blur` and `mas_editor_refresh`. Each tool returns JSON text; a
+  Luau error comes back as an error message, not a crash. Every tool accepts
+  an optional `clientId` to pick one client from roblox-executor-mcp.
+- **roblox-executor-mcp tools:** `roblox_list_clients`,
+  `roblox_set_active_client`, `roblox_get_data`, `roblox_execute` and
+  `roblox_console_output` proxy the matching roblox-executor-mcp tools.
+- Options: `--port`, `--roblox-url`, `--client-id` (default clientId for
+  every call; env `MAS_ROBLOX_CLIENT_ID`), `--thread-context` (default 8; env
+  `MAS_ROBLOX_THREAD_CONTEXT`), `--timeout` (ms for one roblox-executor-mcp
+  request, default 60000; env `MAS_ROBLOX_TIMEOUT_MS`), `--poll-wait` (ms one
+  script long poll waits, default 10000; env `MAS_MCP_POLL_WAIT_MS`) and
+  `--command-timeout` (ms a tool call waits for the script, default 30000; env
+  `MAS_MCP_COMMAND_TIMEOUT_MS`). `node mcp-server.js --help` prints the full
+  list.
+- MAS tools prefer a connected script client. Without one they use the
+  roblox-executor-mcp Streamable HTTP protocol: `initialize` /
+  `notifications/initialized`, `mcp-session-id`, then `tools/call` for
+  `get-data-by-code` and `execute`; JSON and SSE replies are both handled and
+  the session is re-initialized once when it expires.
+- Event hooks (`onJoin`, `onLeave`, `onSpawn`, `onDeath`, `onChat`, `onTouch`,
+  `onPrompt`) are callbacks inside the client and are not MCP tools; use
+  `mas_code_eval` when you need to register one.
+
+## AI agent (bring your own API key)
+
+`agent/mas-agent.mjs` is a small Node runner (Node 18+, no dependencies) that
+puts a model in a tool loop over the relay. Each person enters their own API
+key; nothing is shared and nothing is sent anywhere except the provider they
+pick and their own relay room.
+
+```bash
+node agent/mas-agent.mjs --setup        # pick provider, type key hidden, paste relay URL or room key
+node agent/mas-agent.mjs "list the players and their ranks"
+node agent/mas-agent.mjs --help         # flags and env vars
+```
+
+- **Key entry:** the key is typed hidden (no echo) and saved to
+  `agent/keys.local.json` (mode `0600`, listed in `.gitignore`). Running the
+  agent without a saved key in a terminal starts `--setup` by itself. The key is
+  never printed, and error text is redacted.
+- **Providers:** `anthropic` (default, `claude-sonnet-4-5`), `openai`
+  (`gpt-4o-mini`), `openrouter`, `groq`, `deepseek`, `ollama` (local, no key) and
+  `custom` (any OpenAI-compatible base URL). Pick with `--provider`, override the
+  model with `--model`.
+- **Env vars for headless runs:** `MAS_AGENT_API_KEY` (or the provider's own
+  `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`,
+  `DEEPSEEK_API_KEY`), `MAS_AGENT_PROVIDER`, `MAS_AGENT_MODEL`,
+  `MAS_AGENT_BASE_URL`, `MAS_RELAY_URL` (full `https://host/r/<room>`) or
+  `MAS_MCP_ROOM` (room key). Env vars override the saved file.
+- **Relay input:** paste either the full relay URL or just the room key; a bare
+  key uses `https://mas-mcp-relay-26elnb.freebuff.site/r/<key>`. Get the URL from
+  the script's MCP tab -> **Copy client config**.
+- **Loop:** the runner lists the relay's tools, sends them to the model, runs
+  each tool call through `/r/<room>/mcp`, feeds the result back, and stops when
+  the model answers without a tool call or after `--max-steps` (default 12).
+  Progress goes to stderr, the final answer to stdout.
+- The agent can call `mas_code_eval`, so it runs Luau in your client. Use one
+  agent per room and give it narrow goals.
+- `node _scratch/agent-test.mjs` checks both provider loops against a local mock.
+
 ## Crashing tab
 
 - One button, **Crash server**. It is enabled only when you hold btools (a
@@ -393,6 +571,21 @@ does not fetch VLib at startup; Xeno 1.3.65 is what it is tested on.
 
 ## Users tab
 
+- **All documented users** (second sub-tab) is cloud based and read-only.
+  The whole list lives in one free [MantleDB](https://mantledb.sh) JSON entry
+  (`https://mantledb.sh/v2/mas-code-interpreter-doc-6b1e4d9a/users`) marked
+  `public_read`, so every copy of the script reads it without a key. The write
+  key is not in the script: a copy cannot change the shared list. Only the
+  owner's `node tools/publish-users.js` writes the entry; it merges the cloud
+  copy and the relay history and reads the key from `MANTLEDB-KEY.txt`.
+  **Refresh** reads the cloud copy and the relay history and saves the local
+  `MAS_Code_Interpreter_documented_users.json` cache. If the cloud cannot be
+  reached, the tab shows the local copy and says so in the status line.
+  Records from the cloud, the relay and the cache are cleaned and capped:
+  control characters removed, names and usernames up to 40 characters, place
+  names up to 80, user ids, place ids and times checked, and only the newest
+  400 users kept. **Settings -> List people using this script** off stops all
+  cloud reads too.
 - Lists the copies of this script that are running **right now**, not just in
   your server: you first, then the same server, then other servers with the
   place name next to them.

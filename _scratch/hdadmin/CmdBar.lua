@@ -1,0 +1,1669 @@
+-- [flow] this script could not be decompiled; below is a listing of its bytecode.
+-- [flow] reason: prototype 17, pc 23: DUPTABLE template value is not a scalar constant
+-- bytecode version 8, 18 functions, main p17, 155 strings
+
+-- function p0 (params 0, upvalues 1, stack 5, line 42)
+--   K0 = "textBox"
+--   K1 = "ReleaseFocus"
+--   K2 = "wait"
+--   K3 = import wait
+--       0  LOADN 2 1
+--       1  LOADN 0 10
+--       2  LOADN 1 1
+--       3  FORNPREP 0 12
+--       4  GETUPVAL 3 0 0
+--       5  GETTABLEKS 3 3 188 [0]  ; "textBox"
+--       7  NAMECALL 3 3 173 [1]  ; "ReleaseFocus"
+--       9  CALLFB 3 2 1 [0]
+--      11  GETIMPORT 3 3 [1075838976]  ; import wait
+--      13  CALLFB 3 1 1 [1]
+--      15  FORNLOOP 0 -12
+--      16  RETURN 0 1 82
+
+-- function p1 (params 1, upvalues 3, stack 6, line 54)
+--   K0 = 1
+--   K1 = "ArgPos"
+--   K2 = " "
+--   K3 = "table"
+--   K4 = "insert"
+--   K5 = import table.insert
+--       0  GETUPVAL 2 0 0
+--       1  ADDK 1 2 0
+--       2  SETUPVAL 1 0 0
+--       3  GETUPVAL 1 0 0
+--       4  GETUPVAL 3 1 0
+--       5  GETTABLEKS 3 3 151 [1]  ; "ArgPos"
+--       7  SUBK 2 3 0
+--       8  JUMPIFNOTLT 2 2 [1]
+--      10  RETURN 0 1 0
+--      11  GETUPVAL 2 2 0
+--      12  MOVE 4 0 0
+--      13  LOADK 5 2  ; " "
+--      14  CONCAT 3 4 5
+--      15  FASTCALL2 52 2 3 [3]
+--      17  GETIMPORT 1 5 [2150633472]  ; import table.insert
+--      19  CALL 1 3 1
+--      20  RETURN 0 1 162
+
+-- function p2 selectSuggestion (params 1, upvalues 1, stack 12, line 35)
+--   closures: p0, p1
+--   K0 = ""
+--   K1 = "suggestionLabels"
+--   K2 = "Label"
+--   K3 = "suggestionPos"
+--   K4 = "specificArg"
+--   K5 = "Name"
+--   K6 = " "
+--   K7 = "textBox"
+--   K8 = "Text"
+--   K9 = "coroutine"
+--   K10 = "wrap"
+--   K11 = import coroutine.wrap
+--   K12 = "wait"
+--   K13 = import wait
+--   K14 = "string"
+--   K15 = "sub"
+--   K16 = import string.sub
+--   K17 = "([^"
+--   K18 = "pdata"
+--   K19 = "SplitKey"
+--   K20 = "]+)"
+--   K21 = "gsub"
+--   K22 = 0
+--   K23 = "settings"
+--   K24 = "UniversalPrefix"
+--   K25 = "Prefix"
+--   K26 = "table"
+--   K27 = "concat"
+--   K28 = import table.concat
+--   K29 = "CaptureFocus"
+--   K30 = 1
+--   K31 = "CursorPosition"
+--       0  LOADK 1 0  ; ""
+--       1  GETTABLEKS 3 0 178 [1]  ; "suggestionLabels"
+--       3  LOADK 5 2  ; "Label"
+--       4  GETTABLEKS 6 0 242 [3]  ; "suggestionPos"
+--       6  CONCAT 4 5 6
+--       7  GETTABLE 2 3 4
+--       8  GETTABLEKS 3 0 13 [4]  ; "specificArg"
+--      10  JUMPIFNOT 3 25
+--      11  GETTABLEKS 3 2 186 [5]  ; "Name"
+--      13  LOADK 4 6  ; " "
+--      14  CONCAT 1 3 4
+--      15  GETTABLEKS 3 0 188 [7]  ; "textBox"
+--      17  SETTABLEKS 1 3 245 [8]  ; "Text"
+--      19  GETIMPORT 3 11 [2156931072]  ; import coroutine.wrap
+--      21  NEWCLOSURE 4 0
+--      22  CAPTURE 0 0 0
+--      23  CALLFB 3 2 2 [0]
+--      25  CALLFB 3 1 1 [1]
+--      27  GETIMPORT 3 13 [1086324736]  ; import wait
+--      29  CALLFB 3 1 1 [2]
+--      31  GETTABLEKS 3 0 188 [7]  ; "textBox"
+--      33  SETTABLEKS 1 3 245 [8]  ; "Text"
+--      35  RETURN 0 1 0
+--      36  NEWTABLE 3 0 0 [0]
+--      38  LOADN 4 -1
+--      39  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--      41  GETTABLEKS 6 6 245 [8]  ; "Text"
+--      43  LOADN 7 1
+--      44  LOADN 8 1
+--      45  FASTCALL 45 0 2
+--      46  GETIMPORT 5 16 [2162179072]  ; import string.sub
+--      48  CALL 5 4 2
+--      49  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--      51  GETTABLEKS 6 6 245 [8]  ; "Text"
+--      53  LOADK 9 17  ; "([^"
+--      54  GETUPVAL 10 0 0
+--      55  GETTABLEKS 10 10 157 [18]  ; "pdata"
+--      57  GETTABLEKS 10 10 185 [19]  ; "SplitKey"
+--      59  LOADK 11 20  ; "]+)"
+--      60  CONCAT 8 9 11
+--      61  NEWCLOSURE 9 1
+--      62  CAPTURE 1 4 255
+--      63  CAPTURE 0 2 0
+--      64  CAPTURE 0 3 0
+--      65  NAMECALL 6 6 204 [21]  ; "gsub"
+--      67  CALLFB 6 4 1 [3]
+--      69  JUMPXEQKN 4 16 [2147483670]
+--      71  GETUPVAL 6 0 0
+--      72  GETTABLEKS 6 6 234 [23]  ; "settings"
+--      74  GETTABLEKS 6 6 57 [24]  ; "UniversalPrefix"
+--      76  JUMPIFEQ 5 8 [6]
+--      78  GETUPVAL 6 0 0
+--      79  GETTABLEKS 6 6 157 [18]  ; "pdata"
+--      81  GETTABLEKS 6 6 74 [25]  ; "Prefix"
+--      83  JUMPIFNOTEQ 5 2 [6]
+--      85  MOVE 1 5 0
+--      86  MOVE 6 1 0
+--      87  GETIMPORT 7 28 [2174774272]  ; import table.concat
+--      89  MOVE 8 3 0
+--      90  LOADK 9 0  ; ""
+--      91  CALLFB 7 3 2 [4]
+--      93  CONCAT 1 6 7
+--      94  MOVE 6 1 0
+--      95  GETTABLEKS 7 2 186 [5]  ; "Name"
+--      97  CONCAT 1 6 7
+--      98  MOVE 6 1 0
+--      99  GETUPVAL 7 0 0
+--     100  GETTABLEKS 7 7 157 [18]  ; "pdata"
+--     102  GETTABLEKS 7 7 185 [19]  ; "SplitKey"
+--     104  CONCAT 1 6 7
+--     105  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--     107  SETTABLEKS 1 6 245 [8]  ; "Text"
+--     109  GETIMPORT 6 13 [1086324736]  ; import wait
+--     111  CALLFB 6 1 1 [5]
+--     113  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--     115  SETTABLEKS 1 6 245 [8]  ; "Text"
+--     117  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--     119  NAMECALL 6 6 212 [29]  ; "CaptureFocus"
+--     121  CALLFB 6 2 1 [6]
+--     123  GETTABLEKS 6 0 188 [7]  ; "textBox"
+--     125  LENGTH 8 1 0
+--     126  ADDK 7 8 30
+--     127  SETTABLEKS 7 6 65 [31]  ; "CursorPosition"
+--     129  CLOSEUPVALS 4 0 0
+--     130  RETURN 0 1 58
+
+-- function p3 (params 0, upvalues 2, stack 2, line 137)
+--   K0 = "suggestionPos"
+--       0  GETUPVAL 0 0 0
+--       1  GETUPVAL 1 1 0
+--       2  SETTABLEKS 1 0 242 [0]  ; "suggestionPos"
+--       4  RETURN 0 1 98
+
+-- function p4 (params 0, upvalues 3, stack 2, line 140)
+--   K0 = "suggestionPos"
+--       0  GETUPVAL 0 0 0
+--       1  GETUPVAL 1 1 0
+--       2  SETTABLEKS 1 0 242 [0]  ; "suggestionPos"
+--       4  GETUPVAL 0 2 0
+--       5  GETUPVAL 1 0 0
+--       6  CALLFB 0 2 1 [0]
+--       8  RETURN 0 1 178
+
+-- function p5 createSuggestionLabels (params 1, upvalues 1, stack 8, line 131)
+--   closures: p3, p4
+--   K0 = "maxSuggestions"
+--   K1 = "rframe"
+--   K2 = "LabelTemplate"
+--   K3 = "Clone"
+--   K4 = "Label"
+--   K5 = "Name"
+--   K6 = "Visible"
+--   K7 = "Parent"
+--   K8 = "MouseEnter"
+--   K9 = "Connect"
+--   K10 = "MouseButton1Up"
+--       0  LOADN 3 1
+--       1  GETTABLEKS 1 0 231 [0]  ; "maxSuggestions"
+--       3  LOADN 2 1
+--       4  FORNPREP 1 40
+--       5  GETTABLEKS 4 0 220 [1]  ; "rframe"
+--       7  GETTABLEKS 4 4 38 [2]  ; "LabelTemplate"
+--       9  NAMECALL 4 4 58 [3]  ; "Clone"
+--      11  CALLFB 4 2 2 [0]
+--      13  LOADK 6 4  ; "Label"
+--      14  MOVE 7 3 0
+--      15  CONCAT 5 6 7
+--      16  SETTABLEKS 5 4 186 [5]  ; "Name"
+--      18  LOADB 5 0 0
+--      19  SETTABLEKS 5 4 128 [6]  ; "Visible"
+--      21  GETTABLEKS 5 0 220 [1]  ; "rframe"
+--      23  SETTABLEKS 5 4 36 [7]  ; "Parent"
+--      25  GETTABLEKS 5 4 20 [8]  ; "MouseEnter"
+--      27  NEWCLOSURE 7 0
+--      28  CAPTURE 0 0 0
+--      29  CAPTURE 0 3 0
+--      30  NAMECALL 5 5 199 [9]  ; "Connect"
+--      32  CALLFB 5 3 1 [1]
+--      34  GETTABLEKS 5 4 50 [10]  ; "MouseButton1Up"
+--      36  NEWCLOSURE 7 1
+--      37  CAPTURE 0 0 0
+--      38  CAPTURE 0 3 0
+--      39  CAPTURE 2 0 0
+--      40  NAMECALL 5 5 199 [9]  ; "Connect"
+--      42  CALLFB 5 3 1 [2]
+--      44  FORNLOOP 1 -40
+--      45  RETURN 0 1 150
+
+-- function p6 (params 1, upvalues 4, stack 7, line 149)
+--   K0 = "mainParent"
+--   K1 = "Name"
+--   K2 = "CmdBar"
+--   K3 = "specificArg"
+--   K4 = "suggestionDisplayed"
+--   K5 = "forceExecute"
+--   K6 = "device"
+--   K7 = "Mobile"
+--   K8 = "CloseCmdBar"
+--   K9 = "textBox"
+--   K10 = "Text"
+--   K11 = "string"
+--   K12 = "sub"
+--   K13 = import string.sub
+--   K14 = "settings"
+--   K15 = "UniversalPrefix"
+--   K16 = "pdata"
+--   K17 = "Prefix"
+--   K18 = -1
+--   K19 = " "
+--   K20 = "signals"
+--   K21 = "RequestCommand"
+--   K22 = "InvokeServer"
+--       0  GETUPVAL 1 0 0
+--       1  GETTABLEKS 1 1 72 [0]  ; "mainParent"
+--       3  GETTABLEKS 1 1 186 [1]  ; "Name"
+--       5  JUMPXEQKS 1 5 [2147483650]
+--       7  GETUPVAL 1 0 0
+--       8  GETTABLEKS 1 1 13 [3]  ; "specificArg"
+--      10  JUMPIFNOT 1 14
+--      11  GETUPVAL 1 0 0
+--      12  GETTABLEKS 1 1 80 [4]  ; "suggestionDisplayed"
+--      14  LOADN 2 0
+--      15  JUMPIFNOTLT 2 112 [1]
+--      17  GETUPVAL 1 1 0
+--      18  GETUPVAL 2 0 0
+--      19  GETUPVAL 3 0 0
+--      20  GETTABLEKS 3 3 13 [3]  ; "specificArg"
+--      22  CALLFB 1 3 1 [0]
+--      24  RETURN 0 1 0
+--      25  GETUPVAL 1 0 0
+--      26  GETTABLEKS 1 1 80 [4]  ; "suggestionDisplayed"
+--      28  LOADN 2 0
+--      29  JUMPIFNOTLT 2 14 [1]
+--      31  GETGLOBAL 1 0 163 [5]  ; "forceExecute"
+--      33  JUMPIF 1 10
+--      34  GETUPVAL 1 2 0
+--      35  GETTABLEKS 1 1 84 [6]  ; "device"
+--      37  JUMPXEQKS 1 6 [7]
+--      39  GETUPVAL 1 1 0
+--      40  GETUPVAL 2 0 0
+--      41  CALLFB 1 2 1 [1]
+--      43  RETURN 0 1 0
+--      44  JUMPIFNOT 0 83
+--      45  GETGLOBAL 1 0 163 [5]  ; "forceExecute"
+--      47  JUMPIFNOT 1 4
+--      48  GETUPVAL 1 1 77
+--      49  GETUPVAL 2 0 0
+--      50  CALLFB 1 2 1 [2]
+--      52  GETUPVAL 1 3 0
+--      53  NAMECALL 1 1 118 [8]  ; "CloseCmdBar"
+--      55  CALLFB 1 2 1 [3]
+--      57  GETUPVAL 2 0 0
+--      58  GETTABLEKS 2 2 188 [9]  ; "textBox"
+--      60  GETTABLEKS 2 2 245 [10]  ; "Text"
+--      62  LENGTH 1 2 0
+--      63  LOADN 2 1
+--      64  JUMPIFNOTLT 2 63 [1]
+--      66  GETUPVAL 1 0 0
+--      67  GETTABLEKS 1 1 188 [9]  ; "textBox"
+--      69  GETTABLEKS 1 1 245 [10]  ; "Text"
+--      71  LOADN 4 1
+--      72  LOADN 5 1
+--      73  FASTCALL3 45 1 4 [1284]
+--      75  MOVE 3 1 0
+--      76  GETIMPORT 2 13 [2159030272]  ; import string.sub
+--      78  CALL 2 4 2
+--      79  GETUPVAL 3 2 0
+--      80  GETTABLEKS 3 3 234 [14]  ; "settings"
+--      82  GETTABLEKS 3 3 57 [15]  ; "UniversalPrefix"
+--      84  JUMPIFEQ 2 15 [3]
+--      86  GETUPVAL 3 2 0
+--      87  GETTABLEKS 3 3 157 [16]  ; "pdata"
+--      89  GETTABLEKS 3 3 74 [17]  ; "Prefix"
+--      91  JUMPIFEQ 2 8 [3]
+--      93  GETUPVAL 3 2 0
+--      94  GETTABLEKS 3 3 157 [16]  ; "pdata"
+--      96  GETTABLEKS 3 3 74 [17]  ; "Prefix"
+--      98  MOVE 4 1 0
+--      99  CONCAT 1 3 4
+--     100  FASTCALL2K 45 1 5 [18]
+--     102  MOVE 3 1 0
+--     103  LOADK 4 18  ; -1
+--     104  GETIMPORT 2 13 [2159030272]  ; import string.sub
+--     106  CALL 2 3 2
+--     107  JUMPXEQKS 2 10 [2147483667]
+--     109  LOADN 5 1
+--     110  LOADN 6 -1
+--     111  FASTCALL3 45 1 4 [1541]
+--     113  MOVE 4 1 0
+--     114  GETIMPORT 3 13 [2159030272]  ; import string.sub
+--     116  CALL 3 4 2
+--     117  MOVE 1 3 0
+--     118  GETUPVAL 3 2 0
+--     119  GETTABLEKS 3 3 189 [20]  ; "signals"
+--     121  GETTABLEKS 3 3 133 [21]  ; "RequestCommand"
+--     123  MOVE 5 1 0
+--     124  NAMECALL 3 3 57 [22]  ; "InvokeServer"
+--     126  CALLFB 3 3 1 [4]
+--     128  RETURN 0 1 18
+
+-- function p7 setupEnterPress (params 1, upvalues 3, stack 4, line 148)
+--   closures: p6
+--   K0 = "textBox"
+--   K1 = "FocusLost"
+--   K2 = "connect"
+--       0  GETTABLEKS 1 0 188 [0]  ; "textBox"
+--       2  GETTABLEKS 1 1 184 [1]  ; "FocusLost"
+--       4  NEWCLOSURE 3 0
+--       5  CAPTURE 0 0 0
+--       6  CAPTURE 2 0 0
+--       7  CAPTURE 2 1 0
+--       8  CAPTURE 2 2 0
+--       9  NAMECALL 1 1 231 [2]  ; "connect"
+--      11  CALLFB 1 3 1 [0]
+--      13  RETURN 0 1 22
+
+-- function p8 collectArguments (params 4, upvalues 1, stack 8, line 182)
+--   K0 = "string"
+--   K1 = "lower"
+--   K2 = import string.lower
+--   K3 = "sub"
+--   K4 = import string.sub
+--   K5 = "Name"
+--   K6 = "ArgPos"
+--   K7 = table shape (2 keys)
+--   K8 = "table"
+--   K9 = "insert"
+--   K10 = import table.insert
+--   K11 = "maxSuggestions"
+--       0  GETIMPORT 5 2 [2147484672]  ; import string.lower
+--       2  MOVE 6 3 0
+--       3  CALLFB 5 2 2 [0]
+--       5  LOADN 6 1
+--       6  LENGTH 7 1 0
+--       7  FASTCALL 45 0 2
+--       8  GETIMPORT 4 4 [2147486720]  ; import string.sub
+--      10  CALL 4 4 2
+--      11  JUMPIFNOTEQ 4 20 [1]
+--      13  DUPTABLE 6 7
+--      14  SETTABLEKS 3 6 186 [5]  ; "Name"
+--      16  SETTABLEKS 2 6 151 [6]  ; "ArgPos"
+--      18  FASTCALL2 52 0 4 [6]
+--      20  MOVE 5 0 0
+--      21  GETIMPORT 4 10 [2155881472]  ; import table.insert
+--      23  CALL 4 3 1
+--      24  LENGTH 4 0 0
+--      25  GETUPVAL 5 0 0
+--      26  GETTABLEKS 5 5 231 [11]  ; "maxSuggestions"
+--      28  JUMPIFNOTEQ 4 3 [5]
+--      30  LOADB 4 1 0
+--      31  RETURN 4 2 0
+--      32  RETURN 0 1 146
+
+-- function p9 (params 1, upvalues 3, stack 4, line 204)
+--   K0 = 1
+--   K1 = 0
+--   K2 = "table"
+--   K3 = "insert"
+--   K4 = import table.insert
+--       0  GETUPVAL 2 0 0
+--       1  ADDK 1 2 0
+--       2  SETUPVAL 1 0 0
+--       3  GETUPVAL 1 0 84
+--       4  JUMPXEQKN 1 3 [2147483649]
+--       6  SETUPVAL 0 1 0
+--       7  RETURN 0 1 0
+--       8  GETUPVAL 1 0 0
+--       9  LOADN 2 0
+--      10  JUMPIFNOTLT 2 8 [1]
+--      12  GETUPVAL 2 2 0
+--      13  FASTCALL2 52 2 4 [0]
+--      15  MOVE 3 0 0
+--      16  GETIMPORT 1 4 [2149583872]  ; import table.insert
+--      18  CALL 1 3 1
+--      19  RETURN 0 1 142
+
+-- function p10 (params 1, upvalues 5, stack 24, line 195)
+--   closures: p9
+--   K0 = "Text"
+--   K1 = "textBox"
+--   K2 = "table"
+--   K3 = "insert"
+--   K4 = import table.insert
+--   K5 = "([^"
+--   K6 = "pdata"
+--   K7 = "SplitKey"
+--   K8 = "]+)"
+--   K9 = "gsub"
+--   K10 = "currentBarCommand"
+--   K11 = "string"
+--   K12 = "sub"
+--   K13 = import string.sub
+--   K14 = "settings"
+--   K15 = "UniversalPrefix"
+--   K16 = "Prefix"
+--   K17 = 2
+--   K18 = "lower"
+--   K19 = import string.lower
+--   K20 = "pairs"
+--   K21 = import pairs
+--   K22 = "commandInfo"
+--   K23 = "Name"
+--   K24 = "Aliases"
+--   K25 = "suggestionPos"
+--   K26 = 0
+--   K27 = "Prefixes"
+--   K28 = "Args"
+--   K29 = "ArgPos"
+--   K30 = table shape (4 keys)
+--   K31 = "maxSuggestions"
+--   K32 = "UnFunction"
+--   K33 = -1
+--   K34 = " "
+--   K35 = "player"
+--   K36 = "playerarg"
+--   K37 = "qualifiers"
+--   K38 = "players"
+--   K39 = "GetChildren"
+--   K40 = "colour"
+--   K41 = "color"
+--   K42 = "color3"
+--   K43 = "colors"
+--   K44 = "material"
+--   K45 = "materials"
+--   K46 = "materialvariant"
+--   K47 = "materialVariants"
+--   K48 = "rank"
+--   K49 = "Ranks"
+--   K50 = "brickcolor"
+--   K51 = "brickColors"
+--   K52 = "lightingproperty"
+--   K53 = "lightingProperties"
+--   K54 = "key"
+--   K55 = "keyCodes"
+--   K56 = "model"
+--   K57 = "modelNames"
+--   K58 = "team"
+--   K59 = "teamcolor"
+--   K60 = "teams"
+--   K61 = "stat"
+--   K62 = "rs"
+--   K63 = "HDAdminStarterStats"
+--   K64 = "morph"
+--   K65 = "morphNames"
+--   K66 = "tools"
+--   K67 = "gears"
+--   K68 = "tool"
+--   K69 = "gear"
+--   K70 = "toolNames"
+--   K71 = "suggestionDisplayed"
+--   K72 = "forceExecute"
+--   K73 = "rframe"
+--   K74 = "Label"
+--   K75 = "<"
+--   K76 = ">"
+--   K77 = "TextLabel"
+--   K78 = "concat"
+--   K79 = import table.concat
+--   K80 = "highlightColor"
+--   K81 = "BackgroundColor3"
+--   K82 = "otherColor"
+--   K83 = "suggestionLabels"
+--   K84 = "mainParent"
+--   K85 = "CmdBar"
+--   K86 = "LabelTemplate"
+--   K87 = "AbsoluteSize"
+--   K88 = "Y"
+--   K89 = "AbsolutePosition"
+--   K90 = "gui"
+--   K91 = "Notices"
+--   K92 = 5
+--   K93 = "Position"
+--   K94 = "UDim2"
+--   K95 = "new"
+--   K96 = import UDim2.new
+--   K97 = "Visible"
+--   K98 = "ClipsDescendants"
+--       0  JUMPXEQKS 0 897 [2147483648]
+--       2  LOADN 1 -1
+--       3  LOADNIL 2 178 4
+--       4  NEWTABLE 3 0 0 [0]
+--       6  GETUPVAL 4 0 0
+--       7  JUMPIFNOT 4 13
+--       8  LOADN 1 1
+--       9  GETUPVAL 6 1 0
+--      10  GETTABLEKS 6 6 188 [1]  ; "textBox"
+--      12  GETTABLEKS 6 6 245 [0]  ; "Text"
+--      14  FASTCALL2 52 3 4 [6]
+--      16  MOVE 5 3 0
+--      17  GETIMPORT 4 4 [2149583872]  ; import table.insert
+--      19  CALL 4 3 1
+--      20  JUMP 0 117
+--      21  GETUPVAL 4 1 0
+--      22  GETTABLEKS 4 4 188 [1]  ; "textBox"
+--      24  GETTABLEKS 4 4 245 [0]  ; "Text"
+--      26  LOADK 7 5  ; "([^"
+--      27  GETUPVAL 8 2 0
+--      28  GETTABLEKS 8 8 157 [6]  ; "pdata"
+--      30  GETTABLEKS 8 8 185 [7]  ; "SplitKey"
+--      32  LOADK 9 8  ; "]+)"
+--      33  CONCAT 6 7 9
+--      34  NEWCLOSURE 7 0
+--      35  CAPTURE 1 1 255
+--      36  CAPTURE 1 2 255
+--      37  CAPTURE 0 3 0
+--      38  NAMECALL 4 4 204 [9]  ; "gsub"
+--      40  CALLFB 4 4 1 [0]
+--      42  LOADN 4 0
+--      43  JUMPIFNOTLT 4 87 [1]
+--      45  GETUPVAL 4 1 0
+--      46  GETTABLEKS 4 4 113 [10]  ; "currentBarCommand"
+--      48  JUMPIF 4 82
+--      49  LOADN 6 1
+--      50  LOADN 7 1
+--      51  FASTCALL3 45 2 4 [1798]
+--      53  MOVE 5 2 0
+--      54  GETIMPORT 4 13 [2159030272]  ; import string.sub
+--      56  CALL 4 4 2
+--      57  GETUPVAL 5 2 0
+--      58  GETTABLEKS 5 5 234 [14]  ; "settings"
+--      60  GETTABLEKS 5 5 57 [15]  ; "UniversalPrefix"
+--      62  JUMPIFEQ 4 8 [5]
+--      64  GETUPVAL 5 2 0
+--      65  GETTABLEKS 5 5 157 [6]  ; "pdata"
+--      67  GETTABLEKS 5 5 74 [16]  ; "Prefix"
+--      69  JUMPIFNOTEQ 4 9 [5]
+--      71  FASTCALL2K 45 2 5 [17]
+--      73  MOVE 6 2 0
+--      74  LOADK 7 17  ; 2
+--      75  GETIMPORT 5 13 [2159030272]  ; import string.sub
+--      77  CALL 5 3 2
+--      78  MOVE 2 5 0
+--      79  GETIMPORT 5 19 [2159036416]  ; import string.lower
+--      81  MOVE 6 2 0
+--      82  CALLFB 5 2 2 [1]
+--      84  MOVE 2 5 0
+--      85  GETIMPORT 5 21 [1094713344]  ; import pairs
+--      87  GETUPVAL 6 2 40
+--      88  GETTABLEKS 6 6 248 [22]  ; "commandInfo"
+--      90  CALLFB 5 2 4 [2]
+--      92  FORGPREP_NEXT 5 35
+--      93  GETIMPORT 10 19 [2159036416]  ; import string.lower
+--      95  GETTABLEKS 11 9 186 [23]  ; "Name"
+--      97  CALLFB 10 2 2 [3]
+--      99  MOVE 4 10 0
+--     100  JUMPIFNOTEQ 4 5 [2]
+--     102  GETUPVAL 10 1 0
+--     103  SETTABLEKS 9 10 113 [10]  ; "currentBarCommand"
+--     105  JUMP 0 22
+--     106  GETTABLEKS 10 9 39 [24]  ; "Aliases"
+--     108  JUMPIFNOT 10 19
+--     109  GETIMPORT 10 21 [1094713344]  ; import pairs
+--     111  GETTABLEKS 11 9 39 [24]  ; "Aliases"
+--     113  CALLFB 10 2 4 [4]
+--     115  FORGPREP_NEXT 10 10
+--     116  GETIMPORT 15 19 [2159036416]  ; import string.lower
+--     118  MOVE 16 14 0
+--     119  CALLFB 15 2 2 [5]
+--     121  JUMPIFNOTEQ 15 4 [2]
+--     123  GETUPVAL 15 1 0
+--     124  SETTABLEKS 9 15 113 [10]  ; "currentBarCommand"
+--     126  FORGLOOP 10 -11 [2]
+--     128  FORGLOOP 5 -36 [2]
+--     130  JUMP 0 7
+--     131  LOADN 4 0
+--     132  JUMPIFNOTLE 1 5 [4]
+--     134  GETUPVAL 4 1 18
+--     135  LOADNIL 5 0 0
+--     136  SETTABLEKS 5 4 113 [10]  ; "currentBarCommand"
+--     138  NEWTABLE 4 0 0 [0]
+--     140  GETUPVAL 5 1 0
+--     141  LOADN 6 1
+--     142  SETTABLEKS 6 5 242 [25]  ; "suggestionPos"
+--     144  GETUPVAL 6 1 0
+--     145  GETTABLEKS 6 6 188 [1]  ; "textBox"
+--     147  GETTABLEKS 6 6 245 [0]  ; "Text"
+--     149  LENGTH 5 6 0
+--     150  LOADN 6 1
+--     151  JUMPIFLT 6 12 [5]
+--     153  GETUPVAL 5 0 0
+--     154  JUMPIFNOT 5 506
+--     155  GETUPVAL 6 1 123
+--     156  GETTABLEKS 6 6 188 [1]  ; "textBox"
+--     158  GETTABLEKS 6 6 245 [0]  ; "Text"
+--     160  LENGTH 5 6 0
+--     161  LOADN 6 0
+--     162  JUMPIFNOTLT 6 498 [5]
+--     164  JUMPXEQKN 1 129 [2147483674]
+--     166  GETIMPORT 5 19 [2159036416]  ; import string.lower
+--     168  GETUPVAL 7 1 0
+--     169  GETTABLEKS 7 7 188 [1]  ; "textBox"
+--     171  GETTABLEKS 7 7 245 [0]  ; "Text"
+--     173  FASTCALL2K 45 7 4 [17]
+--     175  LOADK 8 17  ; 2
+--     176  GETIMPORT 6 13 [2159030272]  ; import string.sub
+--     178  CALL 6 3 2
+--     179  CALLFB 5 2 2 [6]
+--     181  GETIMPORT 6 19 [2159036416]  ; import string.lower
+--     183  GETUPVAL 8 1 0
+--     184  GETTABLEKS 8 8 188 [1]  ; "textBox"
+--     186  GETTABLEKS 8 8 245 [0]  ; "Text"
+--     188  LOADN 9 1
+--     189  LOADN 10 1
+--     190  FASTCALL 45 0 2
+--     191  GETIMPORT 7 13 [2159030272]  ; import string.sub
+--     193  CALL 7 4 2
+--     194  CALLFB 6 2 2 [7]
+--     196  GETIMPORT 7 21 [1094713344]  ; import pairs
+--     198  GETUPVAL 8 2 0
+--     199  GETTABLEKS 8 8 248 [22]  ; "commandInfo"
+--     201  CALLFB 7 2 4 [8]
+--     203  FORGPREP_NEXT 7 87
+--     204  GETIMPORT 12 19 [2159036416]  ; import string.lower
+--     206  GETTABLEKS 13 11 186 [23]  ; "Name"
+--     208  CALLFB 12 2 2 [9]
+--     210  GETTABLEKS 14 11 63 [27]  ; "Prefixes"
+--     212  GETTABLEN 13 14 0
+--     213  LOADN 16 1
+--     214  LENGTH 17 5 0
+--     215  FASTCALL3 45 12 4 [4368]
+--     217  MOVE 15 12 0
+--     218  GETIMPORT 14 13 [2159030272]  ; import string.sub
+--     220  CALL 14 4 2
+--     221  JUMPIFNOTEQ 14 28 [5]
+--     223  JUMPIFNOTEQ 13 26 [6]
+--     225  DUPTABLE 16 30
+--     226  GETTABLEKS 17 11 186 [23]  ; "Name"
+--     228  SETTABLEKS 17 16 186 [23]  ; "Name"
+--     230  GETTABLEKS 17 11 219 [28]  ; "Args"
+--     232  SETTABLEKS 17 16 219 [28]  ; "Args"
+--     234  GETTABLEKS 17 11 63 [27]  ; "Prefixes"
+--     236  SETTABLEKS 17 16 63 [27]  ; "Prefixes"
+--     238  FASTCALL2 52 4 4 [16]
+--     240  MOVE 15 4 0
+--     241  GETIMPORT 14 4 [2149583872]  ; import table.insert
+--     243  CALL 14 3 1
+--     244  LENGTH 14 4 0
+--     245  GETUPVAL 15 1 0
+--     246  GETTABLEKS 15 15 231 [31]  ; "maxSuggestions"
+--     248  JUMPIFEQ 14 412 [15]
+--     250  GETTABLEKS 12 11 29 [32]  ; "UnFunction"
+--     252  JUMPIFNOT 12 38
+--     253  GETIMPORT 15 19 [2159036416]  ; import string.lower
+--     255  MOVE 16 12 0
+--     256  CALLFB 15 2 2 [10]
+--     258  LOADN 16 1
+--     259  LENGTH 17 5 0
+--     260  FASTCALL 45 0 2
+--     261  GETIMPORT 14 13 [2159030272]  ; import string.sub
+--     263  CALL 14 4 2
+--     264  JUMPIFNOTEQ 14 26 [5]
+--     266  JUMPIFNOTEQ 13 24 [6]
+--     268  DUPTABLE 16 30
+--     269  SETTABLEKS 12 16 186 [23]  ; "Name"
+--     271  NEWTABLE 17 0 0 [0]
+--     273  SETTABLEKS 17 16 219 [28]  ; "Args"
+--     275  GETTABLEKS 17 11 63 [27]  ; "Prefixes"
+--     277  SETTABLEKS 17 16 63 [27]  ; "Prefixes"
+--     279  FASTCALL2 52 4 4 [16]
+--     281  MOVE 15 4 0
+--     282  GETIMPORT 14 4 [2149583872]  ; import table.insert
+--     284  CALL 14 3 1
+--     285  LENGTH 14 4 0
+--     286  GETUPVAL 15 1 0
+--     287  GETTABLEKS 15 15 231 [31]  ; "maxSuggestions"
+--     289  JUMPIFEQ 14 371 [15]
+--     291  FORGLOOP 7 -88 [2]
+--     293  JUMP 0 367
+--     294  GETUPVAL 5 1 0
+--     295  GETTABLEKS 5 5 113 [10]  ; "currentBarCommand"
+--     297  JUMPIF 5 2
+--     298  GETUPVAL 5 0 0
+--     299  JUMPIFNOT 5 361
+--     300  LOADNIL 5 0 0
+--     301  GETUPVAL 6 0 0
+--     302  JUMPIFNOT 6 2
+--     303  GETUPVAL 5 0 0
+--     304  JUMP 0 6
+--     305  GETUPVAL 6 1 0
+--     306  GETTABLEKS 6 6 113 [10]  ; "currentBarCommand"
+--     308  GETTABLEKS 6 6 219 [28]  ; "Args"
+--     310  GETTABLE 5 6 1
+--     311  NEWTABLE 6 0 0 [0]
+--     313  GETIMPORT 6 19 [2159036416]  ; import string.lower
+--     315  GETTABLE 7 3 1
+--     316  CALLFB 6 2 2 [11]
+--     318  GETUPVAL 8 1 0
+--     319  GETTABLEKS 8 8 188 [1]  ; "textBox"
+--     321  GETTABLEKS 8 8 245 [0]  ; "Text"
+--     323  FASTCALL2K 45 8 4 [33]
+--     325  LOADK 9 33  ; -1
+--     326  GETIMPORT 7 13 [2159030272]  ; import string.sub
+--     328  CALL 7 3 2
+--     329  JUMPXEQKS 7 331 [34]
+--     331  GETUPVAL 8 2 0
+--     332  GETTABLEKS 8 8 157 [6]  ; "pdata"
+--     334  GETTABLEKS 8 8 185 [7]  ; "SplitKey"
+--     336  JUMPIFEQ 7 324 [8]
+--     338  JUMPXEQKS 5 3 [35]
+--     340  JUMPXEQKS 5 47 [2147483684]
+--     342  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     344  GETUPVAL 9 2 0
+--     345  GETTABLEKS 9 9 193 [37]  ; "qualifiers"
+--     347  CALLFB 8 2 4 [12]
+--     349  FORGPREP_NEXT 8 8
+--     350  GETUPVAL 13 3 0
+--     351  MOVE 14 4 0
+--     352  MOVE 15 6 0
+--     353  MOVE 16 1 0
+--     354  MOVE 17 12 0
+--     355  CALLFB 13 5 2 [13]
+--     357  JUMPIF 13 2
+--     358  FORGLOOP 8 -9 [2]
+--     360  LENGTH 8 4 0
+--     361  GETUPVAL 9 1 129
+--     362  GETTABLEKS 9 9 231 [31]  ; "maxSuggestions"
+--     364  JUMPIFNOTLT 8 296 [9]
+--     366  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     368  GETUPVAL 9 2 0
+--     369  GETTABLEKS 9 9 112 [38]  ; "players"
+--     371  NAMECALL 9 9 104 [39]  ; "GetChildren"
+--     373  CALL 9 2 0
+--     374  CALL 8 0 4
+--     375  FORGPREP_NEXT 8 9
+--     376  GETUPVAL 13 3 0
+--     377  MOVE 14 4 0
+--     378  MOVE 15 6 0
+--     379  MOVE 16 1 0
+--     380  GETTABLEKS 17 12 186 [23]  ; "Name"
+--     382  CALLFB 13 5 2 [14]
+--     384  JUMPIF 13 276
+--     385  FORGLOOP 8 -10 [2]
+--     387  JUMP 0 273
+--     388  JUMPXEQKS 5 5 [40]
+--     390  JUMPXEQKS 5 3 [41]
+--     392  JUMPXEQKS 5 20 [2147483690]
+--     394  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     396  GETUPVAL 9 2 0
+--     397  GETTABLEKS 9 9 122 [43]  ; "colors"
+--     399  CALLFB 8 2 4 [15]
+--     401  FORGPREP_NEXT 8 8
+--     402  GETUPVAL 13 3 80
+--     403  MOVE 14 4 0
+--     404  MOVE 15 6 0
+--     405  MOVE 16 1 0
+--     406  MOVE 17 12 0
+--     407  CALLFB 13 5 2 [16]
+--     409  JUMPIF 13 251
+--     410  FORGLOOP 8 -9 [2]
+--     412  JUMP 0 248
+--     413  JUMPXEQKS 5 20 [2147483692]
+--     415  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     417  GETUPVAL 9 2 0
+--     418  GETTABLEKS 9 9 122 [45]  ; "materials"
+--     420  CALLFB 8 2 4 [17]
+--     422  FORGPREP_NEXT 8 8
+--     423  GETUPVAL 13 3 0
+--     424  MOVE 14 4 0
+--     425  MOVE 15 6 0
+--     426  MOVE 16 1 0
+--     427  MOVE 17 12 0
+--     428  CALLFB 13 5 2 [18]
+--     430  JUMPIF 13 230
+--     431  FORGLOOP 8 -9 [2]
+--     433  JUMP 0 227
+--     434  JUMPXEQKS 5 20 [2147483694]
+--     436  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     438  GETUPVAL 9 2 0
+--     439  GETTABLEKS 9 9 233 [47]  ; "materialVariants"
+--     441  CALLFB 8 2 4 [19]
+--     443  FORGPREP_NEXT 8 8
+--     444  GETUPVAL 13 3 0
+--     445  MOVE 14 4 0
+--     446  MOVE 15 6 0
+--     447  MOVE 16 1 0
+--     448  MOVE 17 12 0
+--     449  CALLFB 13 5 2 [20]
+--     451  JUMPIF 13 209
+--     452  FORGLOOP 8 -9 [2]
+--     454  JUMP 0 206
+--     455  JUMPXEQKS 5 22 [2147483696]
+--     457  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     459  GETUPVAL 9 2 0
+--     460  GETTABLEKS 9 9 234 [14]  ; "settings"
+--     462  GETTABLEKS 9 9 55 [49]  ; "Ranks"
+--     464  CALLFB 8 2 4 [21]
+--     466  FORGPREP_NEXT 8 8
+--     467  GETUPVAL 13 3 0
+--     468  MOVE 14 4 0
+--     469  MOVE 15 6 0
+--     470  MOVE 16 1 0
+--     471  GETTABLEN 17 12 1
+--     472  CALLFB 13 5 2 [22]
+--     474  JUMPIF 13 186
+--     475  FORGLOOP 8 -9 [2]
+--     477  JUMP 0 183
+--     478  JUMPXEQKS 5 20 [2147483698]
+--     480  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     482  GETUPVAL 9 2 0
+--     483  GETTABLEKS 9 9 111 [51]  ; "brickColors"
+--     485  CALLFB 8 2 4 [23]
+--     487  FORGPREP_NEXT 8 8
+--     488  GETUPVAL 13 3 0
+--     489  MOVE 14 4 0
+--     490  MOVE 15 6 0
+--     491  MOVE 16 1 0
+--     492  MOVE 17 12 0
+--     493  CALLFB 13 5 2 [24]
+--     495  JUMPIF 13 165
+--     496  FORGLOOP 8 -9 [2]
+--     498  JUMP 0 162
+--     499  JUMPXEQKS 5 20 [2147483700]
+--     501  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     503  GETUPVAL 9 2 0
+--     504  GETTABLEKS 9 9 201 [53]  ; "lightingProperties"
+--     506  CALLFB 8 2 4 [25]
+--     508  FORGPREP_NEXT 8 8
+--     509  GETUPVAL 13 3 103
+--     510  MOVE 14 4 0
+--     511  MOVE 15 6 0
+--     512  MOVE 16 1 0
+--     513  MOVE 17 12 0
+--     514  CALLFB 13 5 2 [26]
+--     516  JUMPIF 13 144
+--     517  FORGLOOP 8 -9 [2]
+--     519  JUMP 0 141
+--     520  JUMPXEQKS 5 20 [2147483702]
+--     522  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     524  GETUPVAL 9 2 0
+--     525  GETTABLEKS 9 9 22 [55]  ; "keyCodes"
+--     527  CALLFB 8 2 4 [27]
+--     529  FORGPREP_NEXT 8 8
+--     530  GETUPVAL 13 3 208
+--     531  MOVE 14 4 0
+--     532  MOVE 15 6 0
+--     533  MOVE 16 1 0
+--     534  MOVE 17 12 0
+--     535  CALLFB 13 5 2 [28]
+--     537  JUMPIF 13 123
+--     538  FORGLOOP 8 -9 [2]
+--     540  JUMP 0 120
+--     541  JUMPXEQKS 5 20 [2147483704]
+--     543  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     545  GETUPVAL 9 2 0
+--     546  GETTABLEKS 9 9 169 [57]  ; "modelNames"
+--     548  CALLFB 8 2 4 [29]
+--     550  FORGPREP_NEXT 8 8
+--     551  GETUPVAL 13 3 0
+--     552  MOVE 14 4 0
+--     553  MOVE 15 6 0
+--     554  MOVE 16 1 0
+--     555  MOVE 17 11 0
+--     556  CALLFB 13 5 2 [30]
+--     558  JUMPIF 13 102
+--     559  FORGLOOP 8 -9 [2]
+--     561  JUMP 0 99
+--     562  JUMPXEQKS 5 3 [58]
+--     564  JUMPXEQKS 5 23 [2147483707]
+--     566  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     568  GETUPVAL 9 2 0
+--     569  GETTABLEKS 9 9 90 [60]  ; "teams"
+--     571  NAMECALL 9 9 104 [39]  ; "GetChildren"
+--     573  CALL 9 2 0
+--     574  CALL 8 0 4
+--     575  FORGPREP_NEXT 8 9
+--     576  GETUPVAL 13 3 0
+--     577  MOVE 14 4 0
+--     578  MOVE 15 6 0
+--     579  MOVE 16 1 0
+--     580  GETTABLEKS 17 12 186 [23]  ; "Name"
+--     582  CALLFB 13 5 2 [31]
+--     584  JUMPIF 13 76
+--     585  FORGLOOP 8 -10 [2]
+--     587  JUMP 0 73
+--     588  JUMPXEQKS 5 25 [2147483709]
+--     590  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     592  GETUPVAL 9 2 0
+--     593  GETTABLEKS 9 9 15 [62]  ; "rs"
+--     595  GETTABLEKS 9 9 70 [63]  ; "HDAdminStarterStats"
+--     597  NAMECALL 9 9 104 [39]  ; "GetChildren"
+--     599  CALL 9 2 0
+--     600  CALL 8 0 4
+--     601  FORGPREP_NEXT 8 9
+--     602  GETUPVAL 13 3 0
+--     603  MOVE 14 4 0
+--     604  MOVE 15 6 0
+--     605  MOVE 16 1 0
+--     606  GETTABLEKS 17 12 186 [23]  ; "Name"
+--     608  CALLFB 13 5 2 [32]
+--     610  JUMPIF 13 50
+--     611  FORGLOOP 8 -10 [2]
+--     613  JUMP 0 47
+--     614  JUMPXEQKS 5 20 [2147483712]
+--     616  GETIMPORT 8 21 [1094714348]  ; import pairs
+--     618  GETUPVAL 9 2 0
+--     619  GETTABLEKS 9 9 21 [65]  ; "morphNames"
+--     621  CALLFB 8 2 4 [33]
+--     623  FORGPREP_NEXT 8 8
+--     624  GETUPVAL 13 3 0
+--     625  MOVE 14 4 0
+--     626  MOVE 15 6 0
+--     627  MOVE 16 1 0
+--     628  MOVE 17 11 0
+--     629  CALLFB 13 5 2 [34]
+--     631  JUMPIF 13 29
+--     632  FORGLOOP 8 -9 [2]
+--     634  JUMP 0 26
+--     635  JUMPXEQKS 5 7 [66]
+--     637  JUMPXEQKS 5 5 [67]
+--     639  JUMPXEQKS 5 3 [68]
+--     641  JUMPXEQKS 5 19 [2147483717]
+--     643  GETIMPORT 8 21 [1094713344]  ; import pairs
+--     645  GETUPVAL 9 2 0
+--     646  GETTABLEKS 9 9 17 [70]  ; "toolNames"
+--     648  CALLFB 8 2 4 [35]
+--     650  FORGPREP_NEXT 8 8
+--     651  GETUPVAL 13 3 45
+--     652  MOVE 14 4 0
+--     653  MOVE 15 6 0
+--     654  MOVE 16 1 0
+--     655  MOVE 17 11 0
+--     656  CALLFB 13 5 2 [36]
+--     658  JUMPIF 13 2
+--     659  FORGLOOP 8 -9 [2]
+--     661  GETUPVAL 5 1 0
+--     662  LENGTH 6 4 0
+--     663  SETTABLEKS 6 5 80 [71]  ; "suggestionDisplayed"
+--     665  GETUPVAL 5 1 0
+--     666  GETTABLEKS 5 5 113 [10]  ; "currentBarCommand"
+--     668  JUMPIFNOT 5 18
+--     669  GETUPVAL 6 1 0
+--     670  GETTABLEKS 6 6 113 [10]  ; "currentBarCommand"
+--     672  GETTABLEKS 6 6 219 [28]  ; "Args"
+--     674  LENGTH 5 6 0
+--     675  JUMPIFNOTEQ 5 11 [1]
+--     677  GETUPVAL 5 1 0
+--     678  GETTABLEKS 5 5 80 [71]  ; "suggestionDisplayed"
+--     680  LOADN 6 0
+--     681  JUMPIFNOTLT 6 5 [5]
+--     683  LOADB 5 1 0
+--     684  SETGLOBAL 5 0 163 [72]  ; "forceExecute"
+--     686  JUMP 0 3
+--     687  LOADB 5 0 0
+--     688  SETGLOBAL 5 0 163 [72]  ; "forceExecute"
+--     690  LOADN 7 1
+--     691  GETUPVAL 5 1 0
+--     692  GETTABLEKS 5 5 231 [31]  ; "maxSuggestions"
+--     694  LOADN 6 1
+--     695  FORNPREP 5 163
+--     696  GETTABLE 8 4 7
+--     697  GETUPVAL 10 1 0
+--     698  GETTABLEKS 10 10 220 [73]  ; "rframe"
+--     700  LOADK 12 74  ; "Label"
+--     701  MOVE 13 7 0
+--     702  CONCAT 11 12 13
+--     703  GETTABLE 9 10 11
+--     704  JUMPIFNOT 8 150
+--     705  LOADB 10 0 0
+--     706  GETTABLEKS 11 8 219 [28]  ; "Args"
+--     708  JUMPIFNOT 11 1
+--     709  LOADB 10 1 0
+--     710  LOADB 11 0 0
+--     711  JUMPIFNOT 10 11
+--     712  GETTABLEKS 13 8 63 [27]  ; "Prefixes"
+--     714  GETTABLEN 12 13 0
+--     715  GETUPVAL 13 2 0
+--     716  GETTABLEKS 13 13 234 [14]  ; "settings"
+--     718  GETTABLEKS 13 13 57 [15]  ; "UniversalPrefix"
+--     720  JUMPIFNOTEQ 12 2 [13]
+--     722  LOADB 11 1 0
+--     723  NEWTABLE 12 0 0 [0]
+--     725  JUMPIFNOT 10 24
+--     726  GETIMPORT 13 21 [1094713344]  ; import pairs
+--     728  GETTABLEKS 14 8 219 [28]  ; "Args"
+--     730  CALLFB 13 2 4 [37]
+--     732  FORGPREP_NEXT 13 15
+--     733  JUMPIFNOT 11 4
+--     734  JUMPXEQKS 17 3 [2147483683]
+--     736  JUMPXEQKS 17 11 [2147483684]
+--     738  LOADK 21 75  ; "<"
+--     739  MOVE 22 17 0
+--     740  LOADK 23 76  ; ">"
+--     741  CONCAT 20 21 23
+--     742  FASTCALL2 52 12 4 [20]
+--     744  MOVE 19 12 0
+--     745  GETIMPORT 18 4 [2149583872]  ; import table.insert
+--     747  CALL 18 3 1
+--     748  FORGLOOP 13 -16 [2]
+--     750  GETTABLEKS 13 9 154 [77]  ; "TextLabel"
+--     752  GETTABLEKS 15 8 186 [23]  ; "Name"
+--     754  LOADK 16 34  ; " "
+--     755  GETIMPORT 17 79 [2149660672]  ; import table.concat
+--     757  MOVE 18 12 0
+--     758  LOADK 19 34  ; " "
+--     759  CALLFB 17 3 2 [38]
+--     761  CONCAT 14 15 17
+--     762  SETTABLEKS 14 13 245 [0]  ; "Text"
+--     764  GETUPVAL 13 1 0
+--     765  GETTABLEKS 13 13 242 [25]  ; "suggestionPos"
+--     767  JUMPIFNOTEQ 7 7 [13]
+--     769  GETUPVAL 13 1 0
+--     770  GETTABLEKS 13 13 224 [80]  ; "highlightColor"
+--     772  SETTABLEKS 13 9 159 [81]  ; "BackgroundColor3"
+--     774  JUMP 0 5
+--     775  GETUPVAL 13 1 0
+--     776  GETTABLEKS 13 13 247 [82]  ; "otherColor"
+--     778  SETTABLEKS 13 9 159 [81]  ; "BackgroundColor3"
+--     780  GETUPVAL 13 1 0
+--     781  GETTABLEKS 13 13 178 [83]  ; "suggestionLabels"
+--     783  LOADK 15 74  ; "Label"
+--     784  MOVE 16 7 0
+--     785  CONCAT 14 15 16
+--     786  SETTABLE 8 13 14
+--     787  GETUPVAL 13 1 0
+--     788  GETTABLEKS 13 13 72 [84]  ; "mainParent"
+--     790  GETTABLEKS 13 13 186 [23]  ; "Name"
+--     792  JUMPXEQKS 13 58 [85]
+--     794  GETUPVAL 12 1 0
+--     795  GETTABLEKS 12 12 220 [73]  ; "rframe"
+--     797  GETTABLEKS 12 12 38 [86]  ; "LabelTemplate"
+--     799  GETTABLEKS 12 12 113 [87]  ; "AbsoluteSize"
+--     801  GETTABLEKS 12 12 120 [88]  ; "Y"
+--     803  MUL 11 12 7
+--     804  GETUPVAL 13 1 0
+--     805  GETTABLEKS 13 13 220 [73]  ; "rframe"
+--     807  GETTABLEKS 13 13 117 [89]  ; "AbsolutePosition"
+--     809  GETTABLEKS 13 13 120 [88]  ; "Y"
+--     811  ADD 10 13 11
+--     812  GETUPVAL 11 2 81
+--     813  GETTABLEKS 11 11 127 [90]  ; "gui"
+--     815  GETTABLEKS 11 11 167 [91]  ; "Notices"
+--     817  GETTABLEKS 11 11 113 [87]  ; "AbsoluteSize"
+--     819  GETTABLEKS 11 11 120 [88]  ; "Y"
+--     821  ADDK 13 10 92
+--     822  JUMPIFNOTLT 11 28 [13]
+--     824  GETUPVAL 13 4 143
+--     825  JUMPIF 13 6
+--     826  GETUPVAL 13 1 0
+--     827  GETTABLEKS 13 13 72 [84]  ; "mainParent"
+--     829  GETTABLEKS 13 13 59 [93]  ; "Position"
+--     831  SETUPVAL 13 4 50
+--     832  GETUPVAL 13 1 0
+--     833  GETTABLEKS 13 13 72 [84]  ; "mainParent"
+--     835  GETUPVAL 15 1 0
+--     836  GETTABLEKS 15 15 72 [84]  ; "mainParent"
+--     838  GETTABLEKS 15 15 59 [93]  ; "Position"
+--     840  GETIMPORT 16 96 [2246147072]  ; import UDim2.new
+--     842  LOADN 17 0
+--     843  LOADN 18 0
+--     844  LOADN 19 0
+--     845  MOVE 20 12 0
+--     846  CALLFB 16 5 2 [39]
+--     848  SUB 14 15 16
+--     849  SETTABLEKS 14 13 59 [93]  ; "Position"
+--     851  LOADB 13 1 0
+--     852  SETTABLEKS 13 9 128 [97]  ; "Visible"
+--     854  JUMP 0 3
+--     855  LOADB 10 0 0
+--     856  SETTABLEKS 10 9 128 [97]  ; "Visible"
+--     858  FORNLOOP 5 -163
+--     859  GETUPVAL 5 4 0
+--     860  JUMPIFNOT 5 12
+--     861  LENGTH 5 4 0
+--     862  LOADN 6 1
+--     863  JUMPIFNOTLT 5 9 [6]
+--     865  GETUPVAL 5 1 0
+--     866  GETTABLEKS 5 5 72 [84]  ; "mainParent"
+--     868  GETUPVAL 6 4 0
+--     869  SETTABLEKS 6 5 59 [93]  ; "Position"
+--     871  LOADNIL 5 0 0
+--     872  SETUPVAL 5 4 0
+--     873  LENGTH 5 4 0
+--     874  LOADN 6 1
+--     875  JUMPIFNOTLT 5 15 [6]
+--     877  GETUPVAL 5 1 0
+--     878  GETTABLEKS 5 5 72 [84]  ; "mainParent"
+--     880  GETTABLEKS 5 5 186 [23]  ; "Name"
+--     882  JUMPXEQKS 5 8 [85]
+--     884  GETUPVAL 5 1 0
+--     885  GETTABLEKS 5 5 72 [84]  ; "mainParent"
+--     887  LOADB 6 1 0
+--     888  SETTABLEKS 6 5 179 [98]  ; "ClipsDescendants"
+--     890  JUMP 0 6
+--     891  GETUPVAL 5 1 0
+--     892  GETTABLEKS 5 5 72 [84]  ; "mainParent"
+--     894  LOADB 6 0 0
+--     895  SETTABLEKS 6 5 179 [98]  ; "ClipsDescendants"
+--     897  CLOSEUPVALS 1 0 0
+--     898  RETURN 0 1 58
+
+-- function p11 SetupTextbox (params 3, upvalues 5, stack 9, line 181)
+--   closures: p8, p6, p10
+--   K0 = "specificArg"
+--   K1 = "textBox"
+--   K2 = "FocusLost"
+--   K3 = "connect"
+--   K4 = "Changed"
+--       0  NEWCLOSURE 3 0
+--       1  CAPTURE 0 2 0
+--       2  GETTABLEKS 4 2 13 [0]  ; "specificArg"
+--       4  GETUPVAL 5 0 0
+--       5  SETTABLE 2 5 1
+--       6  GETUPVAL 5 1 0
+--       7  MOVE 6 2 0
+--       8  CALLFB 5 2 1 [0]
+--      10  GETTABLEKS 5 2 188 [1]  ; "textBox"
+--      12  GETTABLEKS 5 5 184 [2]  ; "FocusLost"
+--      14  NEWCLOSURE 7 1
+--      15  CAPTURE 0 2 0
+--      16  CAPTURE 2 2 0
+--      17  CAPTURE 2 3 0
+--      18  CAPTURE 2 4 0
+--      19  NAMECALL 5 5 231 [3]  ; "connect"
+--      21  CALLFB 5 3 1 [1]
+--      23  LOADNIL 5 0 0
+--      24  GETTABLEKS 6 2 188 [1]  ; "textBox"
+--      26  GETTABLEKS 6 6 133 [4]  ; "Changed"
+--      28  NEWCLOSURE 8 2
+--      29  CAPTURE 0 4 0
+--      30  CAPTURE 0 2 0
+--      31  CAPTURE 2 3 0
+--      32  CAPTURE 0 3 0
+--      33  CAPTURE 1 5 255
+--      34  NAMECALL 6 6 231 [3]  ; "connect"
+--      36  CALLFB 6 3 1 [2]
+--      38  CLOSEUPVALS 5 0 0
+--      39  RETURN 0 1 30
+
+-- function p12 ToggleBar (params 2, upvalues 2, stack 10, line 427)
+--   K0 = "Enum"
+--   K1 = "KeyCode"
+--   K2 = "Quote"
+--   K3 = import Enum.KeyCode.Quote
+--   K4 = "gui"
+--   K5 = "CmdBar"
+--   K6 = "Visible"
+--   K7 = "GetModule"
+--   K8 = "CloseCmdBar"
+--   K9 = "OpenCmdBar"
+--   K10 = "Semicolon"
+--   K11 = import Enum.KeyCode.Semicolon
+--   K12 = "settings"
+--   K13 = "Cmdbar2"
+--   K14 = "pdata"
+--   K15 = "Rank"
+--   K16 = "cf"
+--   K17 = "CommandBarLocked"
+--   K18 = "2"
+--   K19 = "GetRankName"
+--   K20 = "FormatNotice"
+--   K21 = "Notices"
+--   K22 = "Error"
+--   K23 = "Notice"
+--   K24 = "cmdbar2"
+--   K25 = "ClientCommands"
+--   K26 = "Function"
+--   K27 = "mainParent"
+--       0  GETIMPORT 2 3 [3221226498]  ; import Enum.KeyCode.Quote
+--       2  JUMPIFNOTEQ 1 31 [2]
+--       4  GETUPVAL 2 0 0
+--       5  GETTABLEKS 2 2 127 [4]  ; "gui"
+--       7  GETTABLEKS 2 2 212 [5]  ; "CmdBar"
+--       9  GETTABLEKS 3 2 128 [6]  ; "Visible"
+--      11  JUMPIFNOT 3 11
+--      12  GETUPVAL 3 0 0
+--      13  LOADK 5 5  ; "CmdBar"
+--      14  NAMECALL 3 3 201 [7]  ; "GetModule"
+--      16  CALLFB 3 3 2 [0]
+--      18  NAMECALL 3 3 118 [8]  ; "CloseCmdBar"
+--      20  CALLFB 3 2 1 [1]
+--      22  RETURN 0 1 0
+--      23  GETUPVAL 3 0 0
+--      24  LOADK 5 5  ; "CmdBar"
+--      25  NAMECALL 3 3 201 [7]  ; "GetModule"
+--      27  CALLFB 3 3 2 [2]
+--      29  NAMECALL 3 3 232 [9]  ; "OpenCmdBar"
+--      31  CALLFB 3 2 1 [3]
+--      33  RETURN 0 1 0
+--      34  GETIMPORT 2 11 [3221226506]  ; import Enum.KeyCode.Semicolon
+--      36  JUMPIFNOTEQ 1 92 [2]
+--      38  GETUPVAL 2 0 0
+--      39  GETTABLEKS 2 2 234 [12]  ; "settings"
+--      41  GETTABLEKS 2 2 240 [13]  ; "Cmdbar2"
+--      43  GETUPVAL 3 0 0
+--      44  GETTABLEKS 3 3 157 [14]  ; "pdata"
+--      46  GETTABLEKS 3 3 223 [15]  ; "Rank"
+--      48  LOADN 4 0
+--      49  JUMPIFLT 4 4 [3]
+--      51  LOADN 3 0
+--      52  JUMPIFNOTLE 2 76 [3]
+--      54  GETUPVAL 3 0 0
+--      55  GETTABLEKS 3 3 157 [14]  ; "pdata"
+--      57  GETTABLEKS 3 3 223 [15]  ; "Rank"
+--      59  JUMPIFNOTLT 3 36 [2]
+--      61  GETUPVAL 3 0 0
+--      62  LOADK 5 16  ; "cf"
+--      63  NAMECALL 3 3 201 [7]  ; "GetModule"
+--      65  CALLFB 3 3 2 [4]
+--      67  LOADK 5 17  ; "CommandBarLocked"
+--      68  LOADK 6 18  ; "2"
+--      69  GETUPVAL 7 0 0
+--      70  LOADK 9 16  ; "cf"
+--      71  NAMECALL 7 7 201 [7]  ; "GetModule"
+--      73  CALLFB 7 3 2 [5]
+--      75  MOVE 9 2 0
+--      76  NAMECALL 7 7 133 [19]  ; "GetRankName"
+--      78  CALL 7 3 0
+--      79  NAMECALL 3 3 157 [20]  ; "FormatNotice"
+--      81  CALL 3 0 2
+--      82  GETUPVAL 4 0 0
+--      83  LOADK 6 21  ; "Notices"
+--      84  NAMECALL 4 4 201 [7]  ; "GetModule"
+--      86  CALLFB 4 3 2 [6]
+--      88  LOADK 6 22  ; "Error"
+--      89  GETTABLEN 7 3 0
+--      90  GETTABLEN 8 3 1
+--      91  NAMECALL 4 4 52 [23]  ; "Notice"
+--      93  CALLFB 4 5 1 [7]
+--      95  RETURN 0 1 0
+--      96  GETUPVAL 4 1 0
+--      97  GETTABLEKS 3 4 144 [24]  ; "cmdbar2"
+--      99  JUMPIF 3 13
+--     100  GETUPVAL 5 0 0
+--     101  LOADK 7 25  ; "ClientCommands"
+--     102  NAMECALL 5 5 201 [7]  ; "GetModule"
+--     104  CALLFB 5 3 2 [8]
+--     106  GETTABLEKS 4 5 144 [24]  ; "cmdbar2"
+--     108  GETTABLEKS 4 4 136 [26]  ; "Function"
+--     110  CALLFB 4 1 1 [9]
+--     112  RETURN 0 1 0
+--     113  GETTABLEKS 4 3 72 [27]  ; "mainParent"
+--     115  GETTABLEKS 4 4 128 [6]  ; "Visible"
+--     117  JUMPIFNOT 4 6
+--     118  GETTABLEKS 4 3 72 [27]  ; "mainParent"
+--     120  LOADB 5 0 0
+--     121  SETTABLEKS 5 4 128 [6]  ; "Visible"
+--     123  RETURN 0 1 0
+--     124  GETTABLEKS 4 3 72 [27]  ; "mainParent"
+--     126  LOADB 5 1 0
+--     127  SETTABLEKS 5 4 128 [6]  ; "Visible"
+--     129  RETURN 0 1 38
+
+-- function p13 OpenCmdBar (params 1, upvalues 6, stack 13, line 457)
+--   K0 = "settings"
+--   K1 = "Cmdbar"
+--   K2 = "pdata"
+--   K3 = "Rank"
+--   K4 = "cf"
+--   K5 = "GetModule"
+--   K6 = "CommandBarLocked"
+--   K7 = ""
+--   K8 = "GetRankName"
+--   K9 = "FormatNotice"
+--   K10 = "Notices"
+--   K11 = "Error"
+--   K12 = "Notice"
+--   K13 = "textBox"
+--   K14 = "CaptureFocus"
+--   K15 = "pairs"
+--   K16 = import pairs
+--   K17 = "starterGui"
+--   K18 = "GetCoreGuiEnabled"
+--   K19 = "Enum"
+--   K20 = "CoreGuiType"
+--   K21 = import Enum.CoreGuiType
+--   K22 = "SetCoreGuiEnabled"
+--   K23 = "Text"
+--   K24 = "Visible"
+--   K25 = "wait"
+--   K26 = import wait
+--   K27 = "Prefix"
+--   K28 = "CursorPosition"
+--       0  GETUPVAL 1 0 0
+--       1  GETUPVAL 2 1 0
+--       2  GETTABLEKS 2 2 234 [0]  ; "settings"
+--       4  GETTABLEKS 2 2 171 [1]  ; "Cmdbar"
+--       6  GETUPVAL 3 1 169
+--       7  GETTABLEKS 3 3 157 [2]  ; "pdata"
+--       9  GETTABLEKS 3 3 223 [3]  ; "Rank"
+--      11  LOADN 4 0
+--      12  JUMPIFLT 4 4 [3]
+--      14  LOADN 3 0
+--      15  JUMPIFNOTLE 2 109 [3]
+--      17  GETUPVAL 3 2 0
+--      18  JUMPIF 3 106
+--      19  LOADB 3 1 0
+--      20  SETUPVAL 3 2 0
+--      21  GETUPVAL 3 1 0
+--      22  GETTABLEKS 3 3 157 [2]  ; "pdata"
+--      24  GETTABLEKS 3 3 223 [3]  ; "Rank"
+--      26  JUMPIFNOTLT 3 36 [2]
+--      28  GETUPVAL 3 1 0
+--      29  LOADK 5 4  ; "cf"
+--      30  NAMECALL 3 3 201 [5]  ; "GetModule"
+--      32  CALLFB 3 3 2 [0]
+--      34  LOADK 5 6  ; "CommandBarLocked"
+--      35  LOADK 6 7  ; ""
+--      36  GETUPVAL 7 1 0
+--      37  LOADK 9 4  ; "cf"
+--      38  NAMECALL 7 7 201 [5]  ; "GetModule"
+--      40  CALLFB 7 3 2 [1]
+--      42  MOVE 9 2 0
+--      43  NAMECALL 7 7 133 [8]  ; "GetRankName"
+--      45  CALL 7 3 0
+--      46  NAMECALL 3 3 157 [9]  ; "FormatNotice"
+--      48  CALL 3 0 2
+--      49  GETUPVAL 4 1 0
+--      50  LOADK 6 10  ; "Notices"
+--      51  NAMECALL 4 4 201 [5]  ; "GetModule"
+--      53  CALLFB 4 3 2 [2]
+--      55  LOADK 6 11  ; "Error"
+--      56  GETTABLEN 7 3 0
+--      57  GETTABLEN 8 3 1
+--      58  NAMECALL 4 4 52 [12]  ; "Notice"
+--      60  CALLFB 4 5 1 [3]
+--      62  RETURN 0 1 0
+--      63  GETTABLEKS 3 1 188 [13]  ; "textBox"
+--      65  NAMECALL 3 3 212 [14]  ; "CaptureFocus"
+--      67  CALLFB 3 2 1 [4]
+--      69  GETIMPORT 3 16 [1089470490]  ; import pairs
+--      71  GETUPVAL 4 3 0
+--      72  CALLFB 3 2 4 [5]
+--      74  FORGPREP_NEXT 3 21
+--      75  GETUPVAL 8 1 0
+--      76  GETTABLEKS 8 8 235 [17]  ; "starterGui"
+--      78  MOVE 10 7 0
+--      79  NAMECALL 8 8 44 [18]  ; "GetCoreGuiEnabled"
+--      81  CALLFB 8 3 2 [6]
+--      83  GETUPVAL 9 4 0
+--      84  SETTABLE 8 9 7
+--      85  GETUPVAL 9 1 0
+--      86  GETTABLEKS 9 9 235 [17]  ; "starterGui"
+--      88  GETIMPORT 12 21 [2167427072]  ; import Enum.CoreGuiType
+--      90  GETTABLE 11 12 7
+--      91  LOADB 12 0 0
+--      92  NAMECALL 9 9 24 [22]  ; "SetCoreGuiEnabled"
+--      94  CALLFB 9 4 1 [7]
+--      96  FORGLOOP 3 -22 [2]
+--      98  GETTABLEKS 3 1 188 [13]  ; "textBox"
+--     100  LOADK 4 7  ; ""
+--     101  SETTABLEKS 4 3 245 [23]  ; "Text"
+--     103  GETUPVAL 3 5 0
+--     104  LOADB 4 1 0
+--     105  SETTABLEKS 4 3 128 [24]  ; "Visible"
+--     107  GETIMPORT 3 26 [1099956224]  ; import wait
+--     109  CALLFB 3 1 1 [8]
+--     111  GETTABLEKS 3 1 188 [13]  ; "textBox"
+--     113  GETUPVAL 4 1 0
+--     114  GETTABLEKS 4 4 157 [2]  ; "pdata"
+--     116  GETTABLEKS 4 4 74 [27]  ; "Prefix"
+--     118  SETTABLEKS 4 3 245 [23]  ; "Text"
+--     120  GETTABLEKS 3 1 188 [13]  ; "textBox"
+--     122  LOADN 4 3
+--     123  SETTABLEKS 4 3 65 [28]  ; "CursorPosition"
+--     125  RETURN 0 1 214
+
+-- function p14 (params 0, upvalues 1, stack 5, line 492)
+--   K0 = "textBox"
+--   K1 = "ReleaseFocus"
+--   K2 = "wait"
+--   K3 = import wait
+--       0  LOADN 2 1
+--       1  LOADN 0 10
+--       2  LOADN 1 1
+--       3  FORNPREP 0 12
+--       4  GETUPVAL 3 0 0
+--       5  GETTABLEKS 3 3 188 [0]  ; "textBox"
+--       7  NAMECALL 3 3 173 [1]  ; "ReleaseFocus"
+--       9  CALLFB 3 2 1 [0]
+--      11  GETIMPORT 3 3 [1075838976]  ; import wait
+--      13  CALLFB 3 1 1 [1]
+--      15  FORNLOOP 0 -12
+--      16  RETURN 0 1 82
+
+-- function p15 CloseCmdBar (params 1, upvalues 6, stack 12, line 481)
+--   closures: p14
+--   K0 = "Visible"
+--   K1 = "pairs"
+--   K2 = import pairs
+--   K3 = "starterGui"
+--   K4 = "Enum"
+--   K5 = "CoreGuiType"
+--   K6 = import Enum.CoreGuiType
+--   K7 = "SetCoreGuiEnabled"
+--   K8 = "coroutine"
+--   K9 = "wrap"
+--   K10 = import coroutine.wrap
+--       0  GETUPVAL 1 0 0
+--       1  JUMPIF 1 1
+--       2  RETURN 0 1 0
+--       3  LOADB 1 0 0
+--       4  SETUPVAL 1 0 72
+--       5  GETUPVAL 1 1 0
+--       6  GETUPVAL 2 2 0
+--       7  LOADB 3 0 0
+--       8  SETTABLEKS 3 2 128 [0]  ; "Visible"
+--      10  GETIMPORT 2 2 [1074790400]  ; import pairs
+--      12  GETUPVAL 3 3 0
+--      13  CALLFB 2 2 4 [0]
+--      15  FORGPREP_NEXT 2 14
+--      16  GETUPVAL 8 4 0
+--      17  GETTABLE 7 8 6
+--      18  JUMPIFNOT 7 11
+--      19  GETUPVAL 8 5 0
+--      20  GETTABLEKS 8 8 235 [3]  ; "starterGui"
+--      22  GETIMPORT 11 6 [2151683072]  ; import Enum.CoreGuiType
+--      24  GETTABLE 10 11 6
+--      25  MOVE 11 7 0
+--      26  NAMECALL 8 8 24 [7]  ; "SetCoreGuiEnabled"
+--      28  CALLFB 8 4 1 [1]
+--      30  FORGLOOP 2 -15 [2]
+--      32  GETIMPORT 2 10 [2155881472]  ; import coroutine.wrap
+--      34  NEWCLOSURE 3 0
+--      35  CAPTURE 0 1 0
+--      36  CALLFB 2 2 2 [2]
+--      38  CALLFB 2 1 1 [3]
+--      40  RETURN 0 1 50
+
+-- function p16 PressedArrowKey (params 2, upvalues 2, stack 13, line 500)
+--   K0 = "pairs"
+--   K1 = import pairs
+--   K2 = "mainParent"
+--   K3 = "Visible"
+--   K4 = "textBox"
+--   K5 = "IsFocused"
+--   K6 = "rframe"
+--   K7 = "Label"
+--   K8 = "suggestionPos"
+--   K9 = "FindFirstChild"
+--   K10 = "Enum"
+--   K11 = "KeyCode"
+--   K12 = "Down"
+--   K13 = import Enum.KeyCode.Down
+--   K14 = 1
+--   K15 = "suggestionDisplayed"
+--   K16 = "Up"
+--   K17 = import Enum.KeyCode.Up
+--   K18 = "Right"
+--   K19 = import Enum.KeyCode.Right
+--   K20 = "otherColor"
+--   K21 = "BackgroundColor3"
+--   K22 = "highlightColor"
+--       0  GETIMPORT 2 1 [1073741824]  ; import pairs
+--       2  GETUPVAL 3 0 0
+--       3  CALLFB 2 2 4 [0]
+--       5  FORGPREP_NEXT 2 85
+--       6  GETTABLEKS 7 6 72 [2]  ; "mainParent"
+--       8  GETTABLEKS 7 7 128 [3]  ; "Visible"
+--      10  JUMPIFNOT 7 80
+--      11  GETTABLEKS 7 6 188 [4]  ; "textBox"
+--      13  NAMECALL 7 7 140 [5]  ; "IsFocused"
+--      15  CALLFB 7 2 2 [1]
+--      17  JUMPIFNOT 7 73
+--      18  GETTABLEKS 7 6 220 [6]  ; "rframe"
+--      20  LOADK 10 7  ; "Label"
+--      21  GETTABLEKS 11 6 242 [8]  ; "suggestionPos"
+--      23  CONCAT 9 10 11
+--      24  NAMECALL 7 7 3 [9]  ; "FindFirstChild"
+--      26  CALLFB 7 3 2 [2]
+--      28  GETIMPORT 8 13 [3231722508]  ; import Enum.KeyCode.Down
+--      30  JUMPIFNOTEQ 1 16 [8]
+--      32  GETTABLEKS 9 6 242 [8]  ; "suggestionPos"
+--      34  ADDK 8 9 14
+--      35  SETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      37  GETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      39  GETTABLEKS 9 6 80 [15]  ; "suggestionDisplayed"
+--      41  JUMPIFNOTLT 9 32 [8]
+--      43  LOADN 8 1
+--      44  SETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      46  JUMP 0 27
+--      47  GETIMPORT 8 17 [3231722512]  ; import Enum.KeyCode.Up
+--      49  JUMPIFNOTEQ 1 16 [8]
+--      51  GETTABLEKS 9 6 242 [8]  ; "suggestionPos"
+--      53  SUBK 8 9 14
+--      54  SETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      56  GETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      58  LOADN 9 1
+--      59  JUMPIFNOTLT 8 14 [9]
+--      61  GETTABLEKS 8 6 80 [15]  ; "suggestionDisplayed"
+--      63  SETTABLEKS 8 6 242 [8]  ; "suggestionPos"
+--      65  JUMP 0 8
+--      66  GETIMPORT 8 19 [3231722514]  ; import Enum.KeyCode.Right
+--      68  JUMPIFNOTEQ 1 5 [8]
+--      70  GETUPVAL 8 1 0
+--      71  MOVE 9 6 0
+--      72  CALLFB 8 2 1 [3]
+--      74  GETTABLEKS 9 6 220 [6]  ; "rframe"
+--      76  LOADK 11 7  ; "Label"
+--      77  GETTABLEKS 12 6 242 [8]  ; "suggestionPos"
+--      79  CONCAT 10 11 12
+--      80  GETTABLE 8 9 10
+--      81  JUMPIFEQ 8 9 [7]
+--      83  GETTABLEKS 9 6 247 [20]  ; "otherColor"
+--      85  SETTABLEKS 9 7 159 [21]  ; "BackgroundColor3"
+--      87  GETTABLEKS 9 6 224 [22]  ; "highlightColor"
+--      89  SETTABLEKS 9 8 159 [21]  ; "BackgroundColor3"
+--      91  FORGLOOP 2 -86 [2]
+--      93  RETURN 0 1 86
+
+-- function p17 (params 0, ..., upvalues 0, stack 15, line 1)
+--   closures: p2, p5, p7, p11, p12, p13, p15, p16
+--   K0 = "_G"
+--   K1 = import _G
+--   K2 = "HDAdminMain"
+--   K3 = "Chat"
+--   K4 = "PlayerList"
+--   K5 = "gui"
+--   K6 = "CmdBar"
+--   K7 = "maxSuggestions"
+--   K8 = 5
+--   K9 = "mainParent"
+--   K10 = "textBox"
+--   K11 = "rframe"
+--   K12 = "suggestionPos"
+--   K13 = 1
+--   K14 = "suggestionDisplayed"
+--   K15 = 0
+--   K16 = "forceExecute"
+--   K17 = false
+--   K18 = "highlightColor"
+--   K19 = "otherColor"
+--   K20 = "suggestionLabels"
+--   K21 = "currentBarCommand"
+--   K22 = nil
+--   K23 = table template (11 keys)
+--   K24 = "SearchFrame"
+--   K25 = "TextBox"
+--   K26 = "ResultsFrame"
+--   K27 = "Color3"
+--   K28 = "fromRGB"
+--   K29 = import Color3.fromRGB
+--   K30 = closure p2
+--   K31 = "Visible"
+--   K32 = closure p5
+--   K33 = closure p7
+--   K34 = closure p11
+--   K35 = "SetupTextbox"
+--   K36 = "cmdbar1"
+--   K37 = closure p12
+--   K38 = "ToggleBar"
+--   K39 = "OpenCmdBar"
+--   K40 = "CloseCmdBar"
+--   K41 = closure p16
+--   K42 = "PressedArrowKey"
+--       0  PREPVARARGS 0 165 18
+--       1  NEWTABLE 0 4 0 [0]
+--       3  GETIMPORT 1 1 [1073741824]  ; import _G
+--       5  GETTABLEKS 1 1 240 [2]  ; "HDAdminMain"
+--       7  NEWTABLE 2 0 0 [2]
+--       9  LOADK 3 3  ; "Chat"
+--      10  LOADK 4 4  ; "PlayerList"
+--      11  SETLIST 2 3 3 [1]
+--      13  NEWTABLE 3 0 0 [0]
+--      15  GETTABLEKS 4 1 127 [5]  ; "gui"
+--      17  GETTABLEKS 4 4 212 [6]  ; "CmdBar"
+--      19  LOADB 5 0 0
+--      20  NEWTABLE 6 0 0 [0]
+--      22  LOADNIL 7 0 0
+--      23  DUPTABLE 8 23
+--      24  SETTABLEKS 4 8 72 [9]  ; "mainParent"
+--      26  GETTABLEKS 9 4 132 [24]  ; "SearchFrame"
+--      28  GETTABLEKS 9 9 92 [25]  ; "TextBox"
+--      30  SETTABLEKS 9 8 188 [10]  ; "textBox"
+--      32  GETTABLEKS 9 4 136 [26]  ; "ResultsFrame"
+--      34  SETTABLEKS 9 8 220 [11]  ; "rframe"
+--      36  GETIMPORT 9 29 [2175823872]  ; import Color3.fromRGB
+--      38  LOADN 10 50
+--      39  LOADN 11 50
+--      40  LOADN 12 50
+--      41  CALL 9 4 2
+--      42  SETTABLEKS 9 8 224 [18]  ; "highlightColor"
+--      44  GETIMPORT 9 29 [2175823872]  ; import Color3.fromRGB
+--      46  LOADN 10 80
+--      47  LOADN 11 80
+--      48  LOADN 12 80
+--      49  CALL 9 4 2
+--      50  SETTABLEKS 9 8 247 [19]  ; "otherColor"
+--      52  NEWTABLE 9 0 0 [0]
+--      54  SETTABLEKS 9 8 178 [20]  ; "suggestionLabels"
+--      56  MOVE 7 8 0
+--      57  DUPCLOSURE 8 30
+--      58  CAPTURE 0 1 0
+--      59  LOADB 9 0 0
+--      60  SETTABLEKS 9 4 128 [31]  ; "Visible"
+--      62  DUPCLOSURE 9 32
+--      63  CAPTURE 0 8 0
+--      64  DUPCLOSURE 10 33
+--      65  CAPTURE 0 8 0
+--      66  CAPTURE 0 1 0
+--      67  CAPTURE 0 0 0
+--      68  DUPCLOSURE 11 34
+--      69  CAPTURE 0 6 0
+--      70  CAPTURE 0 9 0
+--      71  CAPTURE 0 8 0
+--      72  CAPTURE 0 1 0
+--      73  CAPTURE 0 0 0
+--      74  SETTABLEKS 11 0 149 [35]  ; "SetupTextbox"
+--      76  LOADK 13 36  ; "cmdbar1"
+--      77  MOVE 14 7 0
+--      78  NAMECALL 11 0 149 [35]  ; "SetupTextbox"
+--      80  CALL 11 4 1
+--      81  DUPCLOSURE 11 37
+--      82  CAPTURE 0 1 0
+--      83  CAPTURE 0 6 0
+--      84  SETTABLEKS 11 0 14 [38]  ; "ToggleBar"
+--      86  NEWCLOSURE 11 5
+--      87  CAPTURE 1 7 255
+--      88  CAPTURE 0 1 0
+--      89  CAPTURE 1 5 255
+--      90  CAPTURE 0 2 0
+--      91  CAPTURE 0 3 0
+--      92  CAPTURE 0 4 0
+--      93  SETTABLEKS 11 0 232 [39]  ; "OpenCmdBar"
+--      95  NEWCLOSURE 11 6
+--      96  CAPTURE 1 5 255
+--      97  CAPTURE 1 7 255
+--      98  CAPTURE 0 4 0
+--      99  CAPTURE 0 2 0
+--     100  CAPTURE 0 3 0
+--     101  CAPTURE 0 1 0
+--     102  SETTABLEKS 11 0 118 [40]  ; "CloseCmdBar"
+--     104  DUPCLOSURE 11 41
+--     105  CAPTURE 0 6 0
+--     106  CAPTURE 0 8 0
+--     107  SETTABLEKS 11 0 156 [42]  ; "PressedArrowKey"
+--     109  CLOSEUPVALS 5 135 9
+--     110  RETURN 0 2 171
+

@@ -1,0 +1,15 @@
+From: https://raw.githubusercontent.com/exxtremestuffs/SimpleSpySource/master/SimpleSpy.lua
+Notes:
+The command tab already sends HD Admin commands through RequestCommand, and it says
+that a command without the needed rank does nothing on the server. This is a small
+editor-side helper for the commands the script itself can do without sending anything
+to HD Admin. It changes the local player humanoid directly, so it does not depend on
+your server rank for those specific effects.
+
+It watches the typed command and applies these when the text matches:
+;speed me <N>            sets WalkSpeed to N if N is a positive number
+;health me <N>           sets MaxHealth and Health to N if N is a positive number
+;jump me <N>             sets JumpPower to N if N is a positive number
+
+It does not send anything to the server, and it does not touch other players. It
+only runs on the local player.

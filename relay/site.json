@@ -1,0 +1,15 @@
+{
+  "siteId": "add29682-80dc-4552-9d85-66ccef484309",
+  "name": "mas-mcp-relay",
+  "room": "72b8625bb6cf0ed6960b9dd8e705eb27",
+  "preview": {
+    "origin": "https://mas-mcp-relay-26elnb-preview.freebuff.site",
+    "relayUrl": "https://mas-mcp-relay-26elnb-preview.freebuff.site/r/72b8625bb6cf0ed6960b9dd8e705eb27",
+    "mcpUrl": "https://mas-mcp-relay-26elnb-preview.freebuff.site/r/72b8625bb6cf0ed6960b9dd8e705eb27/mcp"
+  },
+  "production": {
+    "origin": "https://mas-mcp-relay-26elnb.freebuff.site",
+    "relayUrl": "https://mas-mcp-relay-26elnb.freebuff.site/r/72b8625bb6cf0ed6960b9dd8e705eb27",
+    "mcpUrl": "https://mas-mcp-relay-26elnb.freebuff.site/r/72b8625bb6cf0ed6960b9dd8e705eb27/mcp"
+  }
+}

@@ -1,0 +1,13 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui;color:#fff}</style></head><body>
+<pre id="out" style="font:12px ui-monospace;white-space:pre-wrap;padding:12px">loading...</pre>
+<script>
+const U = "https://raw.githubusercontent.com/negativedatoper/MAS-Code-Interpreter/main/main.lua";
+const out = document.getElementById("out");
+const t0 = performance.now();
+function done(txt){ out.textContent = txt + "\nms=" + Math.round(performance.now()-t0); }
+fetch(U).then(async r => {
+  const t = await r.text();
+  done("bytes=" + t.length + " lines=" + t.split("\n").length + " ver=" + ((t.match(/SCRIPT_VERSION = "(\d+)"/)||[])[1]||"?"));
+}).catch(e => done("FETCH ERR " + e.message));
+setTimeout(()=>{ if(out.textContent.startsWith("loading")) done("TIMEOUT (fetch never settled)"); }, 6000);
+</script></body></html>

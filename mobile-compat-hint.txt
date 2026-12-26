@@ -1,0 +1,3 @@
+Run the translate script under loadTools("artifacts").
+Mobile compat: Add mobile-tap/hold input paths so the same window and buttons work on a phone/tablet
+layout. Keep the executor-side loading behavior the same.

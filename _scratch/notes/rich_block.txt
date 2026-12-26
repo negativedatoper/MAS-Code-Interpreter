@@ -1,0 +1,607 @@
+
+-- ==========================================================================
+-- Rich Text tab: a Roblox RichText source box with a live preview beside it.
+-- The box keeps the markup as plain text (everything stays selectable and
+-- editable) and the label next to it renders it, so tags can be tweaked while
+-- watching the result. A tag walker reports unbalanced or unknown tags so the
+-- preview never quietly disagrees with what a real label would draw.
+-- ==========================================================================
+local RICH_TEXT_PRESETS = {
+    {
+        name = "Welcome",
+        text = '<font color="#82AAFF" size="20" weight="bold">Rich text preview</font>\n'
+            .. '<font color="#9AA7B8" size="13">Type markup on the left; it renders here as you go.</font>\n\n'
+            .. '<b>bold</b>   <i>italic</i>   <u>underline</u>   <s>strike</s>\n'
+            .. '<font color="#FFCB6B">named colours</font>, '
+            .. '<font color="rgb(120, 220, 255)">rgb() colours</font> and '
+            .. '<stroke color="#FF7667" thickness="2">outlined text</stroke>.\n'
+            .. '<smallcaps>small caps</smallcaps>, <uppercase>uppercase</uppercase>, '
+            .. '<font family="Code">another family</font>\n'
+            .. 'A line break is <br />, and &amp; &lt; &gt; need escaping.',
+    },
+    {
+        name = "Billboard sign",
+        text = '<font color="#FFD166" size="26" weight="bold" family="GothamBold">NOTICE</font>\n'
+            .. '<font size="16" color="#EFEFEF">Build zone ahead.</font>\n'
+            .. '<font size="14" color="#8FB8D8">Please keep this area clear of your tower.</font>',
+    },
+    {
+        name = "Stroke title",
+        text = '<font size="34" family="LuckiestGuy"><stroke color="#2B1B4A" thickness="3" transparency="0.1">Build battle starting</stroke></font>',
+    },
+    {
+        name = "Scoreboard",
+        text = '<font size="18" weight="bold">Team A   <font color="#3DDC84">12</font></font>\n'
+            .. '<font size="18" weight="bold">Team B   <font color="#FF6B6B">9</font></font>\n'
+            .. '<font size="12" color="#9AA7B8">Round 3 of 5</font>',
+    },
+    {
+        name = "Warning",
+        text = '<font color="#FF6B6B" weight="bold">Warning</font>\n'
+            .. '<font size="13" color="#FFD9A0">This part is inside the build zone.</font>',
+    },
+}
+
+local RICH_TEXT_COLORS = {
+    { label = "white", hex = "#FFFFFF" },
+    { label = "grey", hex = "#9AA7B8" },
+    { label = "red", hex = "#FF6B6B" },
+    { label = "orange", hex = "#FFA53D" },
+    { label = "yellow", hex = "#FFD166" },
+    { label = "green", hex = "#3DDC84" },
+    { label = "blue", hex = "#82AAFF" },
+    { label = "purple", hex = "#C792EA" },
+}
+
+local RICH_TEXT_FONTS = { "Gotham", "GothamBold", "GothamBlack", "Jura", "Roboto", "RobotoMono", "Code", "Ubuntu", "Oswald", "Nunito", "SourceSans", "Creepster", "LuckiestGuy", "Bangers", "FredokaOne", "PermanentMarker" }
+local RICH_TEXT_TAGS = { "font", "b", "i", "u", "s", "stroke", "smallcaps", "uppercase", "br" }
+
+do
+    local page = RichTextTab and RichTextTab._page
+    if page then
+    local function rmake(class, props)
+        local inst = Instance.new(class)
+        local parent
+        for key, value in pairs(props) do
+            if key == "Parent" then
+                parent = value
+            else
+                inst[key] = value
+            end
+        end
+        if parent then
+            inst.Parent = parent
+        end
+        return inst
+    end
+    local function rround(inst, radius)
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, radius or 5)
+        corner.Parent = inst
+    end
+    local function routline(inst, color, transparency)
+        local line = Instance.new("UIStroke")
+        line.Color = color
+        line.Thickness = 1
+        line.Transparency = transparency or 0.6
+        line.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        line.Parent = inst
+        return line
+    end
+    local theme = VLib.Theme
+    local PANEL_BG = theme.Background
+    local EDITOR_BG = theme.Secondary
+    local BORDER = theme.Stroke
+    local TEXT = theme.Text
+    local MUTED = theme.SubText
+    local FAINT = Color3.fromRGB(122, 133, 152)
+    local ACCENT = theme.Accent
+    local ERROR_COLOR = Color3.fromRGB(255, 118, 118)
+    local WARN_COLOR = Color3.fromRGB(255, 184, 107)
+    local OK_COLOR = Color3.fromRGB(140, 220, 160)
+    local CODE_FONT = Enum.Font.Code
+    local UI_FONT = Enum.Font.Gotham
+    local UI_FONT_BOLD = Enum.Font.GothamSemibold
+
+    local function makeButton(parent, text, callback, accent)
+        local button = rmake("TextButton", {
+            Text = text or "",
+            AutoButtonColor = false,
+            BackgroundColor3 = accent and ACCENT or theme.Element,
+            BorderSizePixel = 0,
+            Font = UI_FONT,
+            TextSize = 12,
+            TextColor3 = accent and theme.AccentText or TEXT,
+            Parent = parent,
+        })
+        rround(button, 4)
+        button.MouseEnter:Connect(function()
+            button.BackgroundColor3 = accent and ACCENT or (theme.ElementHover or FAINT)
+        end)
+        button.MouseLeave:Connect(function()
+            button.BackgroundColor3 = accent and ACCENT or theme.Element
+        end)
+        button.Activated:Connect(function()
+            if callback then
+                task.spawn(callback)
+            end
+        end)
+        return button
+    end
+
+    RichTextTab._order = (RichTextTab._order or 0) + 1
+    local panel = rmake("Frame", {
+        Name = "MAS_RichText",
+        Size = UDim2.new(1, 0, 0, 430),
+        BackgroundColor3 = PANEL_BG,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        LayoutOrder = RichTextTab._order,
+        Parent = page,
+    })
+    rround(panel, 6)
+    routline(panel, BORDER, 0.55)
+
+    ----------------------------------------------------------------
+    -- Header: status + tools
+    ----------------------------------------------------------------
+    local header = rmake("Frame", {
+        Size = UDim2.new(1, 0, 0, 44),
+        BackgroundColor3 = theme.Secondary,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    rmake("TextLabel", {
+        Text = "Rich text preview and editor",
+        Font = UI_FONT_BOLD,
+        TextSize = 13,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 12, 0, 6),
+        Size = UDim2.new(1, -380, 0, 16),
+        Parent = header,
+    })
+    local statusLabel = rmake("TextLabel", {
+        Text = "",
+        Font = UI_FONT,
+        TextSize = 11,
+        TextColor3 = MUTED,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 12, 0, 23),
+        Size = UDim2.new(1, -380, 0, 14),
+        Parent = header,
+    })
+    local presetList = rmake("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.new(1, -364, 0, 8),
+        Size = UDim2.new(0, 352, 0, 28),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.X,
+        ScrollingDirection = Enum.ScrollingDirection.X,
+        ScrollBarThickness = 0,
+        ClipsDescendants = true,
+        Parent = header,
+    })
+    rmake("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = presetList,
+    })
+    local copyButton, pasteButton, saveButton, clearButton
+
+    ----------------------------------------------------------------
+    -- Body: source | preview
+    ----------------------------------------------------------------
+    local body = rmake("Frame", {
+        Position = UDim2.new(0, 0, 0, 44),
+        Size = UDim2.new(1, 0, 1, -44),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+
+    local sourceWrap = rmake("Frame", {
+        BackgroundColor3 = EDITOR_BG,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 10, 0, 10),
+        Size = UDim2.new(0.5, -15, 1, -20),
+        Parent = body,
+    })
+    rround(sourceWrap, 5)
+    routline(sourceWrap, BORDER, 0.5)
+    local sourceBox = rmake("TextBox", {
+        Name = "RichSource",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = "Type or paste Roblox RichText markup here.",
+        PlaceholderColor3 = MUTED,
+        ClearTextOnFocus = false,
+        MultiLine = true,
+        TextWrapped = true,
+        RichText = false,
+        Font = CODE_FONT,
+        TextSize = 13,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Position = UDim2.new(0, 8, 0, 8),
+        Size = UDim2.new(1, -16, 1, -16),
+        Parent = sourceWrap,
+    })
+
+    local previewWrap = rmake("Frame", {
+        BackgroundColor3 = EDITOR_BG,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0.5, 5, 0, 10),
+        Size = UDim2.new(0.5, -15, 1, -20),
+        Parent = body,
+    })
+    rround(previewWrap, 5)
+    routline(previewWrap, BORDER, 0.5)
+    local previewScroll = rmake("ScrollingFrame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 8, 0, 8),
+        Size = UDim2.new(1, -16, 1, -16),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = BORDER,
+        ScrollBarImageTransparency = 0.35,
+        ClipsDescendants = true,
+        Parent = previewWrap,
+    })
+    local previewLabel = rmake("TextLabel", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        RichText = true,
+        Font = UI_FONT,
+        TextSize = 15,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Parent = previewScroll,
+    })
+
+    ----------------------------------------------------------------
+    -- Insert tools: formatting, colours, fonts
+    ----------------------------------------------------------------
+    local tools = rmake("Frame", {
+        Position = UDim2.new(0, 0, 0, 44),
+        Size = UDim2.new(1, 0, 0, 54),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Parent = panel,
+    })
+    local formatRow = rmake("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -20, 0, 24),
+        Parent = tools,
+    })
+    rmake("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = formatRow,
+    })
+
+    local undoStack = {}
+    local lastLoaded = ""
+    local function refreshPreview()
+        if not previewLabel or not sourceBox then
+            return
+        end
+        local source = sourceBox.Text or ""
+        if source == "" then
+            previewLabel.Text = '<font color="#7A8598">The preview appears here.</font>'
+            statusLabel.Text = "Empty - paste markup or pick a preset above."
+            statusLabel.TextColor3 = MUTED
+            return
+        end
+        previewLabel.Text = source
+        local depth, sizeDepth = 0, 0
+        local problems, shown = {}, 0
+        local function note(level, message)
+            if shown < 6 then
+                problems[#problems + 1] = { level = level, message = message }
+                shown = shown + 1
+            end
+        end
+        local pos, stop = 1, #source
+        while pos <= stop do
+            local openAt = string.find(source, "<", pos, true)
+            if not openAt then
+                break
+            end
+            local closeAt = string.find(source, ">", openAt + 1, true)
+            if not closeAt then
+                note("error", "a \"<\" is never closed")
+                break
+            end
+            local inside = string.sub(source, openAt + 1, closeAt - 1)
+            local closing = string.sub(inside, 1, 1) == "/"
+            local body = closing and string.sub(inside, 2) or inside
+            local name = string.match(body, "^%s*([%w]+)")
+            if not name then
+                note("error", "<" .. inside .. "> is not a tag")
+            else
+                name = string.lower(name)
+                local known = false
+                for _, tag in ipairs(RICH_TEXT_TAGS) do
+                    if tag == name then
+                        known = true
+                        break
+                    end
+                end
+                if not known then
+                    note("error", "<" .. name .. "> is not a RichText tag")
+                elseif name == "br" then
+                    if closing then
+                        note("warn", "<br> takes no closing tag")
+                    end
+                elseif closing then
+                    if depth <= 0 then
+                        note("error", "</" .. name .. "> closes nothing")
+                    else
+                        depth = depth - 1
+                    end
+                    if name == "font" and sizeDepth > 0 then
+                        sizeDepth = sizeDepth - 1
+                    end
+                else
+                    depth = depth + 1
+                    if name == "font" then
+                        local size = string.match(body, "size%s*=%s*[\"\']?([%d%.]+)")
+                        if size then
+                            sizeDepth = sizeDepth + 1
+                            if sizeDepth > 1 then
+                                note("warn", "nested font sizes: only the outermost counts")
+                            end
+                        end
+                    end
+                end
+            end
+            pos = closeAt + 1
+        end
+        if depth > 0 then
+            note("error", depth .. " tag(s) never closed")
+        end
+        local plain = source
+        for _ = 1, 6 do
+            local reduced = string.gsub(plain, "<[^<>]*>", "")
+            if reduced == plain then
+                break
+            end
+            plain = reduced
+        end
+        plain = string.gsub(plain, "&lt;", "<")
+        plain = string.gsub(plain, "&gt;", ">")
+        plain = string.gsub(plain, "&amp;", "&")
+        local characters = string.len(plain)
+        local lines = 1
+        for _ in string.gmatch(source, "\n") do
+            lines = lines + 1
+        end
+        local summary = string.format("%d line(s) - %d character(s) - %d tag(s)", lines, characters, depth)
+        local firstProblem = problems[1]
+        if firstProblem then
+            statusLabel.Text = summary .. " - " .. firstProblem.message
+            statusLabel.TextColor3 = firstProblem.level == "error" and ERROR_COLOR or WARN_COLOR
+        else
+            statusLabel.Text = summary .. " - tags balanced"
+            statusLabel.TextColor3 = OK_COLOR
+        end
+    end
+
+    local function setSource(text, record)
+        if record and sourceBox and string.len(sourceBox.Text or "") > 0 then
+            undoStack[#undoStack + 1] = sourceBox.Text
+            if #undoStack > 25 then
+                table.remove(undoStack, 1)
+            end
+        end
+        if sourceBox then
+            sourceBox.Text = text or ""
+        end
+        refreshPreview()
+    end
+
+    -- Wrap the selection (or leave a pair of empty tags at the caret).
+    local function wrapSelection(openTag, closeTag)
+        if not sourceBox then
+            return
+        end
+        local text = sourceBox.Text or ""
+        local startAt = sourceBox.SelectionStart or 0
+        local endAt = sourceBox.CursorPosition or startAt
+        local from = math.min(startAt, endAt) + 1
+        local to = math.max(startAt, endAt)
+        local selected = string.sub(text, from, to)
+        local replacement = openTag .. selected .. closeTag
+        local rebuilt = string.sub(text, 1, from - 1) .. replacement .. string.sub(text, to + 1)
+        undoStack[#undoStack + 1] = text
+        sourceBox.Text = rebuilt
+        if selected == "" then
+            pcall(function()
+                sourceBox.CursorPosition = from + string.len(openTag) - 1
+            end)
+        end
+        refreshPreview()
+        pcall(function() sourceBox:CaptureFocus() end)
+    end
+
+    local toolOrder = 0
+    local function toolButton(label, callback, accent)
+        toolOrder = toolOrder + 1
+        local button = makeButton(formatRow, label, callback, accent)
+        button.LayoutOrder = toolOrder
+        button.Size = UDim2.fromOffset(58, 24)
+        return button
+    end
+    toolButton("<b>", function() wrapSelection("<b>", "</b>") end)
+    toolButton("<i>", function() wrapSelection("<i>", "</i>") end)
+    toolButton("<u>", function() wrapSelection("<u>", "</u>") end)
+    toolButton("<s>", function() wrapSelection("<s>", "</s>") end)
+    toolButton("<br>", function() wrapSelection("<br />", "") end)
+    toolButton("<stroke>", function() wrapSelection('<stroke color="#000000" thickness="2">', "</stroke>") end)
+    toolButton("<font>", function() wrapSelection('<font color="#FFFFFF" size="16">', "</font>") end)
+    toolButton("<smallcaps>", function() wrapSelection("<smallcaps>", "</smallcaps>") end)
+
+    local colorRow = rmake("Frame", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 28),
+        Size = UDim2.new(1, -20, 0, 22),
+        Parent = tools,
+    })
+    rmake("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = colorRow,
+    })
+
+    local colorOrder = 0
+    for _, swatch in ipairs(RICH_TEXT_COLORS) do
+        colorOrder = colorOrder + 1
+        local chip = rmake("TextButton", {
+            Text = swatch.label,
+            AutoButtonColor = false,
+            BackgroundColor3 = Color3.fromHex(swatch.hex),
+            BorderSizePixel = 0,
+            Font = UI_FONT,
+            TextSize = 10,
+            TextColor3 = Color3.fromRGB(12, 12, 16),
+            LayoutOrder = colorOrder,
+            Size = UDim2.fromOffset(62, 20),
+            Parent = colorRow,
+        })
+        rround(chip, 4)
+        chip.Activated:Connect(function()
+            wrapSelection('<font color="' .. swatch.hex .. '">', "</font>")
+        end)
+    end
+    local fontOrder = 100
+    for _, family in ipairs(RICH_TEXT_FONTS) do
+        fontOrder = fontOrder + 1
+        local chip = makeButton(colorRow, family, function()
+            wrapSelection('<font family="' .. family .. '">', "</font>")
+        end)
+        chip.LayoutOrder = fontOrder
+        chip.Size = UDim2.fromOffset(74, 20)
+    end
+
+    ----------------------------------------------------------------
+    -- Wiring
+    ----------------------------------------------------------------
+    sourceBox:GetPropertyChangedSignal("Text"):Connect(function()
+        refreshPreview()
+    end)
+
+    copyButton = makeButton(header, "Copy", function()
+        local text = sourceBox.Text or ""
+        if type(setclipboard) ~= "function" then
+            statusLabel.Text = "This executor has no setclipboard."
+            statusLabel.TextColor3 = ERROR_COLOR
+            return
+        end
+        if pcall(setclipboard, text) then
+            statusLabel.Text = string.format("Copied %d characters to the clipboard.", string.len(text))
+            statusLabel.TextColor3 = OK_COLOR
+        else
+            statusLabel.Text = "Could not copy the markup."
+            statusLabel.TextColor3 = ERROR_COLOR
+        end
+    end)
+    pasteButton = makeButton(header, "Paste", function()
+        if type(getclipboard) ~= "function" then
+            statusLabel.Text = "This executor has no getclipboard; use Ctrl+V in the box."
+            statusLabel.TextColor3 = WARN_COLOR
+            return
+        end
+        local ok, text = pcall(getclipboard)
+        if not ok or type(text) ~= "string" then
+            statusLabel.Text = "Could not read the clipboard."
+            statusLabel.TextColor3 = ERROR_COLOR
+            return
+        end
+        setSource(text, true)
+    end)
+    clearButton = makeButton(header, "Clear", function()
+        if string.len(sourceBox.Text or "") > 0 then
+            undoStack[#undoStack + 1] = sourceBox.Text
+        end
+        sourceBox.Text = ""
+        refreshPreview()
+    end)
+    saveButton = makeButton(header, "Save", function()
+        local text = sourceBox.Text or ""
+        if text == "" then
+            statusLabel.Text = "Nothing to save yet."
+            statusLabel.TextColor3 = WARN_COLOR
+            return
+        end
+        if type(writefile) ~= "function" or type(listfiles) ~= "function" then
+            statusLabel.Text = "This executor has no file API."
+            statusLabel.TextColor3 = ERROR_COLOR
+            return
+        end
+        local folder = "MAS_Code"
+        if type(makefolder) == "function" then
+            pcall(makefolder, folder)
+        end
+        local stamp = DateTime.now():FormatLocalTime("YYmmdd_HHmmss", "en-us")
+        local target = folder .. "/richtext_" .. stamp .. ".txt"
+        local ok = pcall(writefile, target, text)
+        if ok then
+            statusLabel.Text = "Saved " .. target
+            statusLabel.TextColor3 = OK_COLOR
+        else
+            statusLabel.Text = "Could not write " .. target
+            statusLabel.TextColor3 = ERROR_COLOR
+        end
+    end)
+    copyButton.Size = UDim2.fromOffset(56, 24)
+    pasteButton.Size = UDim2.fromOffset(56, 24)
+    clearButton.Size = UDim2.fromOffset(56, 24)
+    saveButton.Size = UDim2.fromOffset(56, 24)
+    copyButton.Position = UDim2.new(1, -4 * 60, 0.5, 0)
+    pasteButton.Position = UDim2.new(1, -3 * 60, 0.5, 0)
+    clearButton.Position = UDim2.new(1, -2 * 60, 0.5, 0)
+    saveButton.Position = UDim2.new(1, -60, 0.5, 0)
+
+    local presetOrder = 0
+    for _, preset in ipairs(RICH_TEXT_PRESETS) do
+        presetOrder = presetOrder + 1
+        local chip = makeButton(presetList, preset.name, function()
+            setSource(preset.text, true)
+        end)
+        chip.LayoutOrder = presetOrder
+        chip.Size = UDim2.fromOffset(84, 24)
+    end
+
+    if type(setclipboard) ~= "function" then
+        copyButton.TextColor3 = MUTED
+    end
+
+    -- First paint: open on a template so the tab is not an empty puzzle.
+    sourceBox.Text = RICH_TEXT_PRESETS[1].text
+    refreshPreview()
+
+    RichTextTab.setSource = setSource
+    end
+end

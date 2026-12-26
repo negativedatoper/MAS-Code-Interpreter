@@ -1,0 +1,107 @@
+-- Elements are built once with their colours baked in, so a style switch has to
+-- repaint them. The window labels every element with an ElementColor attribute
+-- and every element stroke with StrokeColor, which is what gets rewritten here;
+-- text that changes colour by state (tab icons, toggles) reads VLib.Theme live
+-- and is refreshed by VLib:UpdateTheme.
+local function paintElementColor(object, color)
+    if not color or type(object) ~= "Instance" then
+        return
+    end
+    if object:IsA("GuiButton") or object:IsA("Frame") then
+        object.BackgroundColor3 = color
+    elseif object:IsA("TextLabel") or object:IsA("TextBox") or object:IsA("TextButton") then
+        object.BackgroundColor3 = color
+        if object:IsA("TextBox") or object:IsA("TextLabel") then
+            object.TextColor3 = object.TextColor3
+        end
+    end
+end
+
+local function applyUiStyle(name)
+    local style = UI_STYLES[name] and name or "Default"
+    local palette = UI_STYLES[style]
+    settings.uiStyle = style
+    local theme = VLib and VLib.Theme
+    if not theme then
+        return style
+    end
+    -- Remembered once, before the first style rewrites them, so Default is exact.
+    if not uiStyleApplied and next(uiBaseTheme) == nil then
+        for _, key in ipairs(UI_STYLE_KEYS) do
+            if type(theme[key]) == "Color3" then
+                uiBaseTheme[key] = theme[key]
+            end
+        end
+        for key, value in pairs(EditorTheme or {}) do
+            if type(value) == "Color3" then
+                uiBaseEditor[key] = value
+            end
+        end
+    end
+    -- Default inherits the library palette; every other style overrides it.
+    local source = (style == "Default") and uiBaseTheme or palette
+    for _, key in ipairs(UI_STYLE_KEYS) do
+        if type(source[key]) == "Color3" then
+            theme[key] = source[key]
+        end
+    end
+    -- Hover fills and the accent shade the editor uses are derived, not fixed.
+    theme.AccentHover = shadeColor(theme.Accent, 0.18) or theme.ElementHover
+    theme.AccentShade = shadeColor(theme.Accent, 0.35) or theme.Accent
+
+    if EditorTheme then
+        local editorSource = (style == "Default") and uiBaseEditor or {
+            PanelBg = theme.Background,
+            PanelSoft = theme.Secondary,
+            EditorBg = theme.Background,
+            SidebarBg = theme.Secondary,
+            GutterBg = theme.Secondary,
+            Element = theme.Element,
+            ElementHover = theme.ElementHover,
+            Border = theme.Stroke,
+            Text = theme.Text,
+            Muted = theme.SubText,
+            Accent = theme.Accent,
+        }
+        for key, value in pairs(editorSource) do
+            if type(value) == "Color3" then
+                EditorTheme[key] = value
+            end
+        end
+    end
+
+    local gui = Window.Instance
+    if gui then
+        for _, descendant in ipairs(gui:GetDescendants()) do
+            local elementColor = descendant:GetAttribute("ElementColor")
+            if type(elementColor) == "string" then
+                local color = theme[elementColor]
+                if type(color) ~= "Color3" then
+                    color = paneBackground()
+                end
+                descendant.BackgroundColor3 = color
+            end
+            local strokeColor = descendant:GetAttribute("StrokeColor")
+            if type(strokeColor) == "string" and type(theme[strokeColor]) == "Color3" then
+                local uiStroke = descendant:FindFirstChild("UIStroke")
+                if uiStroke and uiStroke:IsA("UIStroke") then
+                    uiStroke.Color = theme[strokeColor]
+                end
+            end
+            local hoverColor = descendant:GetAttribute("HoverColor")
+            if type(hoverColor) == "string" and type(theme[hoverColor]) == "Color3" then
+                descendant:SetAttribute("HoverColor", hoverColor)
+            end
+        end
+        if type(VLib.UpdateTheme) == "function" then
+            pcall(VLib.UpdateTheme)
+        end
+        -- The editor palette is read into locals when it builds; relayout it so
+        -- the file rail, gutter and code surface pick the new greys up.
+        if EditorTheme.repaint then
+            pcall(EditorTheme.repaint)
+        end
+    end
+    uiStyleApplied = true
+    return style
+end

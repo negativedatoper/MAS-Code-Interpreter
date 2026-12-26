@@ -4,6 +4,69 @@
     Displays opcode content and visual wire connectors.
     Read-only with respect to the source data.
     UPDATE LOG
+    v9 (MCP)
+      - New MCP server (mcp-server.js): a local MCP server on a user-defined
+        localhost port (default 16385) exposes the MAS APIs as MCP tools —
+        getVersion, isMAS, getJoinCode, getPlaceInfo, getPlayers, getPresence,
+        getRank, isRanked, isAdmin, ExecuteCommand, MAS_StopClientReading,
+        LocalRequire, MASCodeEditor controls and a raw Luau eval.
+      - The script sets the MCP bridge up itself when executed: Settings ->
+        MCP bridge has a toggle (on by default) and a port box. It polls
+        http://127.0.0.1:<port>/client/poll with the executor request,
+        http_request or syn.request function, runs the queued Luau call with
+        the MAS globals and posts the result back. The Settings tab shows the
+        bridge status (connecting, connected, waiting, off). The server still
+        falls back to roblox-executor-mcp on localhost:16384 when no script
+        client is connected. Run the server with `node mcp-server.js --port
+        <port>`.
+      - New MCP tab: bridge toggle and port box, live status, endpoint and
+        client id, a Refresh server status button (GET /health), Copy server
+        command, Copy client config (MCP Streamable HTTP JSON), and a log of
+        the last 12 tool calls this script answered.
+      - Zero-install MCP relay: relay/worker.js (Freebuff Sites Worker + D1)
+        at https://mas-mcp-relay-26elnb.freebuff.site/r/<room>/mcp. The script
+        makes a random room key on first run and connects out to the relay;
+        an MCP client uses the room MCP URL. No server or file on the PC. The
+        MCP tab has the relay toggle, New relay room key and the client config.
+      - New Snippets tab: save named Luau scripts or HD Admin commands to
+        MAS_Code/editor-snippets.json, then open one in the Editor, run it,
+        copy it or delete it. The tab also lists the last 10 Editor runs and
+        can reopen a run in the Editor.
+      - Editor drafts: unsaved Editor buffers are written to
+        MAS_Code/editor-drafts.json 1.5 seconds after a change and reopened
+        the next time the script runs. Settings -> Editor drafts -> Keep
+        Editor drafts between runs turns it off.
+      - Editor run history: Run and Exec save the code they ran (time, mode,
+        file and length) to MAS_Code/editor-history.json, newest first, up to
+        25 entries. MASCodeEditor.history() returns the list and
+        MASCodeEditor.clearHistory() empties it.
+      - Server tab command history: press Up or Down in the Command box to
+        recall commands sent in this session, up to 30.
+      - New Chat tab: shows every player's chat in this server, newest last,
+        and keeps the last 200 lines. Type in the Message box and press Enter
+        (or Send message) to chat as yourself; Send gg, Send ez and Send nice
+        send a quick message. Sending uses TextChatService SendAsync when that
+        chat system is active and the legacy SayMessageRequest remote
+        otherwise. Freeze chat log pauses the display, and Copy chat log
+        copies every kept line.
+      - Performance pass on the hot paths: chat keeps its 200 lines in a ring
+        buffer (O(1) append, no array shift), the Editor Find match list and
+        lowercased text are cached until the buffer or query changes, the
+        logic graph signal search walks the shorter of the query ids and node
+        ids, the command splitter scans bytes instead of making a string per
+        character, and the editor line-highlight cache is capped at 4096
+        entries.
+      - All documented users is cloud based and read-only: the shared list
+        lives in one claimed, free MantleDB JSON entry that every copy of the
+        script reads without a key. The write key is not in the script, so a
+        copy cannot change the shared list; only the owner's
+        tools/publish-users.js updates it. Every record read from the cloud,
+        the relay or the local cache is cleaned and capped (400 users, short
+        text fields, sane ids, numbers and times), so junk rows do not grow or
+        break the tab. Refresh reads the cloud copy and the relay history and
+        saves the local MAS_Code_Interpreter_documented_users.json cache.
+        Settings -> List people using this script off still stops all cloud
+        reads.
     v8 (end of v8)
       - Background work changes: the moving wire markers now tick about 33
         times a second (0.03 s) instead of every frame, the Users tab polls the
@@ -197,6 +260,17 @@
       - Mouse-down on the editor now adds the GUI inset to InputObject.Position
         (mouse down uses the AbsolutePosition space, drag uses
         GetMouseLocation), which fixes the small vertical selection offset.
+      - New Find and Replace in the Editor tab: the sidebar Find button, or
+        Ctrl+F while the code pane is focused, opens a find bar over the code.
+        It searches the active file case-insensitively, selects each match and
+        scrolls it into view, and steps with Prev / Next (Enter in the find
+        box jumps to the next match). Replace replaces the current match or
+        the next one; Replace All replaces every match at once. Escape closes
+        the bar.
+      - Editor readability: code text is 15 px instead of 14 px, the gutter
+        line numbers and comment colour are brighter, and a faint band marks
+        the current line while the code pane has focus. The caret, selection
+        bands and mouse mapping use the same measured metrics as the glyphs.
       - End of v8. This is the final v8 build.
     v7
       - New Server tab: read-only inspection of the HD Admin server this game is
@@ -581,6 +655,8 @@ Add tooltips or short descriptions for less obvious toggles, especially merge mo
 -- Helpers are methods on one namespace table: the chunk gets a single local slot
 -- instead of one per helper, which keeps it under Roblox's 200-local register cap.
 local NS = {}
+NS.perf = {}
+NS.lastError = nil
 -- Weak refresh caches on NS cost no extra chunk registers.
 NS.refreshInfoByPart = setmetatable({}, {__mode = "k"})
 NS.noInsertedParts = setmetatable({}, {__mode = "k"})
@@ -593,7 +669,7 @@ NS.wireModeWidth = nil
 NS.wireSyncToken = 0
 NS.wireSerial = 0
 local HttpService = game:GetService("HttpService")
-local SCRIPT_VERSION = "8"
+local SCRIPT_VERSION = "9"
 -- Plain-text version number, mirrored in the Pastebin below. The editor tab
 -- checks this in the background and reports when the published number is newer.
 local VERSION_URL = "https://pastebin.com/raw/Kj7ktJZE"
@@ -1962,6 +2038,7 @@ local DEFAULT_SETTINGS = {
     graphShowWires = true,
     graphAnimateBackground = true,
     graphRememberLayout = true,
+    graphSnapToGrid = false,
     graphBackgroundTransparency = 0,
     graphLayout = nil,
     presence = true,
@@ -1972,6 +2049,11 @@ local DEFAULT_SETTINGS = {
     uiStyle = "Default",
     uiCustom = "#5E73FF",
     autoReload = false,
+    mcpEnabled = true,
+    mcpPort = 16385,
+    mcpRelayEnabled = true,
+    mcpRelayUrl = "",
+    editorAutosave = true,
     savedUrls = {},
 }
 local settings = {}
@@ -2005,6 +2087,18 @@ function NS.readBooleanSetting(value, fallback)
         return value
     end
     return fallback
+end
+-- The MCP relay URL is the base the script talks to: https://<host>/r/<room>.
+-- It must be https (the Worker is public) and short; anything else is dropped.
+function NS.sanitizeRelayUrl(value)
+    if type(value) ~= "string" then
+        return ""
+    end
+    local trimmed = value:match("^%s*(.-)%s*$")
+    if #trimmed == 0 or #trimmed > 300 or not trimmed:lower():match("^https://") then
+        return ""
+    end
+    return (trimmed:gsub("/+$", ""))
 end
 -- A join code is the four characters the experience puts on its lobby screen
 -- ("Make a Server!" shows 4C3P there). Roblox never hands the code to the
@@ -2074,6 +2168,11 @@ function NS.loadSettings()
     -- Unknown or missing style names fall back to the default palette below.
     settings.uiStyle = type(data.uiStyle) == "string" and data.uiStyle or DEFAULT_SETTINGS.uiStyle
     settings.autoReload = NS.readBooleanSetting(data.autoReload, DEFAULT_SETTINGS.autoReload)
+    settings.mcpEnabled = NS.readBooleanSetting(data.mcpEnabled, DEFAULT_SETTINGS.mcpEnabled)
+    settings.mcpPort = math.floor(NS.clampSettingNumber(data.mcpPort, 1, 65535, DEFAULT_SETTINGS.mcpPort))
+    settings.mcpRelayEnabled = NS.readBooleanSetting(data.mcpRelayEnabled, DEFAULT_SETTINGS.mcpRelayEnabled)
+    settings.mcpRelayUrl = NS.sanitizeRelayUrl(data.mcpRelayUrl)
+    settings.editorAutosave = NS.readBooleanSetting(data.editorAutosave, DEFAULT_SETTINGS.editorAutosave)
     settings.savedUrls = {}
     if type(data.savedUrls) == "table" then
         for _, entry in ipairs(data.savedUrls) do
@@ -2312,8 +2411,21 @@ local UI_STYLES = {
         Text = Color3.fromRGB(245, 245, 245),
         SubText = Color3.fromRGB(170, 170, 170),
     },
+    HighContrast = {
+        label = "High contrast (accessibility)",
+        Accent = Color3.fromRGB(255, 215, 0),
+        AccentText = Color3.fromRGB(0, 0, 0),
+        Background = Color3.fromRGB(0, 0, 0),
+        Secondary = Color3.fromRGB(16, 16, 16),
+        Element = Color3.fromRGB(32, 32, 32),
+        ElementHover = Color3.fromRGB(48, 48, 48),
+        Off = Color3.fromRGB(64, 64, 64),
+        Stroke = Color3.fromRGB(255, 255, 255),
+        Text = Color3.fromRGB(255, 255, 255),
+        SubText = Color3.fromRGB(255, 255, 128),
+    },
 }
-local UI_STYLE_ORDER = { "Default", "Custom", "Ocean", "Orange", "Red", "Peach", "Mint", "Violet", "Gold", "Mono" }
+local UI_STYLE_ORDER = { "Default", "Custom", "Ocean", "Orange", "Red", "Peach", "Mint", "Violet", "Gold", "Mono", "HighContrast" }
 local UI_STYLE_KEYS = {
     "Accent", "AccentText", "Background", "Secondary", "Element",
     "ElementHover", "Off", "Stroke", "Text", "SubText",
@@ -3288,6 +3400,365 @@ function presence.start()
     end)
 end
 -- ==========================================================================
+-- MCP bridge (v9). The MAS script cannot listen on a socket inside Roblox, so
+-- it acts as the client: when mcp-server.js runs on the configured localhost
+-- port this loop long-polls /client/poll, runs the queued Luau call with the
+-- MAS globals, and posts the marked JSON result to /client/result. Localhost
+-- needs the executor's local HTTP function (request, http_request,
+-- syn.request); Roblox HttpService leaves through Roblox and cannot reach it.
+-- ==========================================================================
+NS.mcp = NS.mcp or {
+    running = false,
+    clientId = nil,
+    status = "off",
+    statusLabel = nil,
+    statusLabels = {},
+    history = {},
+    logLabel = nil,
+    infoLabel = nil,
+    healthLabel = nil,
+}
+NS.MCP_RELAY_HOST = NS.MCP_RELAY_HOST or "https://mas-mcp-relay-26elnb.freebuff.site"
+function NS.mcp.useRelay()
+    return settings.mcpRelayEnabled and settings.mcpRelayUrl ~= ""
+end
+function NS.mcp.baseUrl()
+    if NS.mcp.useRelay() then
+        return settings.mcpRelayUrl
+    end
+    return "http://127.0.0.1:" .. tostring(settings.mcpPort)
+end
+function NS.mcp.newRelayUrl()
+    local room = tostring(HttpService:GenerateGUID(false)):gsub("-", "")
+    return NS.MCP_RELAY_HOST .. "/r/" .. room
+end
+function NS.mcp.ensureRelayUrl()
+    if settings.mcpRelayEnabled and settings.mcpRelayUrl == "" then
+        settings.mcpRelayUrl = NS.mcp.newRelayUrl()
+        NS.saveSettings("MCP relay room created")
+    end
+end
+function NS.mcp.setStatus(text)
+    NS.mcp.status = text
+    local labels = { NS.mcp.statusLabel }
+    for _, label in ipairs(NS.mcp.statusLabels) do
+        labels[#labels + 1] = label
+    end
+    for _, label in ipairs(labels) do
+        if label then
+            pcall(function()
+                label:Set(text)
+            end)
+        end
+    end
+end
+function NS.mcp.endpointUrl()
+    return NS.mcp.baseUrl() .. "/mcp"
+end
+function NS.mcp.clientConfig()
+    return '{"mcpServers":{"mas-code-interpreter":{"type":"http","url":"' .. NS.mcp.endpointUrl() .. '"}}}'
+end
+function NS.mcp.stdioConfig()
+    return '{"mcpServers":{"mas-code-interpreter":{"command":"node","args":["mcp-server.js","--stdio"]}}}'
+end
+function NS.mcp.refreshInfo()
+    if NS.mcp.infoLabel then
+        pcall(function()
+            NS.mcp.infoLabel:Set(
+                "MCP endpoint: " .. NS.mcp.endpointUrl()
+                .. "\nPublic relay (zero install): " .. (NS.mcp.useRelay() and settings.mcpRelayUrl or "off - using the local server port")
+                .. "\nLocal fallback server: node mcp-server.js --port " .. tostring(settings.mcpPort)
+                .. "\nBridge client id: " .. tostring(NS.mcp.clientId or "not connected")
+            )
+        end)
+    end
+end
+function NS.mcp.addHistory(ok, code, output)
+    local entry = {
+        time = os.date("%H:%M:%S"),
+        ok = ok and true or false,
+        code = tostring(code or ""):gsub("%s+", " "):sub(1, 60),
+        output = tostring(output or ""):gsub("%s+", " "):sub(1, 90),
+    }
+    table.insert(NS.mcp.history, 1, entry)
+    while #NS.mcp.history > 12 do
+        table.remove(NS.mcp.history)
+    end
+    if NS.mcp.logLabel then
+        if #NS.mcp.history == 0 then
+            pcall(function()
+                NS.mcp.logLabel:Set("Recent tool calls: none yet.")
+            end)
+            return
+        end
+        local lines = {}
+        for _, item in ipairs(NS.mcp.history) do
+            lines[#lines + 1] = item.time .. " " .. (item.ok and "OK" or "ERR") .. "  " .. item.code
+                .. (item.output ~= "" and ("  ->  " .. item.output) or "")
+        end
+        pcall(function()
+            NS.mcp.logLabel:Set("Recent tool calls:\n" .. table.concat(lines, "\n"))
+        end)
+    end
+end
+function NS.mcp.httpFunctions()
+    local functions = {}
+    local seen = {}
+    local function add(fn)
+        if type(fn) == "function" and not seen[fn] then
+            seen[fn] = true
+            functions[#functions + 1] = fn
+        end
+    end
+    if type(request) == "function" then add(request) end
+    if type(http_request) == "function" then add(http_request) end
+    local okSynGlobal, synGlobal = pcall(function()
+        return syn
+    end)
+    if okSynGlobal and type(synGlobal) == "table" then
+        add(synGlobal.request)
+    end
+    local okEnv, env = pcall(function()
+        return type(getgenv) == "function" and getgenv() or nil
+    end)
+    if okEnv and type(env) == "table" then
+        add(env.request)
+        add(env.http_request)
+        local okSyn, synTable = pcall(function()
+            return env.syn
+        end)
+        if okSyn and type(synTable) == "table" then
+            add(synTable.request)
+        end
+        local okHttp, httpTable = pcall(function()
+            return env.http
+        end)
+        if okHttp and type(httpTable) == "table" then
+            add(httpTable.request)
+        end
+    end
+    return functions
+end
+function NS.mcp.request(method, path, payload)
+    local functions = NS.mcp.httpFunctions()
+    if #functions == 0 then
+        return false, "this executor has no local HTTP function (request, http_request or syn.request)"
+    end
+    local body = nil
+    if payload ~= nil then
+        local encodedOk, encoded = pcall(function()
+            return HttpService:JSONEncode(payload)
+        end)
+        if not encodedOk or type(encoded) ~= "string" then
+            return false, "could not encode the MCP request"
+        end
+        body = encoded
+    end
+    local url = NS.mcp.baseUrl() .. path
+    local options = {
+        Url = url,
+        Method = method,
+        Headers = { ["Content-Type"] = "application/json" },
+        Body = body,
+    }
+    local lastError = "local HTTP request failed"
+    for _, fn in ipairs(functions) do
+        local ok, response = pcall(fn, options)
+        if ok and type(response) == "table" then
+            local status = tonumber(response.StatusCode or response.status_code or response.Status or 0) or 0
+            local text = response.Body
+            if type(text) ~= "string" then
+                text = response.body
+            end
+            if status > 0 then
+                return true, { status = status, body = type(text) == "string" and text or "" }
+            end
+            lastError = (type(text) == "string" and text ~= "") and text or "no response"
+        else
+            lastError = (response ~= nil and tostring(response) ~= "") and tostring(response) or "no response"
+        end
+    end
+    return false, lastError
+end
+function NS.mcp.post(path, payload)
+    return NS.mcp.request("POST", path, payload)
+end
+function NS.mcp.get(path)
+    return NS.mcp.request("GET", path, nil)
+end
+function NS.mcp.refreshHealth()
+    if NS.mcp.healthLabel then
+        pcall(function()
+            NS.mcp.healthLabel:Set("Server status: checking " .. NS.mcp.baseUrl() .. "...")
+        end)
+    end
+    local ok, response = NS.mcp.get("/health")
+    local text
+    if not ok then
+        text = "Server status: not reachable at " .. NS.mcp.baseUrl() .. " (" .. tostring(response) .. ")."
+        if NS.mcp.useRelay() then
+            text = text .. " Check your internet connection and the relay URL."
+        else
+            text = text .. " Open your MCP client (it starts the server), or run: node mcp-server.js --port " .. tostring(settings.mcpPort) .. "."
+        end
+    else
+        local data = NS.mcp.decode(response.body)
+        if response.status == 200 and type(data) == "table" then
+            local clients = type(data.scriptClients) == "table" and #data.scriptClients or 0
+            text = "Server status: running " .. tostring(data.name or "MCP server") .. " v" .. tostring(data.version or "?")
+                .. " - " .. tostring(data.toolCount or 0) .. " tools, " .. tostring(clients) .. " script bridge client(s)"
+            if data.relay then
+                text = text .. "\nPublic relay room: " .. NS.mcp.baseUrl()
+            else
+                text = text .. "\nFallback Roblox MCP: " .. tostring(data.robloxMcpUrl or "?")
+            end
+        else
+            text = "Server status: HTTP " .. tostring(response.status) .. " from " .. NS.mcp.baseUrl() .. "."
+        end
+    end
+    if NS.mcp.healthLabel then
+        pcall(function()
+            NS.mcp.healthLabel:Set(text)
+        end)
+    end
+end
+function NS.mcp.cleanOutput(text)
+    local rest = type(text) == "string" and text:match("^MASMCP:(.*)$")
+    if rest then
+        local data = NS.mcp.decode(rest)
+        if type(data) == "table" then
+            if data.value ~= nil then
+                if type(data.value) == "table" then
+                    local okJson, encoded = pcall(function()
+                        return HttpService:JSONEncode(data.value)
+                    end)
+                    if okJson and type(encoded) == "string" then
+                        return encoded
+                    end
+                end
+                return tostring(data.value)
+            end
+            if data.error ~= nil then
+                return tostring(data.error)
+            end
+        end
+    end
+    return tostring(text)
+end
+function NS.mcp.decode(text)
+    if type(text) ~= "string" or text == "" then
+        return nil
+    end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(text)
+    end)
+    if ok and type(data) == "table" then
+        return data
+    end
+    return nil
+end
+function NS.mcp.runCommand(command)
+    if type(command) ~= "table" or type(command.code) ~= "string" then
+        local message = "MCP command has no code"
+        NS.mcp.addHistory(false, "", message)
+        return false, message
+    end
+    if type(loadstring) ~= "function" then
+        local message = "loadstring is unavailable in this executor"
+        NS.mcp.addHistory(false, command.code, message)
+        return false, message
+    end
+    local chunk, compileError = loadstring(command.code, "@mas-mcp")
+    if not chunk then
+        local message = "MCP command compile error: " .. tostring(compileError)
+        NS.mcp.addHistory(false, command.code, message)
+        return false, message
+    end
+    local ok, value = pcall(chunk)
+    local text = tostring(value)
+    NS.mcp.addHistory(ok, command.code, NS.mcp.cleanOutput(text))
+    if not ok then
+        return false, text
+    end
+    return true, text
+end
+function NS.mcp.stop()
+    NS.mcp.running = false
+    NS.mcp.setStatus(settings.mcpEnabled and "MCP bridge stopped." or "MCP bridge off.")
+end
+function NS.mcp.start()
+    if NS.mcp.running then
+        return
+    end
+    if not settings.mcpEnabled then
+        NS.mcp.setStatus("MCP bridge off. Turn it on to connect mcp-server.js.")
+        return
+    end
+    if #NS.mcp.httpFunctions() == 0 then
+        NS.mcp.setStatus("MCP bridge unavailable: this executor has no request, http_request or syn.request.")
+        return
+    end
+    NS.mcp.ensureRelayUrl()
+    local localPlayer = game:GetService("Players").LocalPlayer
+    local job = tostring(game.JobId or "")
+    if job == "" then
+        job = "local"
+    end
+    NS.mcp.clientId = "mas-" .. tostring(localPlayer and localPlayer.UserId or 0)
+        .. "-" .. tostring(game.PlaceId) .. "-" .. job
+        NS.mcp.running = true
+    NS.mcp.refreshInfo()
+    NS.mcp.setStatus("MCP bridge connecting to " .. NS.mcp.baseUrl() .. "...")
+    task.spawn(function()
+        while not unloaded and NS.mcp.running and settings.mcpEnabled do
+            local ok, response = NS.mcp.post("/client/poll", {
+                clientId = NS.mcp.clientId,
+                version = SCRIPT_VERSION,
+                name = localPlayer and localPlayer.Name or "",
+                placeId = game.PlaceId,
+                jobId = game.JobId or "",
+            })
+            if unloaded or not NS.mcp.running or not settings.mcpEnabled then
+                break
+            end
+            if not ok then
+                NS.mcp.setStatus("MCP bridge: cannot reach " .. NS.mcp.baseUrl() .. " (" .. tostring(response) .. "). Retrying...")
+                task.wait(3)
+            else
+                local data = NS.mcp.decode(response.body)
+                if response.status == 200 and type(data) == "table" then
+                    local command = data.command
+                    if type(command) == "table" then
+                        NS.mcp.setStatus("MCP bridge connected to " .. NS.mcp.baseUrl() .. ".")
+                        local runOk, output = NS.mcp.runCommand(command)
+                        if not unloaded and NS.mcp.running then
+                            NS.mcp.post("/client/result", {
+                                clientId = NS.mcp.clientId,
+                                id = command.id,
+                                ok = runOk,
+                                text = runOk and output or nil,
+                                error = (not runOk) and output or nil,
+                            })
+                        end
+                    else
+                        NS.mcp.setStatus("MCP bridge connected to " .. NS.mcp.baseUrl() .. ". Waiting for tool calls...")
+                    end
+                else
+                    NS.mcp.setStatus("MCP bridge: HTTP " .. tostring(response.status) .. " from "
+                        .. NS.mcp.baseUrl() .. ". Retrying...")
+                    task.wait(2)
+                end
+            end
+        end
+        NS.mcp.running = false
+        if not settings.mcpEnabled then
+            NS.mcp.setStatus("MCP bridge off.")
+        elseif not unloaded then
+            NS.mcp.setStatus("MCP bridge stopped.")
+        end
+    end)
+end
+-- ==========================================================================
 -- Build focus helper. The server reports which part it resized last (firstPart
 -- while the build shrinks, lastPart while it grows), and jumping the camera to
 -- that part is the fastest way to see what is limiting the build size. The
@@ -3449,6 +3920,27 @@ function NS.drawCrashIcon(label)
         bar(1.8, 1.8, 0, 2.6)
     end)
 end
+-- Three list rows with a dot each: the Snippets tab.
+function NS.drawSnippetIcon(label)
+    NS.paintTabIcon(label, function(bar, disc)
+        bar(9, 1.8, 1, -5)
+        bar(9, 1.8, 1, 0)
+        bar(9, 1.8, 1, 5)
+        disc(2.4, -4.2, -5)
+        disc(2.4, -4.2, 0)
+        disc(2.4, -4.2, 5)
+    end)
+end
+-- A speech bubble with a tail: the Chat tab.
+function NS.drawChatIcon(label)
+    NS.paintTabIcon(label, function(bar)
+        local bubble = bar(11.5, 8.2, 0, -1.6)
+        local round = Instance.new("UICorner")
+        round.CornerRadius = UDim.new(0.35, 0)
+        round.Parent = bubble
+        bar(2.6, 2.6, -2.6, 3.4, 45)
+    end)
+end
 function NS.drawDownloadIcon(label)
     NS.paintTabIcon(label, function(bar)
         bar(2, 9, 0, -2.5)
@@ -3518,6 +4010,16 @@ function NS.drawTextIcon(label)
         round.Parent = underline
     end)
 end
+-- Plug and socket: the MCP tab.
+function NS.drawMcpIcon(label)
+    NS.paintTabIcon(label, function(bar, disc)
+        disc(3, -3.6, 0)
+        disc(3, 3.6, 0)
+        bar(5, 2, 0, 0)
+        bar(2, 5, -6.2, 0)
+        bar(2, 5, 6.2, 0)
+    end)
+end
 -- ==========================================================================
 local Window = VLib:CreateWindow({
     Title = "MAS Code Interpreter v" .. SCRIPT_VERSION,
@@ -3539,7 +4041,7 @@ Window.SetSize(Window, Vector2.new(
 local VisualsTab, StatsTab, UsersTab, UpdateTab, SettingsTab
 -- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
 local unloadInterpreter
-local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab, CrashTab, PlayersTab
+local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab, CrashTab, PlayersTab, SnippetsTab, ChatTab, McpTab
 Window.OnSizeChanged(function(size)
     if EditorTab and EditorTab.refreshLayout then
         EditorTab.refreshLayout(size)
@@ -3553,6 +4055,9 @@ if IS_MAS then
     ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
     EditorTab = Window:CreateTab({Name = "Editor", Icon = "pen-line"})
     RichTextTab = Window:CreateTab({Name = "Rich Text", Icon = "type"})
+    SnippetsTab = Window:CreateTab({Name = "Snippets", Icon = "list"})
+    ChatTab = Window:CreateTab({Name = "Chat", Icon = "message-square"})
+    McpTab = Window:CreateTab({Name = "MCP", Icon = "plug"})
     SettingsTab = Window:CreateTab({Name = "Settings", Icon = "settings"})
     UsersTab = Window:CreateTab({Name = "Users", Icon = "users"})
     PlayersTab = Window:CreateTab({Name = "Players", Icon = "users"})
@@ -3566,6 +4071,9 @@ if IS_MAS then
     NS.drawCheckIcon(ValidateTab and ValidateTab._icon)
     NS.drawPenIcon(EditorTab and EditorTab._icon)
     NS.drawTextIcon(RichTextTab and RichTextTab._icon)
+    NS.drawSnippetIcon(SnippetsTab and SnippetsTab._icon)
+    NS.drawChatIcon(ChatTab and ChatTab._icon)
+    NS.drawMcpIcon(McpTab and McpTab._icon)
     NS.drawSlidersIcon(SettingsTab and SettingsTab._icon)
     NS.drawUserIcon(UsersTab and UsersTab._icon)
     NS.drawPlayersIcon(PlayersTab and PlayersTab._icon)
@@ -3578,6 +4086,9 @@ else
     ScriptsTab = Window:CreateTab({Name = "Scripts", Icon = "code"})
     EditorTab = Window:CreateTab({Name = "Editor", Icon = "pen-line"})
     RichTextTab = Window:CreateTab({Name = "Rich Text", Icon = "type"})
+    SnippetsTab = Window:CreateTab({Name = "Snippets", Icon = "list"})
+    ChatTab = Window:CreateTab({Name = "Chat", Icon = "message-square"})
+    McpTab = Window:CreateTab({Name = "MCP", Icon = "plug"})
     UsersTab = Window:CreateTab({Name = "Users"})
     PlayersTab = Window:CreateTab({Name = "Players", Icon = "users"})
     CrashTab = Window:CreateTab({Name = "Crashing", Icon = "flame"})
@@ -3586,9 +4097,124 @@ else
     NS.drawPaperIcon(UpdateTab and UpdateTab._icon)
     NS.drawPenIcon(EditorTab and EditorTab._icon)
     NS.drawTextIcon(RichTextTab and RichTextTab._icon)
+    NS.drawSnippetIcon(SnippetsTab and SnippetsTab._icon)
+    NS.drawChatIcon(ChatTab and ChatTab._icon)
+    NS.drawMcpIcon(McpTab and McpTab._icon)
     NS.drawUserIcon(UsersTab and UsersTab._icon)
     NS.drawPlayersIcon(PlayersTab and PlayersTab._icon)
     NS.drawCrashIcon(CrashTab and CrashTab._icon)
+end
+-- MCP tab: the script bridge controls, server details, health check, client
+-- config and a short log of the tool calls this script answered.
+if McpTab then
+    McpTab:CreateLabel("MCP bridge")
+    McpTab:CreateLabel("Zero install, all in this script: nothing is installed on this PC and you do not open any site. On first run the script makes its own random room key and connects out to the public relay. Copy the client config below into your MCP client. The MCP URL works while this script runs. The URL uses https because the relay host (Cloudflare) forces https. A local server is only a fallback: node mcp-server.js --port <port> (default 16385).")
+    local mcpTabStatus = McpTab:CreateLabel(NS.mcp.status or "MCP bridge off.")
+    table.insert(NS.mcp.statusLabels, mcpTabStatus)
+    if NS.mcp.statusLabel == nil then
+        NS.mcp.statusLabel = mcpTabStatus
+    end
+    McpTab:CreateToggle({
+        Name = "MCP bridge on (this script answers MCP tool calls)",
+        Default = settings.mcpEnabled,
+        Callback = function(enabled)
+            settings.mcpEnabled = enabled and true or false
+            NS.saveSettings(enabled and "MCP bridge on" or "MCP bridge off")
+            if settings.mcpEnabled then
+                NS.mcp.start()
+            else
+                NS.mcp.stop()
+            end
+        end,
+    })
+    McpTab:CreateToggle({
+        Name = "Use public relay (zero install; no server on this PC)",
+        Default = settings.mcpRelayEnabled,
+        Callback = function(enabled)
+            settings.mcpRelayEnabled = enabled and true or false
+            NS.mcp.ensureRelayUrl()
+            NS.saveSettings(settings.mcpRelayEnabled and "MCP relay on" or "MCP relay off - local server")
+            NS.mcp.refreshInfo()
+            if settings.mcpEnabled then
+                NS.mcp.stop()
+                NS.mcp.start()
+            end
+        end,
+    })
+    McpTab:CreateButton({Name = "New relay room key", Callback = function()
+        settings.mcpRelayUrl = NS.mcp.newRelayUrl()
+        settings.mcpRelayEnabled = true
+        NS.saveSettings("MCP relay room replaced")
+        NS.mcp.refreshInfo()
+        if settings.mcpEnabled then
+            NS.mcp.stop()
+            NS.mcp.start()
+        end
+    end})
+    local mcpTabPort = McpTab:CreateTextbox({
+        Name = "MCP server port (1 - 65535)",
+        Default = tostring(settings.mcpPort),
+        Placeholder = "16385",
+    })
+    McpTab:CreateButton({Name = "Apply MCP port", Callback = function()
+        local port = math.floor(NS.clampSettingNumber(mcpTabPort:Get(), 1, 65535, settings.mcpPort))
+        settings.mcpPort = port
+        mcpTabPort:Set(tostring(port))
+        NS.saveSettings("MCP port " .. tostring(port))
+        NS.mcp.refreshInfo()
+        if settings.mcpEnabled then
+            NS.mcp.stop()
+            NS.mcp.start()
+        end
+    end})
+    NS.mcp.infoLabel = McpTab:CreateLabel("")
+    NS.mcp.healthLabel = McpTab:CreateLabel("Server status: not checked yet.")
+    McpTab:CreateButton({Name = "Refresh server status", Callback = function()
+        NS.mcp.refreshHealth()
+    end})
+    McpTab:CreateButton({Name = "Copy server command", Callback = function()
+        local command = "node mcp-server.js --port " .. tostring(settings.mcpPort)
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. Run: " .. command)
+            return
+        end
+        local copied = pcall(setclipboard, command)
+        NS.mcp.setStatus(copied and ("Copied server command: " .. command) or "Copy failed.")
+    end})
+    McpTab:CreateButton({Name = "Copy client config (MCP Streamable HTTP)", Callback = function()
+        local config = NS.mcp.clientConfig()
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. Config: " .. config)
+            return
+        end
+        local copied = pcall(setclipboard, config)
+        NS.mcp.setStatus(copied and "Copied MCP client config to the clipboard." or "Copy failed.")
+    end})
+    McpTab:CreateLabel("Client config for an MCP client (for example Codex, Claude Code or another Streamable HTTP client):")
+    McpTab:CreateLabel(NS.mcp.clientConfig())
+    McpTab:CreateLabel("AI agent (bring your own API key): download agent/mas-agent.mjs from https://github.com/negativedatoper/MAS-Code-Interpreter . It runs a model in a tool loop over your relay room. Enter your own key with --setup; nothing is shared.")
+    McpTab:CreateButton({Name = "Copy GitHub link (AI agent)", Callback = function()
+        local url = "https://github.com/negativedatoper/MAS-Code-Interpreter"
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. Link: " .. url)
+            return
+        end
+        local copied = pcall(setclipboard, url)
+        NS.mcp.setStatus(copied and "Copied GitHub link to the clipboard." or "Copy failed.")
+    end})
+    McpTab:CreateButton({Name = "Copy stdio client config (needs Node and mcp-server.js)", Callback = function()
+        local config = NS.mcp.stdioConfig()
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. Config: " .. config)
+            return
+        end
+        local copied = pcall(setclipboard, config)
+        NS.mcp.setStatus(copied and "Copied stdio client config to the clipboard." or "Copy failed.")
+    end})
+    McpTab:CreateLabel("Fallback only, not zero install: the MCP client starts mcp-server.js itself over stdio. This needs Node and the mcp-server.js file on this PC, for example:")
+    McpTab:CreateLabel(NS.mcp.stdioConfig())
+    NS.mcp.logLabel = McpTab:CreateLabel("Recent tool calls: none yet.")
+    NS.mcp.refreshInfo()
 end
 -- Users has two sub-tabs: the live copies (as before) and every user the relay
 -- history or the local history file has ever recorded.
@@ -3684,10 +4310,20 @@ local function presenceHoverButton(button)
     end)
 end
 -- ==========================================================================
--- Documented users: every user the relay history or this machine has seen,
--- kept in a small JSON file so the count survives reloads.
+-- Documented users: every user the cloud database, the relay history or this
+-- machine has seen. The shared list lives in one free MantleDB entry that is
+-- marked public_read, so every copy of the script reads it without a key.
+-- The write key is NOT in the script: a copy cannot change the shared list.
+-- Only tools/publish-users.js writes the entry, with the owner's key. The
+-- JSON file on disk is only a local cache. Everything read from the cloud,
+-- the relay or the file is cleaned, checked and capped (see documentedMerge),
+-- because those sources are public and may hold junk.
 -- ==========================================================================
 NS.documentedUsers = NS.documentedUsers or {
+    cloudUrl = "https://mantledb.sh/v2/mas-code-interpreter-doc-6b1e4d9a/users",
+    cloudOk = nil,
+    cloudStatus = "",
+    maxUsers = 400,
     file = "MAS_Code_Interpreter_documented_users.json",
     users = {},
     loaded = false,
@@ -3731,22 +4367,65 @@ function NS.documentedLoad()
     end
     for _, item in pairs(list) do
         if type(item) == "table" then
-            local id = tonumber(item.u or item.user)
-            if id then
-                d.users[id] = {
-                    u = id,
-                    n = tostring(item.n or item.name or ("user " .. tostring(id))),
-                    a = tostring(item.a or item.userName or ""),
-                    p = tonumber(item.p or item.place) or 0,
-                    g = tostring(item.g or item.placeName or ""),
-                    j = tostring(item.j or item.job or ""),
-                    v = tostring(item.v or item.version or ""),
-                    first = tonumber(item.first) or tonumber(item.last) or 0,
-                    last = tonumber(item.last) or tonumber(item.first) or 0,
-                }
-            end
+            NS.documentedMerge(item, tonumber(item.last) or tonumber(item.first))
         end
     end
+    d.dirty = false
+    NS.documentedPrune()
+end
+-- Text from the cloud, the relay or the cache is untrusted: drop control
+-- characters, collapse spaces and cut it to a short length.
+function NS.documentedText(value, maxLength)
+    if value == nil then
+        return ""
+    end
+    local str = string.gsub(tostring(value), "%c", " ")
+    str = string.gsub(str, "%s+", " ")
+    str = string.gsub(str, "^%s+", "")
+    str = string.gsub(str, "%s+$", "")
+    if #str > maxLength then
+        str = string.sub(str, 1, maxLength)
+    end
+    return str
+end
+-- A time stamp before 2000 or far in the future is bogus; drop or clamp it.
+function NS.documentedTime(value, now)
+    local stamp = tonumber(value)
+    if not stamp or stamp ~= stamp then
+        return nil
+    end
+    stamp = math.floor(stamp)
+    if stamp < 946684800 then
+        return nil
+    end
+    if stamp > now + 300 then
+        stamp = now
+    end
+    return stamp
+end
+-- Keep only the newest maxUsers records so the list cannot grow without end.
+function NS.documentedPrune()
+    local d = NS.documentedUsers
+    local ids = {}
+    for id in pairs(d.users) do
+        ids[#ids + 1] = id
+    end
+    local limit = tonumber(d.maxUsers) or 400
+    if #ids <= limit then
+        return false
+    end
+    table.sort(ids, function(a, b)
+        local ra, rb = d.users[a], d.users[b]
+        if (ra.last or 0) ~= (rb.last or 0) then
+            return (ra.last or 0) > (rb.last or 0)
+        end
+        return tostring(a) < tostring(b)
+    end)
+    for index = limit + 1, #ids do
+        d.users[ids[index]] = nil
+    end
+    d.dirty = true
+    return true
 end
 function NS.documentedMerge(entry, stamp)
     local d = NS.documentedUsers
@@ -3755,33 +4434,51 @@ function NS.documentedMerge(entry, stamp)
         return false
     end
     local id = tonumber(entry.user or entry.u)
-    if not id then
+    if not id or id ~= id or id ~= math.floor(id) or id <= 0 or id > 1e13 then
         return false
     end
+    local now = os.time()
     local prev = d.users[id]
-    local function text(value, fallback)
-        local textValue = value ~= nil and tostring(value) or ""
+    local function text(value, fallback, maxLength)
+        local textValue = NS.documentedText(value, maxLength)
         if textValue ~= "" then
             return textValue
         end
-        return tostring(fallback or "")
+        return NS.documentedText(fallback, maxLength)
     end
-    local time = tonumber(stamp) or tonumber(entry.time) or tonumber(entry.last) or os.time()
+    local time = NS.documentedTime(stamp, now) or NS.documentedTime(entry.time, now)
+        or NS.documentedTime(entry.last, now) or now
+    local firstStamp = NS.documentedTime(entry.first, now) or time
+    if firstStamp > time then
+        firstStamp = time
+    end
+    local lastStamp = math.max(time, NS.documentedTime(entry.last, now) or time)
     local place = tonumber(entry.place or entry.p)
-    if not place or place == 0 then
+    if not place or place ~= place or place < 0 or place > 1e14 or place ~= math.floor(place) then
         place = prev and prev.p or 0
+    end
+    local prevFirst = prev and tonumber(prev.first) or nil
+    if not prevFirst or prevFirst < 946684800 or prevFirst > lastStamp then
+        prevFirst = firstStamp
+    end
+    local prevLast = prev and tonumber(prev.last) or nil
+    if not prevLast or prevLast < 946684800 then
+        prevLast = 0
     end
     local rec = {
         u = id,
-        n = text(entry.name or entry.n, prev and prev.n or ("user " .. tostring(id))),
-        a = text(entry.userName or entry.a, prev and prev.a or ""),
+        n = text(entry.name or entry.n, prev and prev.n or ("user " .. tostring(id)), 40),
+        a = text(entry.userName or entry.a, prev and prev.a or "", 40),
         p = place,
-        g = text(entry.placeName or entry.g, prev and prev.g or ""),
-        j = text(entry.job or entry.j, prev and prev.j or ""),
-        v = text(entry.version or entry.v, prev and prev.v or ""),
-        first = prev and math.min(prev.first, time) or time,
-        last = prev and math.max(prev.last, time) or time,
+        g = text(entry.placeName or entry.g, prev and prev.g or "", 80),
+        j = text(entry.job or entry.j, prev and prev.j or "", 64),
+        v = text(entry.version or entry.v, prev and prev.v or "", 16),
     }
+    if rec.n == "" then
+        rec.n = "user " .. tostring(id)
+    end
+    rec.first = math.min(prevFirst, firstStamp)
+    rec.last = math.max(prevLast, lastStamp)
     local changed = prev == nil
         or prev.n ~= rec.n or prev.a ~= rec.a or prev.p ~= rec.p
         or prev.g ~= rec.g or prev.j ~= rec.j or prev.v ~= rec.v
@@ -3798,23 +4495,85 @@ function NS.documentedSync()
     for _, entry in pairs(presence.entries) do
         NS.documentedMerge(entry, entry.time)
     end
+    NS.documentedPrune()
 end
-function NS.documentedSave()
+function NS.documentedList()
     local d = NS.documentedUsers
-    if not d.dirty or type(writefile) ~= "function" then
-        return
-    end
     local list = {}
     for _, rec in pairs(d.users) do
         list[#list + 1] = rec
     end
     table.sort(list, function(a, b)
-        return (a.last or 0) > (b.last or 0)
+        if (a.last or 0) ~= (b.last or 0) then
+            return (a.last or 0) > (b.last or 0)
+        end
+        return tostring(a.u or "") < tostring(b.u or "")
     end)
-    local ok = pcall(writefile, d.file, HttpService:JSONEncode({ users = list }))
-    if ok then
-        d.dirty = false
+    return list
+end
+function NS.documentedCloudPull()
+    local d = NS.documentedUsers
+    if not d.cloudUrl then
+        return false, 0
     end
+    local ok, res = NS.presenceHttp({ Url = d.cloudUrl, Method = "GET" })
+    if not ok or type(res) ~= "table" then
+        d.cloudOk = false
+        d.cloudStatus = "Cloud database unreachable; showing the local copy."
+        return false, 0
+    end
+    local code = tonumber(res.StatusCode)
+    if code and code ~= 200 then
+        d.cloudOk = false
+        d.cloudStatus = "Cloud database returned HTTP " .. tostring(code) .. "; showing the local copy."
+        return false, 0
+    end
+    local decodeOk, data = pcall(HttpService.JSONDecode, HttpService, tostring(res.Body or ""))
+    if not decodeOk or type(data) ~= "table" then
+        d.cloudOk = false
+        d.cloudStatus = "Cloud database sent an unreadable reply; showing the local copy."
+        return false, 0
+    end
+    local items = data.users or data
+    local count = 0
+    local seen = 0
+    if type(items) == "table" then
+        for _, item in pairs(items) do
+            seen = seen + 1
+            if seen > 2000 then
+                break
+            end
+            if type(item) == "table" then
+                local leaving = item.x == true or item.x == 1 or item.x == "1"
+                if not leaving then
+                    local stamp = tonumber(item.last) or tonumber(item.time) or os.time()
+                    if NS.documentedMerge(item, stamp) then
+                        count = count + 1
+                    end
+                end
+            end
+        end
+    end
+    NS.documentedPrune()
+    d.cloudOk = true
+    d.cloudStatus = ""
+    return true, count
+end
+-- The script never writes to the cloud entry. It has no write key on purpose:
+-- any copy of the script could use a key to overwrite the shared list. The
+-- owner updates the entry with tools/publish-users.js instead. This function
+-- only writes the local cache file.
+function NS.documentedSave()
+    local d = NS.documentedUsers
+    if not d.dirty then
+        return
+    end
+    NS.documentedPrune()
+    local list = NS.documentedList()
+    if type(writefile) == "function" then
+        pcall(writefile, d.file, HttpService:JSONEncode({ users = list }))
+    end
+    d.dirty = false
 end
 function NS.documentedFetch()
     local d = NS.documentedUsers
@@ -3830,6 +4589,7 @@ function NS.documentedFetch()
     end
     d.fetching = true
     task.spawn(function()
+        local cloudOk, cloudCount = NS.documentedCloudPull()
         local ok, res = NS.presenceHttp({
             Url = PRESENCE_TOPIC .. "/json?poll=1&since=all",
             Method = "GET",
@@ -3864,6 +4624,11 @@ function NS.documentedFetch()
             d.status = "Relay history read. New records: " .. tostring(newCount) .. "."
         else
             d.status = "Could not read the relay history right now."
+        end
+        if cloudOk then
+            d.status = "Cloud database read (read-only). New records: " .. tostring(cloudCount + (newCount or 0)) .. ". " .. d.status
+        else
+            d.status = "Cloud database unreachable. " .. d.status
         end
         d.fetching = false
         NS.documentedSave()
@@ -3957,17 +4722,21 @@ function NS.documentedRender()
                 summary = "No documented users match \"" .. tostring(d.raw or "") .. "\""
             end
         elseif #all == 0 then
-            summary = "No documented users recorded yet. Press Refresh to read the relay history."
+            summary = "No documented users recorded yet. Press Refresh to read the cloud database."
         else
-            summary = "Every user the relay history or this machine has recorded, newest first."
+            summary = "Every user in the shared cloud database, newest first. The cloud list is read-only here."
         end
         d.summaryLabel.Text = summary
     end
     if d.statusLabel then
-        d.statusLabel.Text = tostring(d.status or "")
+        local statusText = tostring(d.status or "")
+        if tostring(d.cloudStatus or "") ~= "" then
+            statusText = statusText ~= "" and (statusText .. "  |  " .. tostring(d.cloudStatus)) or tostring(d.cloudStatus)
+        end
+        d.statusLabel.Text = statusText
     end
     local now = os.time()
-    local signatureParts = { tostring(#list), tostring(#all), tostring(d.status or ""), d.raw or "" }
+    local signatureParts = { tostring(#list), tostring(#all), tostring(d.status or ""), tostring(d.cloudStatus or ""), d.raw or "" }
     for _, rec in ipairs(list) do
         local ageMinutes = math.floor(math.max(0, now - (tonumber(rec.last) or now)) / 60)
         signatureParts[#signatureParts + 1] = table.concat({
@@ -4042,7 +4811,7 @@ function NS.buildDocumentedUsersUI(page)
     }, countCard)
     caption:SetAttribute("TextColor", "Text")
     local captionSub = presencePart("TextLabel", {
-        BackgroundTransparency = 1, Text = "Counted from the relay history and this machine's saved history.", FontFace = presenceFont,
+        BackgroundTransparency = 1, Text = "Counted from the shared cloud database, the relay history and the local cache.", FontFace = presenceFont,
         TextColor3 = theme.SubText, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true,
         Position = UDim2.new(0, 146, 0, 48), Size = UDim2.new(1, -164, 0, 28),
@@ -4690,13 +5459,15 @@ local OPCODE_NAMES = {
     [1] = "TouchEvent", [3] = "JoinEvent", [4] = "LeaveEvent", [5] = "DeathEvent",
     [6] = "SpawnEvent", [7] = "PromptEvent", [8] = "ChatEvent", [101] = "CommandExecutor",
     [102] = "Delayer", [103] = "Sequencer", [104] = "RateLimiter", [105] = "Randomizer",
+    [100] = "ColorChanger", [106] = "BehaviorChanger", [107] = "AppearanceChanger",
     [108] = "LogicGate", [200] = "GUIBrick",
 }
 -- Short names keep the Compact and Badge variants readable at one-stud scale.
 local LABEL_SHORT_NAMES = {
     [1] = "Touch", [3] = "Join", [4] = "Leave", [5] = "Death", [6] = "Spawn",
     [7] = "Prompt", [8] = "Chat", [101] = "Command", [102] = "Delay",
-    [103] = "Sequence", [104] = "Rate", [105] = "Random", [108] = "Gate",
+    [103] = "Sequence", [104] = "Rate", [105] = "Random", [100] = "Color",
+    [106] = "Behavior", [107] = "Appearance", [108] = "Gate",
     [200] = "GUI",
 }
 function NS.labelKindName(opcode)
@@ -4749,6 +5520,16 @@ function NS.parseUncached(data)
             :format(tostring(data[2] or 0), tostring(data[3] or 1), tostring(data[4] or 1))
     elseif opcode == 105 then
         return "Randomizer: true->" .. tostring(data[2] or 0) .. " false->" .. tostring(data[3] or 0) .. " chance=" .. tostring(data[4] or 50) .. "%"
+    elseif opcode == 100 then
+        return "ColorChanger: class=" .. tostring(data[2] or 0) .. " color=#" .. tostring(data[3] or "?")
+    elseif opcode == 106 then
+        return ("BehaviorChanger: class=%s anchor=%s collisions=%s massless=%s shadows=%s")
+            :format(tostring(data[2] or 0), tostring(data[3] or -1), tostring(data[4] or -1),
+                tostring(data[5] or -1), tostring(data[6] or -1))
+    elseif opcode == 107 then
+        return ("AppearanceChanger: class=%s material=%s variant=%s transparency=%s reflectance=%s")
+            :format(tostring(data[2] or 0), tostring(data[3] or "*"), tostring(data[4] or "*"),
+                tostring(data[5] or "*"), tostring(data[6] or "*"))
     elseif opcode == 200 then
         local buttons = type(data[3]) == "table" and data[3] or {}
         local names = {}
@@ -5398,40 +6179,80 @@ end]==])
         local start = 1
         local index = 1
         local length = #text
-        local function insideTag(pos)
-            local lastOpen = 0
-            local lastClose = 0
+        local byte = string.byte
+        local find = string.find
+        -- Positions that must never act as a command separator: anything
+        -- inside a tag, the rich-text content between an opening and its
+        -- closing tag, and anything inside a quoted string. Rich text in a
+        -- CommandExecutor command (e.g. `;chat <font color="red">a / b</font>`)
+        -- must stay in one piece instead of being split into separate calls.
+        local protected = {}
+        do
+            local depth = 0
+            local inSingle = false
+            local inDouble = false
             local i = 1
-            while true do
-                local found = string.find(text, "<", i, true)
-                if not found or found > pos then
-                    break
+            while i <= length do
+                local b = byte(text, i)
+                if inSingle then
+                    protected[i] = true
+                    if b == 39 then
+                        inSingle = false
+                    end
+                    i += 1
+                elseif inDouble then
+                    protected[i] = true
+                    if b == 34 then
+                        inDouble = false
+                    end
+                    i += 1
+                elseif b == 39 then
+                    inSingle = true
+                    protected[i] = true
+                    i += 1
+                elseif b == 34 then
+                    inDouble = true
+                    protected[i] = true
+                    i += 1
+                elseif b == 60 then
+                    local close = find(text, ">", i, true)
+                    if close then
+                        local tagContent = string.sub(text, i + 1, close - 1)
+                        local isClose = tagContent:match("^%s*/") ~= nil
+                        local isSelfClose = tagContent:match("/%s*$") ~= nil
+                        for j = i, close do
+                            protected[j] = true
+                        end
+                        if isClose then
+                            depth = math.max(0, depth - 1)
+                        elseif not isSelfClose then
+                            depth = depth + 1
+                        end
+                        i = close + 1
+                    else
+                        i += 1
+                    end
+                elseif depth > 0 then
+                    protected[i] = true
+                    i += 1
+                else
+                    i += 1
                 end
-                lastOpen = found
-                i = found + 1
             end
-            i = 1
-            while true do
-                local found = string.find(text, ">", i, true)
-                if not found or found > pos then
-                    break
-                end
-                lastClose = found
-                i = found + 1
-            end
-            return lastOpen > lastClose
         end
         while index <= length do
-            local slash = string.find(text, "/", index, true)
+            local slash = find(text, "/", index, true)
             if not slash then
                 break
             end
-            local before = slash > 1 and string.sub(text, slash - 1, slash - 1) or ""
-            local after = slash < length and string.sub(text, slash + 1, slash + 1) or ""
-            local separates = (before == "" or after == "" or after == ";"
-                or before:match("%s") ~= nil or after:match("%s") ~= nil)
-                and not insideTag(slash)
-            if separates and before ~= ":" then
+            local beforeByte = slash > 1 and byte(text, slash - 1) or 0
+            local afterByte = slash < length and byte(text, slash + 1) or 0
+            local beforeSpace = beforeByte == 32 or (beforeByte >= 9 and beforeByte <= 13)
+            local afterSpace = afterByte == 32 or (afterByte >= 9 and afterByte <= 13)
+            local separates = (beforeByte == 0 or afterByte == 0 or afterByte == 59
+                or beforeSpace or afterSpace)
+                and not protected[slash]
+            if separates and beforeByte ~= 58 then
                 pieces[#pieces + 1] = string.sub(text, start, slash - 1)
                 start = slash + 1
             end
@@ -5786,18 +6607,24 @@ end]==])
         walkNode(rootIndex, "    ", visited, body)
         local fnName = "tree_" .. treeIndex
         add("")
+        add("-- Tree " .. treeIndex .. ": root " .. tostring(nodeList[rootIndex].part and nodeList[rootIndex].part:GetFullName() or "?") .. " (" .. tostring(#body) .. " steps)")
         if singleEvent then
             add("local function " .. fnName .. "(" .. singleEvent .. ")")
         else
             add("local function " .. fnName .. "()")
         end
+        add("    local ok, err = pcall(function()")
         if #body == 0 then
-            add("    -- empty tree")
+            add("        -- empty tree")
         else
             for _, line in ipairs(body) do
-                add(line)
+                add("    " .. line)
             end
         end
+        add("    end)")
+        add("    if not ok then")
+        add("        warn(\"MAS graph " .. fnName .. " failed: \" .. tostring(err))")
+        add("    end")
         add("end")
         addBindings(rootIndex, fnName)
     end
@@ -6483,6 +7310,7 @@ NS.startWireLoop = function()
                     markerCFrames[index] = nil
                 end
             end
+            NS.perf.wireLoopMs = (os.clock() - now) * 1000
             task.wait(0.03)
         end
         NS.wireLoopRunning = false
@@ -6831,6 +7659,8 @@ function NS.getCommandSignalIds(data)
 end
 local graphGui
 local graphEditMode = false
+local graphUndoStack = {}
+local graphRedoStack = {}
 -- Kept between rebuilds so Refresh (and reopening the graph) lands on the same
 -- window rect and camera instead of snapping back to the default view.
 -- A normal open restores the saved layout when Remember graph layout is on;
@@ -7283,6 +8113,27 @@ function NS.openLogicGraph()
     refresh.MouseLeave:Connect(function()
         refresh.BackgroundTransparency = 1
         refreshIcon.ImageColor3 = Color3.fromRGB(225, 233, 250)
+    end)
+    -- Caption-style minimize button, left of Refresh.
+    local minimizeButton = Instance.new("TextButton")
+    minimizeButton.Size = UDim2.fromOffset(42, 44)
+    minimizeButton.Position = UDim2.new(1, -130, 0, 0)
+    minimizeButton.BackgroundColor3 = Color3.new(1, 1, 1)
+    minimizeButton.BackgroundTransparency = 1
+    minimizeButton.BorderSizePixel = 0
+    minimizeButton.Text = "—"
+    minimizeButton.TextColor3 = Color3.fromRGB(225, 233, 250)
+    minimizeButton.Font = Enum.Font.GothamBold
+    minimizeButton.TextSize = 22
+    minimizeButton.AutoButtonColor = false
+    minimizeButton.Parent = header
+    minimizeButton.MouseEnter:Connect(function()
+        minimizeButton.BackgroundTransparency = 0.9
+        minimizeButton.TextColor3 = Color3.new(1, 1, 1)
+    end)
+    minimizeButton.MouseLeave:Connect(function()
+        minimizeButton.BackgroundTransparency = 1
+        minimizeButton.TextColor3 = Color3.fromRGB(225, 233, 250)
     end)
     -- Node filters: block type plus a live "contains" text filter.
     local kindNames = {}
@@ -8808,6 +9659,52 @@ function NS.openLogicGraph()
     scale = Instance.new("UIScale")
     scale.Scale = (layout and layout.scale) or 1
     scale.Parent = content
+    local minimized = false
+    local lastExpandedSize = background.Size
+    local lastExpandedPos = background.Position
+    background:GetPropertyChangedSignal("Size"):Connect(function()
+        if not minimized and background.Size.Y.Offset > 60 then
+            lastExpandedSize = background.Size
+        end
+    end)
+    local function closeGraphPanels()
+        if closeVacantPanel then pcall(closeVacantPanel) end
+        if closeLuauPanel then pcall(closeLuauPanel) end
+        if closeGraphJsonPanel then pcall(closeGraphJsonPanel) end
+        if closeGraphImportPanel then pcall(closeGraphImportPanel) end
+        if closeHelp then pcall(closeHelp) end
+        if closeTypeMenu then pcall(closeTypeMenu) end
+    end
+    local function expandWindow()
+        minimized = false
+        header.Visible = true
+        toolbar.Visible = true
+        viewport.Visible = true
+        resizeGrip.Visible = true
+        miniLogo.Visible = false
+        background.Size = lastExpandedSize
+        background.Position = lastExpandedPos
+    end
+    local function minimizeWindow()
+        minimized = true
+        lastExpandedSize = background.Size
+        lastExpandedPos = background.Position
+        closeGraphPanels()
+        header.Visible = false
+        toolbar.Visible = false
+        viewport.Visible = false
+        resizeGrip.Visible = false
+        miniLogo.Visible = true
+        background.Size = UDim2.fromOffset(math.max(background.AbsoluteSize.X, 480), 45)
+        background.Position = UDim2.new(0.5, 0, 0, 30)
+    end
+    minimizeButton.Activated:Connect(function()
+        if minimized then
+            expandWindow()
+        else
+            minimizeWindow()
+        end
+    end)
     graphCurrent = {
         background = background,
         content = content,
@@ -9669,6 +10566,48 @@ function NS.openLogicGraph()
         else
             part:SetAttribute("ClassId", json)
         end
+        -- Sync applied ClassIds to server via Building Tools.
+        local player = game:GetService("Players").LocalPlayer
+        local character = player and player.Character
+        local tool = character and character:FindFirstChild("Building Tools")
+        if not tool then
+            local backpack = player and player:FindFirstChildOfClass("Backpack")
+            tool = backpack and backpack:FindFirstChild("Building Tools")
+        end
+        local syncAPI = tool and tool:FindFirstChild("SyncAPI")
+        local Event = syncAPI and syncAPI:FindFirstChild("ServerEndpoint")
+        if Event and Event:IsA("RemoteFunction") then
+            -- Build one SyncConfigure entry per ClassId, matching the model
+            -- import format (additive, one entry per id).
+            local entries = {}
+            for _, id in ipairs(list) do
+                local num = tonumber(id)
+                if num then
+                    entries[#entries + 1] = { Part = part, ClassId = math.floor(num) }
+                end
+            end
+            if #entries > 0 then
+                local syncOk, syncErr = pcall(function()
+                    Event:InvokeServer("SyncConfigure", entries)
+                end)
+                if not syncOk then
+                    warn("[sync] SyncConfigure failed: " .. tostring(syncErr))
+                end
+            else
+                -- No ClassIds to apply: clear via the established RemoveClassId
+                -- path so the server-side set matches the client.
+                local syncOk, syncErr = pcall(function()
+                    Event:InvokeServer("SyncConfigure", {
+                        { Part = part, RemoveClassId = 2 }
+                    })
+                end)
+                if not syncOk then
+                    warn("[sync] SyncConfigure clear failed: " .. tostring(syncErr))
+                end
+            end
+        else
+            warn("[sync] Building Tools endpoint not found")
+        end
         return true
     end
     writeNodeData = function(part, data)
@@ -9683,6 +10622,21 @@ function NS.openLogicGraph()
             return false, "could not encode node data"
         end
         inserted.Value = json
+        if type(data) == "table" and tonumber(data[1]) == 101 and type(data[2]) == "string" then
+            local okRemote, errRemote = pcall(function()
+                local Event = game:GetService("ReplicatedStorage").HDAdminClient.Signals.SSConfigure
+                -- sync CommandExecutor input
+                Event:InvokeServer({
+                    Instance = inserted,
+                    Mode = "Set",
+                    Value = data[2],
+                    Position = 2
+                })
+            end)
+            if not okRemote then
+                warn("[sync] SSConfigure failed: " .. tostring(errRemote))
+            end
+        end
         return true
     end
     local function setWirePick(node)
@@ -9900,12 +10854,78 @@ function NS.openLogicGraph()
             inputsBox.Text = ""
             setEditorStatus("Box cleared; press Save to remove every input wire from this block.", true)
         end)
+        addPanelButton("Undo", -346, 64, function()
+            if #graphUndoStack == 0 then
+                setEditorStatus("Nothing to undo.", false)
+                return
+            end
+            graphRedoStack[#graphRedoStack + 1] = {
+                part = node.part,
+                classId = node.part:GetAttribute("ClassId"),
+                inserted = (function()
+                    local inserted = NS.getInserted(node.part)
+                    return inserted and inserted:IsA("StringValue") and inserted.Value or nil
+                end)(),
+            }
+            local state = table.remove(graphUndoStack)
+            if state.classId == nil then
+                state.part:SetAttribute("ClassId", nil)
+            else
+                state.part:SetAttribute("ClassId", state.classId)
+            end
+            local inserted = NS.getInserted(state.part)
+            if inserted and inserted:IsA("StringValue") and state.inserted ~= nil then
+                inserted.Value = state.inserted
+            end
+            panel:Destroy()
+            nodeEditorPanel = nil
+            showEditToast("Undo applied to " .. node.part.Name .. "; graph refreshed.", true)
+            refreshLogicGraph()
+        end)
+        addPanelButton("Redo", -412, 56, function()
+            if #graphRedoStack == 0 then
+                setEditorStatus("Nothing to redo.", false)
+                return
+            end
+            graphUndoStack[#graphUndoStack + 1] = {
+                part = node.part,
+                classId = node.part:GetAttribute("ClassId"),
+                inserted = (function()
+                    local inserted = NS.getInserted(node.part)
+                    return inserted and inserted:IsA("StringValue") and inserted.Value or nil
+                end)(),
+            }
+            local state = table.remove(graphRedoStack)
+            if state.classId == nil then
+                state.part:SetAttribute("ClassId", nil)
+            else
+                state.part:SetAttribute("ClassId", state.classId)
+            end
+            local inserted = NS.getInserted(state.part)
+            if inserted and inserted:IsA("StringValue") and state.inserted ~= nil then
+                inserted.Value = state.inserted
+            end
+            panel:Destroy()
+            nodeEditorPanel = nil
+            showEditToast("Redo applied to " .. node.part.Name .. "; graph refreshed.", true)
+            refreshLogicGraph()
+        end)
         addPanelButton("Save", -224, 62, function()
             local okNow, reasonNow = NS.hasBuildAccess()
             if not okNow then
                 setEditorStatus("Locked: " .. tostring(reasonNow), false)
                 return
             end
+            -- Push the current state onto the undo stack before overwriting it.
+            graphUndoStack[#graphUndoStack + 1] = {
+                part = node.part,
+                classId = node.part:GetAttribute("ClassId"),
+                inserted = (function()
+                    local inserted = NS.getInserted(node.part)
+                    return inserted and inserted:IsA("StringValue") and inserted.Value or nil
+                end)(),
+            }
+            graphRedoStack = {}
             local decodeOk, data = pcall(function()
                 return HttpService:JSONDecode(dataBox.Text)
             end)
@@ -9953,7 +10973,13 @@ function NS.openLogicGraph()
     for index, node in ipairs(graphNodes) do
         local nodeFrame = Instance.new("Frame")
         nodeFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-        nodeFrame.Position = UDim2.fromOffset(positions[index].x, positions[index].y)
+        local snapX = positions[index].x
+        local snapY = positions[index].y
+        if settings.graphSnapToGrid then
+            snapX = math.floor(snapX / 20 + 0.5) * 20
+            snapY = math.floor(snapY / 20 + 0.5) * 20
+        end
+        nodeFrame.Position = UDim2.fromOffset(snapX, snapY)
         nodeFrame.Size = UDim2.fromOffset(nodeWidth, nodeHeight)
         nodeFrame.BackgroundColor3 = COLORS[tonumber(node.data[1])] or Color3.fromRGB(55, 65, 85)
         nodeFrame.BackgroundTransparency = 0.04
@@ -10241,17 +11267,27 @@ function NS.openLogicGraph()
         -- Signals on either side of the block: what it emits and the ClassIds
         -- it listens to. "signal:..." in the search box matches this set.
         local signals = {}
+        local signalList = {}
         for _, id in ipairs(node.outputSignalIds) do
-            signals[tostring(id)] = true
+            local key = tostring(id)
+            if not signals[key] then
+                signals[key] = true
+                signalList[#signalList + 1] = key
+            end
         end
         for _, id in ipairs(NS.getClassIds(node.part)) do
-            signals[tostring(id)] = true
+            local key = tostring(id)
+            if not signals[key] then
+                signals[key] = true
+                signalList[#signalList + 1] = key
+            end
         end
         graphNodeEntries[#graphNodeEntries + 1] = {
             frame = nodeFrame,
             kind = nameLabel.Text,
             text = (nameLabel.Text .. " " .. tostring(parse(node.data))):lower(),
             signals = signals,
+            signalList = signalList,
         }
     end
     local seenKind = {}
@@ -10268,12 +11304,17 @@ function NS.openLogicGraph()
         -- Optional "signal:a,b,c" prefix: keep only nodes that emit or listen to
         -- one of those signal ids, then match the rest as plain text.
         local signalIds = nil
+        local signalList = nil
         local textQuery = query
         local prefix, idList, rest = query:match("^(signal%s*:%s*)([%d%s,;]+)(.*)$")
         if prefix and idList:match("%d") then
             signalIds = {}
+            signalList = {}
             for id in idList:gmatch("%d+") do
-                signalIds[id] = true
+                if not signalIds[id] then
+                    signalIds[id] = true
+                    signalList[#signalList + 1] = id
+                end
             end
             textQuery = rest:gsub("^%s+", "")
         end
@@ -10287,10 +11328,22 @@ function NS.openLogicGraph()
             local signalOk = true
             if signalIds then
                 signalOk = false
-                for id in pairs(signalIds) do
-                    if entry.signals[id] then
-                        signalOk = true
-                        break
+                -- Walk whichever side is shorter: the query ids or the ids
+                -- this block listens to or emits.
+                local entryList = entry.signalList
+                if entryList and #entryList < #signalList then
+                    for i = 1, #entryList do
+                        if signalIds[entryList[i]] then
+                            signalOk = true
+                            break
+                        end
+                    end
+                else
+                    for i = 1, #signalList do
+                        if entry.signals[signalList[i]] then
+                            signalOk = true
+                            break
+                        end
                     end
                 end
             end
@@ -10434,6 +11487,37 @@ function NS.openLogicGraph()
     local dragging, dragStart, contentStart = false, nil, nil
     local movingWindow, resizingWindow = false, false
     local windowDragStart, windowStartCenter, resizeStart, resizeStartSize
+    local miniPressPos
+    local miniLogo = Instance.new("TextButton")
+    miniLogo.Name = "MiniLogo"
+    miniLogo.Text = "Logic graph"
+    miniLogo.Visible = false
+    miniLogo.AutoButtonColor = false
+    miniLogo.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
+    miniLogo.BackgroundTransparency = 0
+    miniLogo.BorderSizePixel = 0
+    miniLogo.TextColor3 = Color3.new(1, 1, 1)
+    miniLogo.Font = Enum.Font.GothamBold
+    miniLogo.TextSize = 16
+    miniLogo.Size = UDim2.new(1, 0, 1, 0)
+    miniLogo.ZIndex = 5
+    miniLogo.Parent = background
+    miniLogo.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            movingWindow = true
+            windowDragStart = input.Position
+            windowStartCenter = background.AbsolutePosition + background.AbsoluteSize / 2
+            miniPressPos = background.Position
+        end
+    end)
+    miniLogo.Activated:Connect(function()
+        if miniPressPos and background.Position ~= miniPressPos then
+            miniPressPos = nil
+            return
+        end
+        miniPressPos = nil
+        expandWindow()
+    end)
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             local mouse = input.Position
@@ -10455,7 +11539,10 @@ function NS.openLogicGraph()
             local luauTopLeft, luauSize = luauButton.AbsolutePosition, luauButton.AbsoluteSize
             local onLuau = mouse.X >= luauTopLeft.X and mouse.X <= luauTopLeft.X + luauSize.X
                 and mouse.Y >= luauTopLeft.Y and mouse.Y <= luauTopLeft.Y + luauSize.Y
-            if not onClose and not onRefresh and not onSearch and not onType and not onVacant and not onLuau then
+            local minimizeTopLeft, minimizeSize = minimizeButton.AbsolutePosition, minimizeButton.AbsoluteSize
+            local onMinimize = mouse.X >= minimizeTopLeft.X and mouse.X <= minimizeTopLeft.X + minimizeSize.X
+                and mouse.Y >= minimizeTopLeft.Y and mouse.Y <= minimizeTopLeft.Y + minimizeSize.Y
+            if not onClose and not onRefresh and not onSearch and not onType and not onVacant and not onLuau and not onMinimize then
                 movingWindow = true
                 windowDragStart = input.Position
                 windowStartCenter = background.AbsolutePosition + background.AbsoluteSize / 2
@@ -10545,6 +11632,12 @@ function NS.openLogicGraph()
         inputChangedConnection:Disconnect()
         inputEndedConnection:Disconnect()
         constellationConnection:Disconnect()
+        -- Restore the expanded rect before saving so a minimized close does not
+        -- store the small strip as the window layout.
+        if minimized then
+            background.Size = lastExpandedSize
+            background.Position = lastExpandedPos
+        end
         -- A Refresh already carries its live rect in graphPendingState; skip the
         -- write in that path so refresh does not hammer the settings file.
         if settings.graphRememberLayout and not graphPendingState then
@@ -10697,6 +11790,10 @@ function NS.updateStats()
         {"Blocks rendered", lastStats.renderedBlocks},
         {"Wire links", lastStats.wireCount},
         {"Refresh time", string.format("%.3f s", lastStats.refreshMs or 0)},
+        {"Scan time", string.format("%.2f ms", (NS.perf and NS.perf.scanMs) or 0)},
+        {"GetParts time", string.format("%.2f ms", (NS.perf and NS.perf.getPartsMs) or 0)},
+        {"Wire sync time", string.format("%.2f ms", (NS.perf and NS.perf.wireSyncMs) or 0)},
+        {"Wire loop tick", string.format("%.2f ms", (NS.perf and NS.perf.wireLoopMs) or 0)},
     }
     -- Labels are created once and updated in place: destroying and recreating
     -- them on every refresh made the stats panel flicker during a build.
@@ -10751,7 +11848,9 @@ function NS.getParts()
     -- a part is added or removed. The old fallback checked IsDescendantOf for
     -- every block on every refresh just to catch that same case.
     if partsDirty or not cachedParts then
+        local scanStart = os.clock()
         cachedParts = NS.findAllBasePartsRecursive()
+        NS.perf.scanMs = (os.clock() - scanStart) * 1000
         partsDirty = false
     end
     return cachedParts
@@ -10825,7 +11924,9 @@ function NS.wireSignature(parts, dataByPart, sequencerEnabled)
 end
 function NS.setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
     local refreshStart = os.clock()
+    local getPartsStart = os.clock()
     local allParts = NS.getParts()
+    NS.perf.getPartsMs = (os.clock() - getPartsStart) * 1000
     visualGeneration += 1
     local generation = visualGeneration
     local dataByPart = refreshDataByPart
@@ -10956,7 +12057,9 @@ function NS.setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
     if wiresEnabled then
         local signature = NS.wireSignature(parts, dataByPart, sequencerWiresEnabled)
         if signature ~= lastWireSignature then
+            local wireSyncStart = os.clock()
             wireCount = NS.syncWires(parts, sequencerWiresEnabled, dataByPart)
+            NS.perf.wireSyncMs = (os.clock() - wireSyncStart) * 1000
             lastWireSignature = signature
             lastWireCount = wireCount
         else
@@ -10992,6 +12095,8 @@ function NS.setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
     -- Only the time row changes on a steady refresh, so update that one label
     -- instead of rebuilding the whole stats list.
     lastStats.refreshMs = refreshMs
+    if not NS.perf then NS.perf = {} end
+    NS.perf.refreshMs = refreshMs * 1000
     local refreshText = string.format("Refresh time: %.3f s", refreshMs)
     local statsTexts = statsRows.texts
     if statsTexts and statsTexts[4] and statsTexts[4] ~= refreshText then
@@ -11474,6 +12579,14 @@ SettingsTab:CreateButton({Name = "Apply graph transparency", Callback = function
     NS.saveSettings("Graph transparency applied")
 end})
 SettingsTab:CreateToggle({
+    Name = "Snap graph nodes to a 20-pixel grid",
+    Default = settings.graphSnapToGrid,
+    Callback = function(enabled)
+        settings.graphSnapToGrid = enabled and true or false
+        NS.saveSettings(enabled and "Graph nodes snap to grid" or "Graph node snap off")
+    end,
+})
+SettingsTab:CreateToggle({
     Name = "Remember graph layout",
     Default = settings.graphRememberLayout,
     Callback = function(enabled)
@@ -11506,6 +12619,52 @@ SettingsTab:CreateToggle({
         end
     end,
 })
+SettingsTab:CreateLabel("Editor drafts")
+SettingsTab:CreateLabel("Saves unsaved Editor buffers to MAS_Code/editor-drafts.json and opens them again after the script runs again.")
+SettingsTab:CreateToggle({
+    Name = "Keep Editor drafts between runs",
+    Default = settings.editorAutosave,
+    Callback = function(enabled)
+        settings.editorAutosave = enabled and true or false
+        NS.saveSettings(enabled and "Editor drafts on" or "Editor drafts off")
+        if not settings.editorAutosave and type(NS.editorDraftDiscard) == "function" then
+            NS.editorDraftDiscard()
+        end
+    end,
+})
+;(function()
+    SettingsTab:CreateLabel("MCP bridge")
+    SettingsTab:CreateLabel("Zero install: the script connects out to the public MCP relay on its own (MCP tab has the relay toggle, the room key and the client config to copy). A local fallback server can also listen on port <port> (default 16385); without a relay or script connection the local server falls back to roblox-executor-mcp on localhost:16384.")
+    SettingsTab:CreateToggle({
+        Name = "MCP bridge on (this script answers MCP tool calls)",
+        Default = settings.mcpEnabled,
+        Callback = function(enabled)
+            settings.mcpEnabled = enabled and true or false
+            NS.saveSettings(enabled and "MCP bridge on" or "MCP bridge off")
+            if settings.mcpEnabled then
+                NS.mcp.start()
+            else
+                NS.mcp.stop()
+            end
+        end,
+    })
+    local mcpPortInput = SettingsTab:CreateTextbox({
+        Name = "MCP server port (1 - 65535)",
+        Default = tostring(settings.mcpPort),
+        Placeholder = "16385",
+    })
+    SettingsTab:CreateButton({Name = "Apply MCP port", Callback = function()
+        local port = math.floor(NS.clampSettingNumber(mcpPortInput:Get(), 1, 65535, settings.mcpPort))
+        settings.mcpPort = port
+        mcpPortInput:Set(tostring(port))
+        NS.saveSettings("MCP port " .. tostring(port))
+        if settings.mcpEnabled then
+            NS.mcp.stop()
+            NS.mcp.start()
+        end
+    end})
+    NS.mcp.statusLabel = SettingsTab:CreateLabel("MCP bridge off.")
+end)()
 SettingsTab:CreateLabel("Performance presets")
 local function applyPerformancePreset(distance, limit, name)
     maxRenderDistance = distance
@@ -11525,6 +12684,48 @@ SettingsTab:CreateButton({Name = "Balanced: 500 studs / 200 blocks", Callback = 
 end})
 SettingsTab:CreateButton({Name = "High: 1,000 studs / 500 blocks", Callback = function()
     applyPerformancePreset(1000, 500, "High")
+end})
+SettingsTab:CreateButton({Name = "Performance mode (Low + no animations)", Callback = function()
+    applyPerformancePreset(250, 80, "Performance")
+    settings.wireAnimation = false
+    settings.graphAnimateBackground = false
+    lastWireSignature = nil
+    NS.setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    NS.saveSettings("Performance mode applied")
+end})
+SettingsTab:CreateLabel("Capabilities")
+SettingsTab:CreateLabel(string.format(
+    "loadstring %s  -  HttpGet %s  -  writefile %s  -  readfile %s  -  listfiles %s",
+    type(loadstring) == "function" and "available" or "MISSING",
+    type(game.HttpGet) == "function" and "available" or "MISSING",
+    type(writefile) == "function" and "available" or "MISSING",
+    type(readfile) == "function" and "available" or "MISSING",
+    type(listfiles) == "function" and "available" or "MISSING"))
+SettingsTab:CreateButton({Name = "Reset settings to defaults", Callback = function()
+    for key, value in pairs(DEFAULT_SETTINGS) do
+        if type(value) == "table" then
+            settings[key] = table.clone(value)
+        else
+            settings[key] = value
+        end
+    end
+    NS.saveSettings("Settings reset to defaults")
+    if settingsStatus then
+        settingsStatus:Set("Settings reset to defaults - saved.")
+    end
+end})
+SettingsTab:CreateLabel("Last error")
+local lastErrorLabel = SettingsTab:CreateLabel(NS.lastError or "None recorded")
+SettingsTab:CreateButton({Name = "Copy last error", Callback = function()
+    if type(setclipboard) == "function" and NS.lastError then
+        setclipboard(NS.lastError)
+        if settingsStatus then settingsStatus:Set("Last error copied.") end
+    elseif NS.lastError then
+        print(NS.lastError)
+        if settingsStatus then settingsStatus:Set("No clipboard API; printed to console.") end
+    else
+        if settingsStatus then settingsStatus:Set("No error recorded.") end
+    end
 end})
 SettingsTab:CreateButton({Name = "Save settings now", Callback = function()
     NS.saveSettings("Settings saved")
@@ -11913,7 +13114,10 @@ function NS.scheduleVisualRefresh()
             return
         end
         lastRefreshAt = os.clock()
-        NS.setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        local ok, err = pcall(NS.setVisuals, wiresEnabled, guisEnabled, sequencerWiresEnabled)
+        if not ok then
+            NS.lastError = tostring(err)
+        end
     end)
 end
 -- Visual watchers and the initial block count are MaS-only. In an
@@ -14641,9 +15845,20 @@ ModelTab:CreateButton({
             for index, path in ipairs(paths) do
                 local started = os.clock()
                 local ok, created, failed, model, skipped = pcall(importModelFile, path, modelParseOffset(modelOffsetBox:Get()), function(partIndex, total)
-                    if partIndex % 25 == 0 or partIndex >= total then
-                        modelStatus:Set(string.format("Queue %d/%d - %d / %d parts", index, #paths, partIndex, total))
+                    if partIndex < total and partIndex % 25 ~= 0 then
+                        return
                     end
+                    local elapsed = math.max(os.clock() - started, 0.001)
+                    local rate = partIndex / elapsed
+                    if partIndex >= total then
+                        modelStatus:Set(string.format("Queue %d/%d - %d / %d parts (100%%) in %.1fs - finalizing...",
+                            index, #paths, partIndex, total, elapsed))
+                        return
+                    end
+                    local percent = total > 0 and math.floor(partIndex / total * 100) or 0
+                    local eta = rate > 0 and math.max(total - partIndex, 0) / rate or 0
+                    modelStatus:Set(string.format("Queue %d/%d - %d / %d parts (%d%%) - %d parts/s - ETA %s",
+                        index, #paths, partIndex, total, percent, math.floor(rate + 0.5), formatEta(eta)))
                 end, {skipExisting = mergeEnabled})
                 if not (ok and type(created) == "number") then
                     -- importModelFile suppresses auto refresh while it batches;
@@ -15147,10 +16362,17 @@ importButton = ModelTab:CreateButton({
                 if index >= total then
                     modelStatus:Set(string.format("Imported %d / %d (100%%) in %.1fs - %d parts/s - finalizing...",
                         index, total, elapsed, math.floor(rate + 0.5)))
+                    if importLabel then
+                        importLabel.Text = "Importing 100% - finalizing..."
+                    end
                 else
                     local percent = total > 0 and math.floor(index / total * 100) or 100
+                    local etaText = formatEta(eta)
                     modelStatus:Set(string.format("Importing %d / %d (%d%%) - %d parts/s - ETA %s",
-                        index, total, percent, math.floor(rate + 0.5), formatEta(eta)))
+                        index, total, percent, math.floor(rate + 0.5), etaText))
+                    if importLabel then
+                        importLabel.Text = string.format("Importing %d%% - ETA %s", percent, etaText)
+                    end
                 end
             end, {skipExisting = mergeEnabled})
             local elapsed = math.max(os.clock() - importStartedAt, 0.001)
@@ -15217,8 +16439,8 @@ function NS.setupScriptsTab()
         },
         {
             name = "Cobalt Spy",
-            url = "https://github.com/notpoiu/cobalt/releases/latest/download/Cobalt.luau",
-            note = "Remote spy. The author notes it may not run on Xeno/Solara.",
+            url = "https://raw.githubusercontent.com/Wortexios/CobaltSpy/refs/heads/main/Cobalt",
+            note = "Remote spy. Uses a raw mirror that works better with HttpGet; the author notes it may not run on Xeno/Solara.",
         },
         {
             name = "Hydroxide",
@@ -15802,6 +17024,162 @@ function NS.editorIsTextFile(name)
     local extension = tostring(name or ""):lower():match("%.([%w]+)$")
     return extension ~= nil and EDITOR_TEXT_EXTENSIONS[extension] == true
 end
+-- Editor run history and saved snippets. Both live in small JSON files under
+-- MAS_Code so they survive a re-execute of the interpreter.
+NS.editorHistory = NS.editorHistory or {
+    file = EDITOR_ROOT .. "/editor-history.json",
+    limit = 25,
+    items = nil,
+}
+function NS.editorHistory.load()
+    local module = NS.editorHistory
+    if module.items then
+        return module.items
+    end
+    local items = {}
+    if type(readfile) == "function" then
+        local ok, raw = pcall(readfile, module.file)
+        if ok and type(raw) == "string" and raw ~= "" then
+            local decodedOk, data = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if decodedOk and type(data) == "table" and type(data.items) == "table" then
+                for _, item in ipairs(data.items) do
+                    if type(item) == "table" and type(item.source) == "string" and item.source ~= "" then
+                        items[#items + 1] = {
+                            time = tonumber(item.time) or 0,
+                            mode = item.mode == "exec" and "exec" or "run",
+                            label = type(item.label) == "string" and item.label or "untitled.luau",
+                            source = item.source,
+                        }
+                        if #items >= module.limit then
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    module.items = items
+    return items
+end
+function NS.editorHistory.save()
+    local module = NS.editorHistory
+    if type(writefile) ~= "function" then
+        return false
+    end
+    local ok = pcall(function()
+        if type(makefolder) == "function" then
+            pcall(makefolder, EDITOR_ROOT)
+        end
+        writefile(module.file, HttpService:JSONEncode({ items = module.items or {} }))
+    end)
+    return ok
+end
+function NS.editorHistory.add(mode, label, source)
+    if type(source) ~= "string" or source == "" then
+        return nil
+    end
+    local module = NS.editorHistory
+    local items = NS.editorHistory.load()
+    local entry = {
+        time = os.time(),
+        mode = mode == "exec" and "exec" or "run",
+        label = tostring(label or "untitled.luau"),
+        source = source,
+    }
+    table.insert(items, 1, entry)
+    while #items > module.limit do
+        table.remove(items)
+    end
+    NS.editorHistory.save()
+    return entry
+end
+function NS.editorHistory.clear()
+    NS.editorHistory.items = {}
+    NS.editorHistory.save()
+end
+NS.snippets = NS.snippets or {
+    file = EDITOR_ROOT .. "/editor-snippets.json",
+    limit = 60,
+    items = nil,
+}
+function NS.snippets.load()
+    local module = NS.snippets
+    if module.items then
+        return module.items
+    end
+    local items = {}
+    if type(readfile) == "function" then
+        local ok, raw = pcall(readfile, module.file)
+        if ok and type(raw) == "string" and raw ~= "" then
+            local decodedOk, data = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if decodedOk and type(data) == "table" and type(data.snippets) == "table" then
+                for _, item in ipairs(data.snippets) do
+                    if type(item) == "table" and type(item.name) == "string" and item.name ~= ""
+                        and type(item.code) == "string" and item.code ~= "" then
+                        items[#items + 1] = { name = item.name, code = item.code }
+                        if #items >= module.limit then
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    module.items = items
+    return items
+end
+function NS.snippets.save()
+    local module = NS.snippets
+    if type(writefile) ~= "function" then
+        return false
+    end
+    local ok = pcall(function()
+        if type(makefolder) == "function" then
+            pcall(makefolder, EDITOR_ROOT)
+        end
+        writefile(module.file, HttpService:JSONEncode({ snippets = module.items or {} }))
+    end)
+    return ok
+end
+function NS.snippets.find(name)
+    for _, item in ipairs(NS.snippets.load()) do
+        if item.name == name then
+            return item
+        end
+    end
+    return nil
+end
+function NS.snippets.put(name, code)
+    local items = NS.snippets.load()
+    for _, item in ipairs(items) do
+        if item.name == name then
+            item.code = code
+            NS.snippets.save()
+            return item
+        end
+    end
+    table.insert(items, 1, { name = name, code = code })
+    while #items > NS.snippets.limit do
+        table.remove(items)
+    end
+    NS.snippets.save()
+    return items[1]
+end
+function NS.snippets.remove(name)
+    local items = NS.snippets.load()
+    for index, item in ipairs(items) do
+        if item.name == name then
+            table.remove(items, index)
+            NS.snippets.save()
+            return true
+        end
+    end
+    return false
+end
 -- The editor reads its palette from this table and restyles live when a UI
 -- style is picked in Settings, so it is state rather than a fixed snapshot.
 -- setupEditorTab fills it in from VLib.Theme before building anything.
@@ -15833,6 +17211,9 @@ function NS.setupEditorTab()
     EditorTheme.Text = T.Text or Color3.fromRGB(255, 255, 255)
     EditorTheme.Muted = T.SubText or Color3.fromRGB(175, 175, 175)
     EditorTheme.Faint = EditorTheme.Faint or Color3.fromRGB(112, 122, 136)
+    EditorTheme.LineNumber = EditorTheme.LineNumber or Color3.fromRGB(138, 150, 168)
+    -- Shared by the gutter, the colour layer, the font probe and caret math.
+    EditorTheme.CodeTextSize = EditorTheme.CodeTextSize or 15
     EditorTheme.Accent = T.Accent or Color3.fromRGB(100, 160, 255)
     local PANEL_BG = EditorTheme.PanelBg
     local PANEL_SOFT = EditorTheme.PanelSoft
@@ -15851,9 +17232,10 @@ function NS.setupEditorTab()
     local CODE_FONT = Enum.Font.Code
     local UI_FONT = Enum.Font.Gotham
     local UI_FONT_BOLD = Enum.Font.GothamSemibold
-    -- Font.Code at TextSize 14 lays out one text row every 14 px; measured with
-    -- TextService:GetTextSize("A\nB") and against the rendered line bands.
-    local LINE_HEIGHT = 14
+    -- LINE_HEIGHT starts at the code text size and is replaced below by the
+    -- measured row pitch at EditorTheme.CodeTextSize, so every band steps with
+    -- the painted glyphs.
+    local LINE_HEIGHT = EditorTheme.CodeTextSize
     local SELECTION_COLOR = Color3.fromRGB(56, 94, 165)
     local SELECTION_TRANSPARENCY = 0.35
     local CARET_COLOR = Color3.fromRGB(226, 232, 240)
@@ -15869,7 +17251,7 @@ function NS.setupEditorTab()
     local SYN_KEYWORD = "#C792EA"
     local SYN_STRING = "#C3E88D"
     local SYN_NUMBER = "#F78C6C"
-    local SYN_COMMENT = "#6B7A8F"
+    local SYN_COMMENT = "#8294AC"
     local SYN_GLOBAL = "#82AAFF"
     local SYN_TYPE = "#FFCB6B"
     local SYN_OPERATOR = "#89DDFF"
@@ -15912,6 +17294,8 @@ function NS.setupEditorTab()
         return synIsIdentStart(byte) or synIsDigit(byte)
     end
     local highlightLineCache = {}
+    local highlightLineCacheCount = 0
+    local HIGHLIGHT_CACHE_LIMIT = 4096
     -- Converts Luau source into RichText: every token that has a colour is
     -- wrapped in a font tag, everything else stays escaped plain text.
     local function syntaxHighlight(source)
@@ -16087,6 +17471,13 @@ function NS.setupEditorTab()
                             pieces[#pieces + 1] = restPieces[i]
                         end
                         break
+                    end
+                    if highlightLineCacheCount >= HIGHLIGHT_CACHE_LIMIT then
+                        table.clear(highlightLineCache)
+                        highlightLineCacheCount = 0
+                    end
+                    if highlightLineCache[lineText] == nil then
+                        highlightLineCacheCount += 1
                     end
                     highlightLineCache[lineText] = linePieces
                     for i = 1, #linePieces do
@@ -16441,6 +17832,14 @@ function NS.setupEditorTab()
     end)
     refreshButton.Position = UDim2.new(0, 58, 0, 34)
     refreshButton.Size = UDim2.new(0, 58, 0, 20)
+    ;(function(button)
+        button.Position = UDim2.new(0, 120, 0, 34)
+        button.Size = UDim2.new(0, 50, 0, 20)
+    end)(makeButton(sidebar, "Find", function()
+        if EditorTab.findToggle then
+            EditorTab.findToggle()
+        end
+    end))
     local fileList = make("ScrollingFrame", {
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
@@ -16532,8 +17931,8 @@ function NS.setupEditorTab()
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Font = CODE_FONT,
-        TextSize = 14,
-        TextColor3 = FAINT,
+        TextSize = EditorTheme.CodeTextSize,
+        TextColor3 = EditorTheme.LineNumber,
         TextXAlignment = Enum.TextXAlignment.Right,
         TextYAlignment = Enum.TextYAlignment.Top,
         TextWrapped = false,
@@ -16572,7 +17971,7 @@ function NS.setupEditorTab()
         -- means the box and the colours can never draw a doubled line.
         TextTransparency = 1,
         Font = CODE_FONT,
-        TextSize = 14,
+        TextSize = EditorTheme.CodeTextSize,
         TextColor3 = TEXT,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Top,
@@ -16592,6 +17991,19 @@ function NS.setupEditorTab()
         Position = UDim2.new(0, 50, 0, 8),
         ClipsDescendants = true,
         ZIndex = 5,
+        Parent = content,
+    })
+    -- A faint band marks the row that holds the caret. It scrolls with the
+    -- content and stays under the selection and colour layers.
+    EditorTab._currentLine = make("Frame", {
+        Name = "CurrentLine",
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0.955,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 50, 0, 8),
+        Size = UDim2.new(1, -50, 0, LINE_HEIGHT),
+        Visible = false,
+        ZIndex = 1,
         Parent = content,
     })
     local caret = make("Frame", {
@@ -16779,7 +18191,7 @@ function NS.setupEditorTab()
                     BackgroundTransparency = 1,
                     RichText = true,
                     Font = CODE_FONT,
-                    TextSize = 14,
+                    TextSize = EditorTheme.CodeTextSize,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextYAlignment = Enum.TextYAlignment.Top,
                     TextWrapped = false,
@@ -16808,11 +18220,22 @@ function NS.setupEditorTab()
     -- with an off-screen probe and use it for bands, caret, gutter height and
     -- scrolling, so all of them step exactly like the painted text.
     local function measureLinePitch()
+        -- TextService measures glyphs without waiting for a frame, so this
+        -- works before the editor page is ever shown. TextBounds of a hidden
+        -- probe can stay 0 and leave the bands on the old 15 px pitch.
+        local okSingle, single = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, "A", EditorTheme.CodeTextSize, CODE_FONT, Vector2.new(100000, 100000))
+        local okTwo, two = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, "A\nA", EditorTheme.CodeTextSize, CODE_FONT, Vector2.new(100000, 100000))
+        if okSingle and okTwo and single and two and two.Y > single.Y then
+            local pitch = two.Y - single.Y
+            if pitch > 4 and pitch < 40 then
+                return pitch
+            end
+        end
         local probe = Instance.new("TextLabel")
         probe.BackgroundTransparency = 1
         probe.TextTransparency = 1
         probe.Font = CODE_FONT
-        probe.TextSize = 14
+        probe.TextSize = EditorTheme.CodeTextSize
         probe.RichText = true
         probe.TextWrapped = false
         probe.TextXAlignment = Enum.TextXAlignment.Left
@@ -17470,12 +18893,12 @@ function NS.setupEditorTab()
     -- the last real values so Exec still sees what was selected a second ago.
     local lastCursor = 1
     local lastSelection = 1
-    -- Font.Code is strictly monospace at TextSize 14: a 64-glyph probe gives
-    -- the exact per-character advance, so widths cost one multiply instead of
-    -- a TextService call per line.
+    -- Font.Code is strictly monospace at EditorTheme.CodeTextSize: a 64-glyph
+    -- probe gives the exact per-character advance, so widths cost one multiply
+    -- instead of a TextService call per line.
     local CHAR_ADVANCE = 0
     do
-        local ok, size = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, string.rep("M", 64), 14, CODE_FONT, MEASURE_BOUNDS)
+        local ok, size = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, string.rep("M", 64), EditorTheme.CodeTextSize, CODE_FONT, MEASURE_BOUNDS)
         if ok and size and size.X and size.X > 0 then
             CHAR_ADVANCE = size.X / 64
         end
@@ -17541,6 +18964,9 @@ function NS.setupEditorTab()
         if not focused then
             caret.Visible = false
             caretShown = false
+            if EditorTab._currentLine then
+                EditorTab._currentLine.Visible = false
+            end
             return
         end
         local text = editor.Text or ""
@@ -17549,10 +18975,27 @@ function NS.setupEditorTab()
             lastCursor = livePosition
         end
         local position = math.clamp(livePosition >= 1 and livePosition or lastCursor, 1, #text + 1)
-        local row, column = lineIndex.locate(position)
-        caret.Position = UDim2.new(0, 50 + column * CHAR_ADVANCE, 0, 8 + row * LINE_HEIGHT)
+        local row, column, lineStart = lineIndex.locate(position)
+        -- Measure the real width of the text before the caret on this line with
+        -- TextService instead of multiplying a fixed per-glyph advance: the fixed
+        -- advance drifts as the line grows because it is only an approximation.
+        local prefix = string.sub(text, lineStart, position - 1)
+        local prefixWidth = 0
+        local okSize, size = pcall(TEXT_SERVICE.GetTextSize, TEXT_SERVICE, prefix, EditorTheme.CodeTextSize, CODE_FONT, MEASURE_BOUNDS)
+        if okSize and size and type(size.X) == "number" then
+            prefixWidth = size.X
+        else
+            prefixWidth = column * CHAR_ADVANCE
+        end
+        caret.Position = UDim2.new(0, 50 + prefixWidth, 0, 8 + row * LINE_HEIGHT)
         caret.Size = UDim2.new(0, 2, 0, LINE_HEIGHT)
         caret.Visible = true
+        local band = EditorTab._currentLine
+        if band then
+            band.Position = UDim2.new(0, 50, 0, 8 + row * LINE_HEIGHT)
+            band.Size = UDim2.new(1, -50, 0, LINE_HEIGHT)
+            band.Visible = true
+        end
         caretShown = true
         caretBlinkAt = os.clock() + 0.5
     end
@@ -18509,13 +19952,750 @@ function NS.setupEditorTab()
     end
     infoText("MAS script APIs", 16, TEXT, true)
     infoText("Call these directly from Run or Exec scripts. They are plain globals while the interpreter is loaded: no setup step and no getgenv() needed.", 12, MUTED)
+    infoOrder = infoOrder + 1
+    local copyApiButton = make("TextButton", {
+        LayoutOrder = infoOrder,
+        BackgroundColor3 = ACCENT,
+        BackgroundTransparency = 0.15,
+        Text = "Copy MAS API definitions",
+        Font = UI_FONT_BOLD,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Size = UDim2.new(0, 190, 0, 24),
+        Parent = infoPane,
+    })
+    rounded(copyApiButton, 4)
+    copyApiButton.Activated:Connect(function()
+        local header = [==[
+-- MAS Code Interpreter API header
+-- Paste this whole file into any Roblox executor.
+-- It installs the MAS APIs as globals (and on getgenv) with no GUI and no
+-- interpreter needed. Read-only data helpers use the HD Admin remotes and
+-- the public ntfy presence relay directly.
+
+do
+    local Players = game:GetService("Players")
+    local HttpService = game:GetService("HttpService")
+    local VERSION = "9"
+    local UNIVERSE_ID = 5933739102
+    local ROOT_PLACE_ID = 17341382599
+    local IS_MAS = game.GameId == UNIVERSE_ID or game.PlaceId == ROOT_PLACE_ID
+    local PRESENCE_TOPIC = "https://ntfy.sh/mas-code-interpreter-users-6b1e4d9a"
+    local PRESENCE_WINDOW = 240
+    local PRESENCE_MAX_ENTRIES = 200
+    local INSTALLER = "MAS API header v" .. VERSION
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+
+    local function hdInvoke(name, ...)
+        local client = game:GetService("ReplicatedStorage"):FindFirstChild("HDAdminClient")
+        local signals = client and client:FindFirstChild("Signals")
+        if not signals then
+            return nil, "HDAdminClient not loaded"
+        end
+        local remote = signals:FindFirstChild(name)
+        if not remote then
+            return nil, "missing remote: " .. tostring(name)
+        end
+        local ok, result = pcall(function(...)
+            return remote:InvokeServer(...)
+        end, ...)
+        if not ok then
+            return nil, tostring(result)
+        end
+        return result, nil
+    end
+
+    local function jsonEncode(value)
+        local ok, encoded = pcall(function()
+            return HttpService:JSONEncode(value)
+        end)
+        if ok then
+            return encoded
+        end
+        return nil, tostring(encoded)
+    end
+
+    local function rankLabel(rankId, ladder)
+        if ladder and ladder[rankId] then
+            return ladder[rankId]
+        end
+        return "Rank " .. tostring(rankId)
+    end
+
+    local function readServerRanks()
+        local ranks, err = hdInvoke("RetrieveServerRanks")
+        if type(ranks) ~= "table" then
+            return nil, tostring(err or "no data")
+        end
+        return ranks, nil
+    end
+
+    local function readRankLadder()
+        local names = {}
+        local info = hdInvoke("RetrieveRanksInfo")
+        if type(info) == "table" and type(info.Ranks) == "table" then
+            for _, pair in ipairs(info.Ranks) do
+                if type(pair) == "table" then
+                    local id = tonumber(pair[1])
+                    if id then
+                        names[id] = tostring(pair[2])
+                    end
+                end
+            end
+        end
+        return names
+    end
+
+    local function adminRankId()
+        local info = hdInvoke("RetrieveRanksInfo")
+        if type(info) == "table" and type(info.Ranks) == "table" then
+            for _, pair in ipairs(info.Ranks) do
+                if type(pair) == "table" and string.lower(tostring(pair[2])) == "admin" then
+                    local id = tonumber(pair[1])
+                    if id then
+                        return id
+                    end
+                end
+            end
+        end
+        return 5
+    end
+
+    local function normalizeJoinCode(value)
+        if type(value) ~= "string" then
+            return ""
+        end
+        local cleaned = string.upper(value)
+        cleaned = string.gsub(cleaned, "[^%u%d]", "")
+        if #cleaned > 4 then
+            cleaned = string.sub(cleaned, 1, 4)
+        end
+        return cleaned
+    end
+
+    local function isJoinCode(value)
+        return type(value) == "string"
+            and string.match(value, "^[%u%d][%u%d][%u%d][%u%d]$") ~= nil
+            and string.match(value, "%u") ~= nil
+    end
+
+    -- The interpreter stores the lobby code in its settings file; read it back
+    -- when the file API exists and the saved job matches this server.
+    local function getJoinCode()
+        if not IS_MAS then
+            return ""
+        end
+        if type(readfile) ~= "function" or type(isfile) ~= "function" then
+            return ""
+        end
+        local existsOk, exists = pcall(isfile, "MAS_Code_Interpreter_settings.json")
+        if not existsOk or not exists then
+            return ""
+        end
+        local ok, raw = pcall(readfile, "MAS_Code_Interpreter_settings.json")
+        if not ok or type(raw) ~= "string" then
+            return ""
+        end
+        local decodedOk, data = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if not decodedOk or type(data) ~= "table" then
+            return ""
+        end
+        local code = normalizeJoinCode(data.joinCode)
+        if isJoinCode(code) and data.joinCodeJob == (game.JobId or "") then
+            return code
+        end
+        return ""
+    end
+
+    local function getRank(playerName)
+        local me = Players.LocalPlayer
+        local wanted = playerName ~= nil and tostring(playerName) or (me and me.Name or "")
+        local ranks, err = readServerRanks()
+        if not ranks then
+            return nil, err
+        end
+        local ladder = readRankLadder()
+        local list = {}
+        local found = nil
+        for _, entry in ipairs(ranks) do
+            local player = entry.Player
+            local isInstance = typeof(player) == "Instance"
+            local name = isInstance and player.Name or tostring(player)
+            local rankId = tonumber(entry.RankId) or 0
+            local item = {
+                name = name,
+                displayName = isInstance and player.DisplayName or name,
+                userId = isInstance and player.UserId or nil,
+                rankId = rankId,
+                rankName = rankLabel(rankId, ladder),
+                ranked = rankId > 0,
+            }
+            list[#list + 1] = item
+            if string.lower(name) == string.lower(wanted) then
+                found = item
+            end
+        end
+        if not found then
+            found = {
+                name = wanted,
+                displayName = (me and playerName == nil) and me.DisplayName or wanted,
+                userId = (me and playerName == nil) and me.UserId or nil,
+                rankId = 0,
+                rankName = rankLabel(0, ladder),
+                ranked = false,
+            }
+        end
+        if playerName ~= nil then
+            return found
+        end
+        return found, { player = found, players = list, ladder = ladder }
+    end
+
+    local function getRankJson(playerName)
+        local first, second = getRank(playerName)
+        if first == nil then
+            return nil, second
+        end
+        return jsonEncode(playerName ~= nil and first or second)
+    end
+
+    local function isRanked(playerName)
+        local rank = getRank(playerName)
+        return rank ~= nil and rank.ranked == true
+    end
+
+    local function isAdmin(playerName)
+        local rank = getRank(playerName)
+        if rank == nil then
+            return false
+        end
+        return rank.rankId >= adminRankId()
+    end
+
+    local function isMAS()
+        return IS_MAS == true
+    end
+
+    local function getVersion()
+        return VERSION
+    end
+
+    local function getPlaceInfo()
+        return {
+            placeId = game.PlaceId,
+            gameId = game.GameId,
+            jobId = game.JobId or "",
+            isMAS = IS_MAS == true,
+            version = VERSION,
+            players = #Players:GetPlayers(),
+            maxPlayers = Players.MaxPlayers,
+            joinCode = getJoinCode(),
+        }
+    end
+
+    local function getPlayers()
+        local ranks = readServerRanks() or {}
+        local ladder = readRankLadder()
+        local byName = {}
+        for _, entry in ipairs(ranks) do
+            local player = entry.Player
+            local name = typeof(player) == "Instance" and player.Name or tostring(player)
+            byName[string.lower(name)] = entry
+        end
+        local me = Players.LocalPlayer
+        local list = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            local entry = byName[string.lower(player.Name)]
+            local rankId = entry and (tonumber(entry.RankId) or 0) or 0
+            list[#list + 1] = {
+                name = player.Name,
+                displayName = player.DisplayName,
+                userId = player.UserId,
+                localPlayer = player == me,
+                rankId = rankId,
+                rankName = rankLabel(rankId, ladder),
+                ranked = rankId > 0,
+            }
+        end
+        return list
+    end
+
+    local function presenceGet(url)
+        if type(request) == "function" then
+            local ok, res = pcall(request, { Url = url, Method = "GET" })
+            if ok and type(res) == "table" then
+                return res
+            end
+        end
+        if type(http_request) == "function" then
+            local ok, res = pcall(http_request, { Url = url, Method = "GET" })
+            if ok and type(res) == "table" then
+                return res
+            end
+        end
+        local ok, body = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(body) == "string" and body ~= "" then
+            return { StatusCode = 200, Body = body }
+        end
+        return nil
+    end
+
+    local function getPresence()
+        local url = PRESENCE_TOPIC .. "/json?poll=1&since=" .. tostring(PRESENCE_WINDOW) .. "s"
+        local res = presenceGet(url)
+        if type(res) ~= "table" or tonumber(res.StatusCode) ~= 200 then
+            return {}
+        end
+        local now = os.time()
+        local me = Players.LocalPlayer
+        local latest = {}
+        local accepted = 0
+        for line in tostring(res.Body or ""):gmatch("[^\\r\\n]+") do
+            local lineOk, event = pcall(HttpService.JSONDecode, HttpService, line)
+            if lineOk and type(event) == "table" and (event.event == nil or event.event == "message") then
+                local entryOk, data = pcall(HttpService.JSONDecode, HttpService, tostring(event.message or ""))
+                local userId = entryOk and type(data) == "table" and tonumber(data.u) or nil
+                if userId then
+                    local stamp = tonumber(event.time) or tonumber(data.t) or now
+                    if stamp >= now - PRESENCE_WINDOW and stamp <= now + 120 then
+                        local previous = latest[userId]
+                        if not previous and accepted >= PRESENCE_MAX_ENTRIES then
+                            -- cap reached
+                        elseif not previous or previous.time <= stamp then
+                            if not previous then
+                                accepted = accepted + 1
+                            end
+                            if data.x == true or data.x == 1 or data.x == "1" then
+                                latest[userId] = { time = stamp, leaving = true }
+                            else
+                                local code = normalizeJoinCode(data.c)
+                                latest[userId] = {
+                                    user = userId,
+                                    joinCode = isJoinCode(code) and code or "",
+                                    name = tostring(data.n or data.a or ("user " .. tostring(userId))),
+                                    userName = tostring(data.a or ""),
+                                    place = tonumber(data.p) or 0,
+                                    placeName = tostring(data.g or ""),
+                                    job = tostring(data.j or ""),
+                                    version = tostring(data.v or ""),
+                                    time = stamp,
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local selfJob = game.JobId or ""
+        local rows = {}
+        for _, entry in pairs(latest) do
+            if not entry.leaving and now - entry.time <= PRESENCE_WINDOW then
+                local inServer = selfJob ~= "" and entry.job == selfJob and entry.place == game.PlaceId
+                if not inServer or entry.user == (me and me.UserId) or Players:GetPlayerByUserId(entry.user) ~= nil then
+                    rows[#rows + 1] = {
+                        name = entry.name,
+                        userName = entry.userName,
+                        userId = entry.user,
+                        placeId = entry.place,
+                        placeName = entry.placeName,
+                        inServer = inServer,
+                        self = me ~= nil and entry.user == me.UserId,
+                        joinCode = entry.joinCode,
+                        version = entry.version,
+                    }
+                end
+            end
+        end
+        table.sort(rows, function(a, b)
+            if a.self ~= b.self then
+                return a.self
+            end
+            if a.inServer ~= b.inServer then
+                return a.inServer
+            end
+            return tostring(a.name) < tostring(b.name)
+        end)
+        return rows
+    end
+
+    local function normalizeServerCommand(text)
+        if type(text) ~= "string" then
+            return nil
+        end
+        local command = string.match(text, "^%s*(.-)%s*$")
+        if command == "" then
+            return nil
+        end
+        local first = string.sub(command, 1, 1)
+        if first == ";" or first == "!" or first == ":" then
+            return command
+        end
+        return ";" .. command
+    end
+
+    local function getLocalRank()
+        local me = Players.LocalPlayer
+        if not me then
+            return nil, nil, "no LocalPlayer"
+        end
+        local ranks, err = hdInvoke("RetrieveServerRanks")
+        if type(ranks) ~= "table" then
+            return nil, nil, "rank read failed: " .. tostring(err or "no data")
+        end
+        for _, entry in ipairs(ranks) do
+            local player = entry.Player
+            local name = typeof(player) == "Instance" and player.Name or tostring(player)
+            if player == me or name == me.Name then
+                local rankId = tonumber(entry.RankId)
+                if rankId and rankId > 0 then
+                    return rankId, entry.RankType
+                end
+                return nil, nil, "rank " .. tostring(entry.RankId)
+            end
+        end
+        return nil, nil, "not ranked"
+    end
+
+    local function ExecuteCommand(text)
+        local command = normalizeServerCommand(text)
+        if not command then
+            return false, "Type a command first."
+        end
+        local rankId, _, rankReason = getLocalRank()
+        if not rankId then
+            return false, "Not sent: you do not have the rank to run commands here (" .. tostring(rankReason) .. ")."
+        end
+        local _, err = hdInvoke("RequestCommand", command)
+        if err then
+            return false, "Command failed: " .. tostring(err)
+        end
+        return true, "Sent " .. command .. ". HD Admin does not confirm it; it only runs if your rank allows it."
+    end
+
+    -- Event hooks: each takes a callback, returns a stop function, and gives
+    -- one table. The Json twin gives the same fields as a JSON string.
+    local function addEventApis(installed)
+        local function playerFields(player)
+            return {
+                plr = player.Name,
+                displayName = player.DisplayName,
+                userId = player.UserId,
+            }
+        end
+        local function payload(eventName, player, extra)
+            local data = playerFields(player)
+            data.event = eventName
+            for key, value in pairs(extra or {}) do
+                data[key] = value
+            end
+            return data
+        end
+        local function plain(value)
+            local out = {}
+            for key, item in pairs(value) do
+                local kind = type(item)
+                if kind == "string" or kind == "number" or kind == "boolean" then
+                    out[key] = item
+                end
+            end
+            return out
+        end
+        local function listen(name, jsonName, wire)
+            local function make(jsonMode)
+                return function(fn)
+                    if type(fn) ~= "function" then
+                        return function() end
+                    end
+                    local stopped = false
+                    local connections = {}
+                    local function emit(data)
+                        if stopped then
+                            return
+                        end
+                        if jsonMode then
+                            local text = jsonEncode(plain(data))
+                            if text then
+                                pcall(fn, text)
+                            end
+                        else
+                            pcall(fn, data)
+                        end
+                    end
+                    for _, connection in ipairs(wire(emit) or {}) do
+                        connections[#connections + 1] = connection
+                    end
+                    return function()
+                        if stopped then
+                            return
+                        end
+                        stopped = true
+                        for _, connection in ipairs(connections) do
+                            pcall(function()
+                                connection:Disconnect()
+                            end)
+                        end
+                        table.clear(connections)
+                    end
+                end
+            end
+            installed[name] = make(false)
+            installed[jsonName] = make(true)
+        end
+        listen("onJoin", "onJoinJson", function(emit)
+            return { Players.PlayerAdded:Connect(function(player)
+                emit(payload("join", player))
+            end) }
+        end)
+        listen("onLeave", "onLeaveJson", function(emit)
+            return { Players.PlayerRemoving:Connect(function(player)
+                emit(payload("leave", player))
+            end) }
+        end)
+        listen("onChat", "onChatJson", function(emit)
+            local made = {}
+            local function hook(player)
+                made[#made + 1] = player.Chatted:Connect(function(message)
+                    emit(payload("chat", player, { msg = tostring(message) }))
+                end)
+            end
+            made[#made + 1] = Players.PlayerAdded:Connect(hook)
+            for _, player in ipairs(Players:GetPlayers()) do
+                hook(player)
+            end
+            return made
+        end)
+        listen("onSpawn", "onSpawnJson", function(emit)
+            local made = {}
+            local function hook(player)
+                made[#made + 1] = player.CharacterAdded:Connect(function(character)
+                    emit(payload("spawn", player, { character = character }))
+                end)
+                if player.Character then
+                    emit(payload("spawn", player, { character = player.Character }))
+                end
+            end
+            made[#made + 1] = Players.PlayerAdded:Connect(hook)
+            for _, player in ipairs(Players:GetPlayers()) do
+                hook(player)
+            end
+            return made
+        end)
+        listen("onDeath", "onDeathJson", function(emit)
+            local made = {}
+            local function hookCharacter(player, character)
+                local humanoid = character:FindFirstChildOfClass("Humanoid")
+                if not humanoid then
+                    local ok, found = pcall(function()
+                        return character:WaitForChild("Humanoid", 5)
+                    end)
+                    humanoid = ok and found or nil
+                end
+                if not humanoid then
+                    return
+                end
+                made[#made + 1] = humanoid.Died:Connect(function()
+                    emit(payload("death", player))
+                end)
+            end
+            local function hook(player)
+                made[#made + 1] = player.CharacterAdded:Connect(function(character)
+                    hookCharacter(player, character)
+                end)
+                if player.Character then
+                    hookCharacter(player, player.Character)
+                end
+            end
+            made[#made + 1] = Players.PlayerAdded:Connect(hook)
+            for _, player in ipairs(Players:GetPlayers()) do
+                hook(player)
+            end
+            return made
+        end)
+        local function classIdsOf(part)
+            local ok, raw = pcall(function()
+                return part:GetAttribute("ClassId")
+            end)
+            if not ok or raw == nil then
+                return {}
+            end
+            local ids = {}
+            if type(raw) == "table" then
+                for _, id in pairs(raw) do
+                    ids[#ids + 1] = tostring(id)
+                end
+            else
+                ids[1] = tostring(raw)
+            end
+            return ids
+        end
+        local function findBlock(wanted)
+            for _, object in ipairs(workspace:GetDescendants()) do
+                if object:IsA("BasePart") then
+                    for _, id in ipairs(classIdsOf(object)) do
+                        if id == wanted then
+                            return object
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+        local function findPrompt(wanted)
+            for _, object in ipairs(workspace:GetDescendants()) do
+                if object:IsA("ProximityPrompt") then
+                    for _, id in ipairs(classIdsOf(object)) do
+                        if id == wanted then
+                            return object
+                        end
+                    end
+                    if object.Parent then
+                        for _, id in ipairs(classIdsOf(object.Parent)) do
+                            if id == wanted then
+                                return object
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+        local function listenTouch(jsonMode)
+            return function(classId, fn)
+                if type(fn) ~= "function" then
+                    return function() end
+                end
+                local wanted = tostring(classId)
+                local part = findBlock(wanted)
+                if not part then
+                    warn("[MAS] onTouch: no block with ClassId " .. wanted)
+                    return function() end
+                end
+                local stopped = false
+                local connection = part.Touched:Connect(function(hit)
+                    if stopped then
+                        return
+                    end
+                    local player = Players:GetPlayerFromCharacter(hit.Parent)
+                    if not player then
+                        return
+                    end
+                    local data = payload("touch", player, { blockId = wanted, part = hit.Name })
+                    if jsonMode then
+                        local text = jsonEncode(plain(data))
+                        if text then
+                            pcall(fn, text)
+                        end
+                    else
+                        data.hit = hit
+                        pcall(fn, data)
+                    end
+                end)
+                return function()
+                    if stopped then
+                        return
+                    end
+                    stopped = true
+                    pcall(function()
+                        connection:Disconnect()
+                    end)
+                end
+            end
+        end
+        local function listenPrompt(jsonMode)
+            return function(classId, fn)
+                if type(fn) ~= "function" then
+                    return function() end
+                end
+                local wanted = tostring(classId)
+                local prompt = findPrompt(wanted)
+                if not prompt then
+                    warn("[MAS] onPrompt: no prompt with ClassId " .. wanted)
+                    return function() end
+                end
+                local stopped = false
+                local connection = prompt.Triggered:Connect(function(player)
+                    if stopped then
+                        return
+                    end
+                    local data = payload("prompt", player, { blockId = wanted, prompt = prompt.Name })
+                    if jsonMode then
+                        local text = jsonEncode(plain(data))
+                        if text then
+                            pcall(fn, text)
+                        end
+                    else
+                        data.promptInstance = prompt
+                        pcall(fn, data)
+                    end
+                end)
+                return function()
+                    if stopped then
+                        return
+                    end
+                    stopped = true
+                    pcall(function()
+                        connection:Disconnect()
+                    end)
+                end
+            end
+        end
+        installed.onTouch = listenTouch(false)
+        installed.onTouchJson = listenTouch(true)
+        installed.onPrompt = listenPrompt(false)
+        installed.onPromptJson = listenPrompt(true)
+    end
+
+    local installed = {
+        getVersion = getVersion,
+        isMAS = isMAS,
+        getJoinCode = getJoinCode,
+        getPlaceInfo = getPlaceInfo,
+        getPlaceInfoJson = function()
+            return jsonEncode(getPlaceInfo())
+        end,
+        getPlayers = getPlayers,
+        getPlayersJson = function()
+            return jsonEncode(getPlayers())
+        end,
+        getPresence = getPresence,
+        getPresenceJson = function()
+            return jsonEncode(getPresence())
+        end,
+        getRank = getRank,
+        getRankJson = getRankJson,
+        isRanked = isRanked,
+        isAdmin = isAdmin,
+        ExecuteCommand = ExecuteCommand,
+        MAS_StopClientReading = function()
+            return 0
+        end,
+    }
+    addEventApis(installed)
+
+    for name, fn in pairs(installed) do
+        env[name] = fn
+        _G[name] = fn
+    end
+    print("[MAS] API header installed: getVersion, getRank, getPlayers, getPresence, ExecuteCommand, onJoin/onChat/onTouch/onPrompt and more.")
+end
+]==]
+        if type(setclipboard) == "function" then
+            setclipboard(header)
+        else
+            print(header)
+        end
+    end)
     infoGroup("Globals", {
         { "MAS_CodeInterpreter_Unload()", "Unloads the whole interpreter: window, labels, wires, graph copies, hooks and connections. Destroy GUI and the window x button call this." },
         { "MAS_StopClientReading()", "Stops every generated logic graph script started in this session. It disconnects their events and listeners and returns how many it stopped.", "print(MAS_StopClientReading())" },
         { "MAS_LogicGraphStops", "Table of stop functions for the generated graph scripts. Each generated script also returns its own stop function." },
         { "MAS_Hud", "Build info overlay table: parent, layer, beacons, targets, buildId, near and far colours." },
         { "MAS_RichText", "Rich Text tab data: PRESETS, COLORS, FONTS and TAGS tables." },
-        { "MASCodeEditor", "Editor control table, always available. Fields: exec, run, refresh, setText, getText, select, focus, blur.", "MASCodeEditor.setText(\"print('hi')\")\nMASCodeEditor.run()" },
+        { "MASCodeEditor", "Editor control table, always available. Fields: exec, run, refresh, setText, getText, select, focus, blur, history, clearHistory. history() returns the saved Editor runs, newest first: time, mode, label, source.", "MASCodeEditor.setText(\"print('hi')\")\nMASCodeEditor.run()\nprint(#MASCodeEditor.history())" },
         { "LocalRequire(path)", "Loads a module from MAS_Code and returns it. \"./util\" resolves next to the running file, \"lib/util\" from the MAS_Code root. Results are cached. Installed while the interpreter is loaded.", "local util = LocalRequire(\"./util\")\nprint(util.foo())" },
         { "ExecuteCommand(command)", "Sends an HD Admin command through RequestCommand and adds ; when it is missing. Returns ok and a message. Works in Editor Run and Exec chunks when you have a rank.", "local ok, msg = ExecuteCommand(\"speed me 50\")\nprint(ok, msg)" },
     })
@@ -18575,6 +20755,9 @@ function NS.setupEditorTab()
         if editorInfoShown then
             caret.Visible = false
             caretShown = false
+            if EditorTab._currentLine then
+                EditorTab._currentLine.Visible = false
+            end
             pcall(function()
                 editor:ReleaseFocus()
             end)
@@ -18733,6 +20916,366 @@ function NS.setupEditorTab()
         updateSelection()
         completion.update()
     end
+    ----------------------------------------------------------------
+    -- Find and replace
+    -- A small overlay bar in the editor pane. It searches the active
+    -- buffer case-insensitively, selects each match and can replace
+    -- the current match or every match. The sidebar Find button and
+    -- Ctrl+F while typing open it; Escape closes it.
+    ----------------------------------------------------------------
+    EditorTab.findToggle = (function()
+        local UIS = game:GetService("UserInputService")
+        local bar = make("Frame", {
+            Name = "EditorFindBar",
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -8, 0, 6),
+            Size = UDim2.new(0, 360, 0, 62),
+            BackgroundColor3 = PANEL_SOFT,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 20,
+            Parent = editorPane,
+        })
+        rounded(bar, 6)
+        outline(bar, BORDER, 0.4)
+        local searchBox, searchWrap = makeTextInput(bar, "find text", CODE_FONT)
+        searchWrap.Position = UDim2.new(0, 6, 0, 5)
+        searchWrap.Size = UDim2.new(0, 150, 0, 22)
+        local replaceBox, replaceWrap = makeTextInput(bar, "replace with", CODE_FONT)
+        replaceWrap.Position = UDim2.new(0, 6, 0, 33)
+        replaceWrap.Size = UDim2.new(0, 204, 0, 22)
+        local matchCount = make("TextLabel", {
+            Text = "",
+            Font = CODE_FONT,
+            TextSize = 9,
+            TextColor3 = MUTED,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Position = UDim2.new(0, 160, 0, 5),
+            Size = UDim2.new(0, 52, 0, 22),
+            ZIndex = 2,
+            Parent = bar,
+        })
+        local function activeBuffer()
+            return activePath ~= nil and buffers[activePath] ~= nil
+        end
+        -- Cached match list: Prev/Next, Replace and the count label all ask
+        -- for the same query against the same text. The lowercased text is
+        -- kept until the buffer changes, so only a new query scans again.
+        local matchCacheText, matchCacheLower, matchCacheQuery, matchCacheList = nil, nil, nil, nil
+        local function matchesNow()
+            local query = string.lower(searchBox.Text or "")
+            if query == "" then
+                return {}
+            end
+            local text = editor.Text or ""
+            if matchCacheText ~= text then
+                matchCacheText = text
+                matchCacheLower = string.lower(text)
+                matchCacheQuery = nil
+                matchCacheList = nil
+            end
+            if matchCacheQuery == query and matchCacheList then
+                return matchCacheList
+            end
+            local lower = matchCacheLower
+            local list = {}
+            local from = 1
+            while true do
+                local s, e = string.find(lower, query, from, true)
+                if not s then
+                    break
+                end
+                list[#list + 1] = { s = s, e = e }
+                from = e + 1
+            end
+            matchCacheQuery = query
+            matchCacheList = list
+            return list
+        end
+        local function refreshCount()
+            if (searchBox.Text or "") == "" then
+                matchCount.Text = ""
+                return
+            end
+            local total = #matchesNow()
+            matchCount.Text = tostring(total)
+            matchCount.TextColor3 = total == 0 and ERROR_COLOR or MUTED
+        end
+        local function scrollToOffset(offset)
+            local row = lineIndex.locate(offset)
+            local paneHeight = editorScroll.AbsoluteSize.Y or 0
+            local canvasHeight = editorScroll.CanvasSize.Y.Offset or 0
+            local maxY = math.max(0, canvasHeight - paneHeight)
+            local y = math.clamp(row * LINE_HEIGHT - 60, 0, maxY)
+            if editorScroll.CanvasPosition.Y ~= y then
+                editorScroll.CanvasPosition = Vector2.new(0, y)
+            end
+        end
+        local function selectMatch(match, index, total)
+            pcall(function()
+                editor:CaptureFocus()
+            end)
+            editor.SelectionStart = match.s
+            editor.CursorPosition = match.e + 1
+            lastSelection = match.s
+            lastCursor = match.e + 1
+            scrollToOffset(match.s)
+            matchCount.Text = tostring(index) .. "/" .. tostring(total)
+            matchCount.TextColor3 = MUTED
+            updateChrome()
+            task.defer(function()
+                if not unloaded then
+                    updateChrome()
+                    updateSelection()
+                end
+            end)
+        end
+        local function findStep(direction)
+            if not activeBuffer() then
+                setStatus("Open a file first.", true)
+                return
+            end
+            local query = searchBox.Text or ""
+            if query == "" then
+                setStatus("Type something to find.", true)
+                return
+            end
+            local list = matchesNow()
+            if #list == 0 then
+                matchCount.Text = "0"
+                matchCount.TextColor3 = ERROR_COLOR
+                setStatus("No matches for: " .. query, true)
+                return
+            end
+            local live = editor.CursorPosition or -1
+            local anchor = live >= 1 and live or lastCursor
+            local chosenIndex = nil
+            if direction < 0 then
+                for index = #list, 1, -1 do
+                    if list[index].e < anchor then
+                        chosenIndex = index
+                        break
+                    end
+                end
+                if not chosenIndex then
+                    chosenIndex = #list
+                end
+            else
+                for index = 1, #list do
+                    if list[index].s >= anchor then
+                        chosenIndex = index
+                        break
+                    end
+                end
+                if not chosenIndex then
+                    chosenIndex = 1
+                end
+            end
+            selectMatch(list[chosenIndex], chosenIndex, #list)
+        end
+        local function replaceNext()
+            if not activeBuffer() then
+                setStatus("Open a file first.", true)
+                return
+            end
+            local query = searchBox.Text or ""
+            if query == "" then
+                setStatus("Type something to find.", true)
+                return
+            end
+            local replacement = replaceBox.Text or ""
+            local text = editor.Text or ""
+            local list = matchesNow()
+            if #list == 0 then
+                matchCount.Text = "0"
+                matchCount.TextColor3 = ERROR_COLOR
+                setStatus("No matches for: " .. query, true)
+                return
+            end
+            local match = nil
+            local selStart = editor.SelectionStart or -1
+            local selEnd = editor.CursorPosition or -1
+            if selStart >= 1 and selEnd >= 1 and selStart ~= selEnd then
+                local a, b = math.min(selStart, selEnd), math.max(selStart, selEnd)
+                if string.lower(string.sub(text, a, b - 1)) == string.lower(query) then
+                    match = { s = a, e = b - 1 }
+                end
+            end
+            if not match then
+                local live = editor.CursorPosition or -1
+                local anchor = live >= 1 and live or lastCursor
+                local chosenIndex = nil
+                for index = 1, #list do
+                    if list[index].s >= anchor then
+                        chosenIndex = index
+                        break
+                    end
+                end
+                if not chosenIndex then
+                    chosenIndex = 1
+                end
+                match = list[chosenIndex]
+            end
+            local newText = string.sub(text, 1, match.s - 1) .. replacement .. string.sub(text, match.e + 1)
+            editor.Text = newText
+            local newCursor = match.s + #replacement
+            pcall(function()
+                editor:CaptureFocus()
+            end)
+            editor.CursorPosition = newCursor
+            editor.SelectionStart = newCursor
+            lastCursor = newCursor
+            lastSelection = newCursor
+            updateChrome()
+            refreshCount()
+            setStatus("Replaced 1 match.")
+        end
+        local function replaceAll()
+            if not activeBuffer() then
+                setStatus("Open a file first.", true)
+                return
+            end
+            local query = searchBox.Text or ""
+            if query == "" then
+                setStatus("Type something to find.", true)
+                return
+            end
+            local replacement = replaceBox.Text or ""
+            local text = editor.Text or ""
+            local lower = string.lower(text)
+            local lowerQuery = string.lower(query)
+            local pieces = {}
+            local from = 1
+            local pos = 1
+            local count = 0
+            while true do
+                local s, e = string.find(lower, lowerQuery, from, true)
+                if not s then
+                    break
+                end
+                pieces[#pieces + 1] = string.sub(text, pos, s - 1)
+                pieces[#pieces + 1] = replacement
+                count = count + 1
+                pos = e + 1
+                from = e + 1
+            end
+            if count == 0 then
+                matchCount.Text = "0"
+                matchCount.TextColor3 = ERROR_COLOR
+                setStatus("No matches for: " .. query, true)
+                return
+            end
+            pieces[#pieces + 1] = string.sub(text, pos)
+            local newText = table.concat(pieces)
+            editor.Text = newText
+            local newCursor = #newText + 1
+            pcall(function()
+                editor:CaptureFocus()
+            end)
+            editor.CursorPosition = newCursor
+            editor.SelectionStart = newCursor
+            lastCursor = newCursor
+            lastSelection = newCursor
+            updateChrome()
+            refreshCount()
+            setStatus("Replaced " .. tostring(count) .. (count == 1 and " match." or " matches."))
+        end
+        local function setOpen(open)
+            if open then
+                if editorInfoShown and showEditorInfo then
+                    showEditorInfo(false)
+                end
+                if not bar.Visible then
+                    bar.Visible = true
+                    if activeBuffer() then
+                        local selS = editor.SelectionStart or -1
+                        local selC = editor.CursorPosition or -1
+                        if selS >= 1 and selC >= 1 and selS ~= selC then
+                            local a, b = math.min(selS, selC), math.max(selS, selC)
+                            local selected = string.sub(editor.Text or "", a, b - 1)
+                            if #selected > 0 and #selected <= 120 and not selected:find("\n", 1, true) then
+                                searchBox.Text = selected
+                            end
+                        end
+                    end
+                    refreshCount()
+                end
+                task.defer(function()
+                    if bar.Visible and not unloaded then
+                        pcall(function()
+                            searchBox:CaptureFocus()
+                            searchBox.CursorPosition = #(searchBox.Text or "") + 1
+                        end)
+                    end
+                end)
+            elseif bar.Visible then
+                bar.Visible = false
+                pcall(function()
+                    editor:CaptureFocus()
+                end)
+                updateChrome()
+            end
+        end
+        local prevButton = makeButton(bar, "Prev", function() findStep(-1) end)
+        prevButton.Position = UDim2.new(0, 214, 0, 5)
+        prevButton.Size = UDim2.new(0, 44, 0, 22)
+        local nextButton = makeButton(bar, "Next", function() findStep(1) end)
+        nextButton.Position = UDim2.new(0, 260, 0, 5)
+        nextButton.Size = UDim2.new(0, 44, 0, 22)
+        local closeButton = makeButton(bar, "×", function() setOpen(false) end)
+        closeButton.Position = UDim2.new(0, 306, 0, 5)
+        closeButton.Size = UDim2.new(0, 48, 0, 22)
+        local replaceButton = makeButton(bar, "Replace", function() replaceNext() end)
+        replaceButton.Position = UDim2.new(0, 214, 0, 33)
+        replaceButton.Size = UDim2.new(0, 62, 0, 22)
+        local replaceAllButton = makeButton(bar, "Replace All", function() replaceAll() end, true)
+        replaceAllButton.Position = UDim2.new(0, 280, 0, 33)
+        replaceAllButton.Size = UDim2.new(0, 74, 0, 22)
+        track(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            refreshCount()
+        end))
+        track(searchBox.FocusLost:Connect(function(enter)
+            if enter then
+                findStep(1)
+            end
+        end))
+        track(replaceBox.FocusLost:Connect(function(enter)
+            if enter then
+                replaceNext()
+            end
+        end))
+        track(editor:GetPropertyChangedSignal("Text"):Connect(function()
+            if bar.Visible then
+                refreshCount()
+            end
+        end))
+        track(UIS.InputBegan:Connect(function(input)
+            local key = input.KeyCode
+            if key == Enum.KeyCode.F and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
+                local editorFocused = false
+                pcall(function()
+                    editorFocused = editor:IsFocused()
+                end)
+                if editorFocused or bar.Visible then
+                    setOpen(true)
+                end
+            elseif key == Enum.KeyCode.Escape and bar.Visible then
+                local searchFocused, replaceFocused = false, false
+                pcall(function()
+                    searchFocused = searchBox:IsFocused()
+                    replaceFocused = replaceBox:IsFocused()
+                end)
+                if searchFocused or replaceFocused then
+                    setOpen(false)
+                end
+            end
+        end))
+        return function()
+            setOpen(not bar.Visible)
+        end
+    end)()
+
     showBuffer = function(path)
         completion.disarm()
         local buffer = buffers[path]
@@ -18830,6 +21373,9 @@ function NS.setupEditorTab()
         refreshFileList()
         updateChrome()
         setStatus("Closed " .. NS.editorPathBase(path))
+        if NS.editorDraftQueue then
+            NS.editorDraftQueue()
+        end
     end
     openFile = function(path)
         path = NS.editorNormalizePath(path)
@@ -18931,6 +21477,9 @@ function NS.setupEditorTab()
         refreshFileList()
         updateChrome()
         setStatus("Saved " .. activePath)
+        if NS.editorDraftQueue then
+            NS.editorDraftQueue()
+        end
     end
     saveAs = function()
         local buffer = activePath and buffers[activePath] or nil
@@ -18968,6 +21517,9 @@ function NS.setupEditorTab()
         refreshFileList()
         updateChrome()
         setStatus("Saved " .. target)
+        if NS.editorDraftQueue then
+            NS.editorDraftQueue()
+        end
     end
     newBuffer = function(useName)
         local raw = useName and trim(nameBox.Text) or ""
@@ -20149,6 +22701,7 @@ function NS.setupEditorTab()
             setStatus("Compile error: " .. tostring(compileError), true)
             return
         end
+        NS.editorHistory.add("exec", activePath or "untitled.luau", snippet)
         setStatus("Executing " .. how .. " (" .. tostring(#snippet) .. " chars)...")
         consolePush("run", "> exec " .. how .. " (" .. tostring(#snippet) .. " chars)")
         task.spawn(function()
@@ -20191,6 +22744,7 @@ function NS.setupEditorTab()
             setStatus("Compile error: " .. tostring(err), true)
             return
         end
+        NS.editorHistory.add("run", label, source)
         setStatus("Running " .. NS.editorPathBase(label) .. "...")
         consolePush("run", "> run " .. NS.editorPathBase(label))
         task.spawn(function()
@@ -20246,6 +22800,21 @@ function NS.setupEditorTab()
                 pcall(function()
                     editor:ReleaseFocus()
                 end)
+            end,
+            history = function()
+                local list = {}
+                for _, item in ipairs(NS.editorHistory.load()) do
+                    list[#list + 1] = {
+                        time = item.time,
+                        mode = item.mode,
+                        label = item.label,
+                        source = item.source,
+                    }
+                end
+                return list
+            end,
+            clearHistory = function()
+                NS.editorHistory.clear()
             end,
         }
         getgenv().MASCodeEditor = editorHook
@@ -20396,6 +22965,9 @@ function NS.setupEditorTab()
                 refreshFileList()
             end
         end
+        if NS.editorDraftQueue then
+            NS.editorDraftQueue()
+        end
         updateEditorLayout(true)
         updateChrome()
         scheduleHighlight(false)
@@ -20445,10 +23017,133 @@ function NS.setupEditorTab()
     if EditorTab._page then
         track(EditorTab._page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitEditorPanel))
     end
+    ----------------------------------------------------------------
+    -- Editor drafts: unsaved buffers survive a re-execute. Dirty buffers
+    -- are written to MAS_Code/editor-drafts.json 1.5 s after a change and
+    -- reopened the next time the script runs. Settings -> Editor drafts
+    -- turns it off.
+    ----------------------------------------------------------------
+    ;(function()
+        local DRAFT_FILE = EDITOR_ROOT .. "/editor-drafts.json"
+        local pending = false
+        local function collect()
+            if type(activePath) == "string" and buffers[activePath] and not loadingEditor then
+                buffers[activePath].text = editor.Text or ""
+                buffers[activePath].cursor = editor.CursorPosition or 1
+                buffers[activePath].dirty = (not buffers[activePath].exists)
+                    or (buffers[activePath].text ~= (buffers[activePath].savedText or ""))
+            end
+            local list = {}
+            for _, path in ipairs(bufferOrder) do
+                local buffer = buffers[path]
+                if buffer and buffer.dirty and #(buffer.text or "") <= MAX_EDITOR_CHARS then
+                    list[#list + 1] = {
+                        path = path,
+                        text = buffer.text or "",
+                        savedText = buffer.savedText or "",
+                        cursor = buffer.cursor or 1,
+                        exists = buffer.exists == true,
+                    }
+                end
+            end
+            return list
+        end
+        local function discardFile()
+            pending = false
+            if type(delfile) == "function" then
+                pcall(delfile, DRAFT_FILE)
+            end
+        end
+        local function save()
+            pending = false
+            if unloaded or type(writefile) ~= "function" then
+                return
+            end
+            local okWrite, errWrite = pcall(function()
+                local list = collect()
+                if #list == 0 then
+                    discardFile()
+                    return
+                end
+                ensureFolder(EDITOR_ROOT)
+                writefile(DRAFT_FILE, HttpService:JSONEncode({ buffers = list }))
+            end)
+            if not okWrite and type(realWarn) == "function" then
+                -- A draft write must never break typing.
+                pcall(realWarn, "[drafts] save failed: " .. tostring(errWrite))
+            end
+        end
+        function NS.editorDraftQueue()
+            if pending or unloaded or settings.editorAutosave == false then
+                return
+            end
+            pending = true
+            task.delay(1.5, save)
+        end
+        function NS.editorDraftSaveNow()
+            if unloaded or settings.editorAutosave == false then
+                return
+            end
+            save()
+        end
+        function NS.editorDraftDiscard()
+            discardFile()
+        end
+        function NS.editorDraftRestore()
+            if settings.editorAutosave == false or type(readfile) ~= "function" then
+                return false
+            end
+            local okRead, raw = pcall(readfile, DRAFT_FILE)
+            if not okRead or type(raw) ~= "string" or raw == "" then
+                return false
+            end
+            local decodedOk, data = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if not decodedOk or type(data) ~= "table" or type(data.buffers) ~= "table" then
+                return false
+            end
+            local restored = 0
+            for _, item in ipairs(data.buffers) do
+                if type(item) == "table" and type(item.path) == "string" and type(item.text) == "string" then
+                    local path = NS.editorNormalizePath(item.path)
+                    if path ~= "" and #item.text <= MAX_EDITOR_CHARS and not buffers[path] then
+                        buffers[path] = {
+                            text = item.text,
+                            savedText = type(item.savedText) == "string" and item.savedText or "",
+                            exists = item.exists == true,
+                            dirty = true,
+                            cursor = math.clamp(tonumber(item.cursor) or 1, 1, #item.text + 1),
+                        }
+                        table.insert(bufferOrder, path)
+                        restored = restored + 1
+                    end
+                end
+            end
+            if restored == 0 then
+                return false
+            end
+            local firstPath = bufferOrder[#bufferOrder]
+            if firstPath then
+                showBuffer(firstPath)
+            end
+            setStatus("Restored " .. tostring(restored) .. (restored == 1 and " draft buffer." or " draft buffers."))
+            return true
+        end
+        function NS.editorDraftStart()
+            local restored = false
+            local okRestore = pcall(function()
+                restored = NS.editorDraftRestore()
+            end)
+            if not (okRestore and restored) then
+                newBuffer(false)
+            end
+        end
+    end)()
     local rootOk, rootErr = ensureFolder(EDITOR_ROOT)
     refreshFileList()
     refreshTabs()
-    newBuffer(false)
+    NS.editorDraftStart()
     scheduleHighlight(true)
     if not rootOk then
         setStatus("Could not create " .. EDITOR_ROOT .. ": " .. tostring(rootErr), true)
@@ -20512,6 +23207,9 @@ function NS.setupEditorTab()
         paint(crumb, "PanelBg")
         if breadcrumbFile then
             breadcrumbFile.TextColor3 = EditorTheme.Muted
+        end
+        if gutter then
+            gutter.TextColor3 = EditorTheme.LineNumber
         end
         if richPreview then
             richPreview.TextColor3 = EditorTheme.Text
@@ -20685,7 +23383,23 @@ function NS.setupServerTab()
     local rankLine = ServerTab:CreateLabel("Waiting for the first read...")
     local commandStatus = ServerTab:CreateLabel("Command box: type a command and press Enter, or press Send command. Nothing is sent when you have no rank here; HD Admin still checks each command's rank.")
     local commandBox
+    local commandHistory = {}
+    local historyIndex = 0
+    local function rememberCommand(text)
+        local clean = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if clean == "" then
+            return
+        end
+        if commandHistory[#commandHistory] ~= clean then
+            commandHistory[#commandHistory + 1] = clean
+            if #commandHistory > 30 then
+                table.remove(commandHistory, 1)
+            end
+        end
+        historyIndex = #commandHistory + 1
+    end
     local function sendCommand(text)
+        rememberCommand(text)
         local ok, message = NS.sendServerCommand(text)
         commandStatus:Set(message)
         if ok and commandBox then
@@ -20706,6 +23420,27 @@ function NS.setupServerTab()
             if enterPressed then
                 sendCommand(commandInput.Text)
             end
+        end)
+        -- Up and Down walk the commands sent in this session.
+        commandInput.InputBegan:Connect(function(input)
+            local step = nil
+            if input.KeyCode == Enum.KeyCode.Up then
+                step = -1
+            elseif input.KeyCode == Enum.KeyCode.Down then
+                step = 1
+            end
+            if not step or #commandHistory == 0 then
+                return
+            end
+            if historyIndex < 1 or historyIndex > #commandHistory then
+                historyIndex = #commandHistory + 1
+            end
+            historyIndex = math.clamp(historyIndex + step, 1, #commandHistory + 1)
+            local text = historyIndex <= #commandHistory and commandHistory[historyIndex] or ""
+            commandBox:Set(text)
+            pcall(function()
+                commandInput.CursorPosition = #text + 1
+            end)
         end)
     end
     ServerTab:CreateButton({ Name = "Send command", Callback = function()
@@ -20770,6 +23505,401 @@ function NS.setupServerTab()
     ServerTab:CreateLabel("The Command box checks your rank from RetrieveServerRanks and does not send when you have no rank here. A ranked player's command goes through HD Admin's RequestCommand; the server still checks the command's own rank and returns quietly when it refuses, so success is not confirmed here.")
 end
 NS.setupServerTab()
+-- ==========================================================================
+-- Snippets tab: save small Luau scripts or HD Admin commands, open them in
+-- the Editor, and reopen recent Editor runs. Snippets live in
+-- MAS_Code/editor-snippets.json, run history in MAS_Code/editor-history.json.
+-- ==========================================================================
+function NS.setupSnippetsTab()
+    if not SnippetsTab or not SnippetsTab._page then
+        return
+    end
+    SnippetsTab:CreateLabel("Snippets: save small Luau scripts or HD Admin commands, open them in the Editor, or copy them to the clipboard.")
+    local status = SnippetsTab:CreateLabel("Snippets are stored in MAS_Code/editor-snippets.json. Type \\n in the code box for a line break.")
+    local nameBox = SnippetsTab:CreateTextbox({
+        Name = "Snippet name",
+        Placeholder = "speed",
+        MinWidth = 120,
+        MaxWidth = 300,
+    })
+    local codeBox = SnippetsTab:CreateTextbox({
+        Name = "Snippet code",
+        Placeholder = "ExecuteCommand('speed me 50')",
+        MinWidth = 140,
+        MaxWidth = 320,
+    })
+    local selectedName = nil
+    local list = SnippetsTab:CreateDropdown({
+        Name = "Saved snippets",
+        Options = {},
+        Callback = function(value)
+            selectedName = value
+        end,
+    })
+    local function trimText(text)
+        return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    local function refreshList(keep)
+        local options = {}
+        for _, item in ipairs(NS.snippets.load()) do
+            options[#options + 1] = item.name
+        end
+        list:Refresh(options)
+        local found = false
+        if type(keep) == "string" then
+            for _, option in ipairs(options) do
+                if option == keep then
+                    found = true
+                    break
+                end
+            end
+        end
+        if found then
+            list:Set(keep)
+            selectedName = keep
+        else
+            selectedName = nil
+        end
+    end
+    refreshList()
+    local function chosenName()
+        local name = selectedName or list:Get()
+        if type(name) ~= "string" or name == "" then
+            status:Set("Pick a saved snippet from the Saved snippets list first.")
+            return nil
+        end
+        return name
+    end
+    local function openSource(title, source)
+        if type(editorOpenText) ~= "function" then
+            status:Set("The Editor is not ready.")
+            return false
+        end
+        local ok, opened, openErr = pcall(editorOpenText, title, source)
+        if not ok then
+            status:Set("Could not open in Editor: " .. tostring(opened))
+            return false
+        end
+        if not opened then
+            status:Set("Could not open in Editor: " .. tostring(openErr or "unknown error"))
+            return false
+        end
+        return true
+    end
+    SnippetsTab:CreateButton({ Name = "Save snippet", Callback = function()
+        local name = trimText(nameBox:Get()):gsub("[%c]", " ")
+        if #name > 60 then
+            name = string.sub(name, 1, 60)
+        end
+        local code = tostring(codeBox:Get() or ""):gsub("\\n", "\n")
+        if name == "" then
+            status:Set("Type a snippet name first.")
+            return
+        end
+        if code:find("%S") == nil then
+            status:Set("Type the snippet code first.")
+            return
+        end
+        if #code > 60000 then
+            status:Set("Snippet is too long (60000 characters or fewer).")
+            return
+        end
+        NS.snippets.put(name, code)
+        refreshList(name)
+        nameBox:Set("")
+        status:Set("Saved snippet '" .. name .. "' (" .. tostring(#code) .. " chars).")
+    end })
+    SnippetsTab:CreateButton({ Name = "Open snippet in Editor", Callback = function()
+        local name = chosenName()
+        if not name then return end
+        local item = NS.snippets.find(name)
+        if not item then
+            status:Set("That snippet no longer exists.")
+            return
+        end
+        if openSource(name .. ".luau", item.code) then
+            status:Set("Opened snippet '" .. name .. "' in the Editor.")
+        end
+    end })
+    SnippetsTab:CreateButton({ Name = "Run snippet in Editor", Callback = function()
+        local name = chosenName()
+        if not name then return end
+        local item = NS.snippets.find(name)
+        if not item then
+            status:Set("That snippet no longer exists.")
+            return
+        end
+        if not openSource(name .. ".luau", item.code) then
+            return
+        end
+        status:Set("Opened snippet '" .. name .. "' and started Run.")
+        task.delay(0.3, function()
+            local env = type(getgenv) == "function" and getgenv() or nil
+            local editor = type(env) == "table" and env.MASCodeEditor or nil
+            if editor and type(editor.run) == "function" then
+                pcall(editor.run)
+            end
+        end)
+    end })
+    SnippetsTab:CreateButton({ Name = "Copy snippet code", Callback = function()
+        local name = chosenName()
+        if not name then return end
+        local item = NS.snippets.find(name)
+        if not item then
+            status:Set("That snippet no longer exists.")
+            return
+        end
+        if type(setclipboard) == "function" then
+            local ok = pcall(setclipboard, item.code)
+            status:Set(ok and ("Copied '" .. name .. "' to the clipboard.") or "setclipboard failed.")
+        else
+            print(item.code)
+            status:Set("setclipboard is unavailable; the code was printed to the console.")
+        end
+    end })
+    SnippetsTab:CreateButton({ Name = "Delete snippet", Callback = function()
+        local name = chosenName()
+        if not name then return end
+        if NS.snippets.remove(name) then
+            refreshList()
+            status:Set("Deleted snippet '" .. name .. "'.")
+        else
+            status:Set("That snippet no longer exists.")
+        end
+    end })
+    SnippetsTab:CreateLabel("Recent Editor runs (newest first). Run and Exec add the code they ran; the last 10 are listed here.")
+    local runMap = {}
+    local selectedRun = nil
+    local runList = SnippetsTab:CreateDropdown({
+        Name = "Recent runs",
+        Options = {},
+        Callback = function(value)
+            selectedRun = value
+        end,
+    })
+    local function refreshRuns()
+        runMap = {}
+        local options = {}
+        for index, item in ipairs(NS.editorHistory.load()) do
+            if index > 10 then
+                break
+            end
+            local text = "#" .. tostring(index) .. "  " .. tostring(os.date("%H:%M", item.time)) .. "  "
+                .. item.mode .. "  " .. NS.editorPathBase(item.label) .. "  (" .. tostring(#item.source) .. " chars)"
+            runMap[text] = item
+            options[#options + 1] = text
+        end
+        runList:Refresh(options)
+        selectedRun = nil
+    end
+    refreshRuns()
+    SnippetsTab:CreateButton({ Name = "Open selected run in Editor", Callback = function()
+        local key = selectedRun or runList:Get()
+        local item = type(key) == "string" and runMap[key] or nil
+        if not item then
+            status:Set("Pick a run from the Recent runs list first.")
+            return
+        end
+        local fileName = NS.editorPathBase(item.label)
+        if not fileName:match("%.[%w]+$") then
+            fileName = fileName .. ".luau"
+        end
+        if openSource(fileName, item.source) then
+            status:Set("Opened " .. fileName .. " in the Editor.")
+        end
+    end })
+    SnippetsTab:CreateButton({ Name = "Clear run history", Callback = function()
+        NS.editorHistory.clear()
+        refreshRuns()
+        status:Set("Run history cleared.")
+    end })
+end
+NS.setupSnippetsTab()
+-- ==========================================================================
+-- Chat tab: reads every player's chat in this server, sends a message from
+-- the Message box and keeps the last 200 lines for copying.
+-- ==========================================================================
+function NS.setupChatTab()
+    if not ChatTab or not ChatTab._page then
+        return
+    end
+    local MAX_LINES = 200
+    local MAX_SHOWN = 12
+    -- Ring buffer: appending is O(1) and never shifts the array. Slots are
+    -- reused in place, oldest first, so the log stays at MAX_LINES.
+    local messages = {}
+    local messageStart = 0
+    local messageCount = 0
+    local paused = false
+    local function messageAt(offset)
+        return messages[(messageStart + offset) % MAX_LINES + 1]
+    end
+    ChatTab:CreateLabel("Chat: every player's chat in this server, newest last. Type a message and press Enter (or Send message) to chat as yourself.")
+    local status = ChatTab:CreateLabel("Waiting for chat messages...")
+    local logLabel = ChatTab:CreateLabel("No chat messages yet.")
+    local messageBox = ChatTab:CreateTextbox({
+        Name = "Message",
+        Placeholder = "gg",
+        MinWidth = 140,
+        MaxWidth = 320,
+    })
+    local function formatLine(item)
+        return string.format("[%s] %s: %s", os.date("%H:%M:%S", item.time), item.name, item.text)
+    end
+    local function render()
+        if messageCount == 0 then
+            logLabel:Set("No chat messages yet.")
+            return
+        end
+        local first = math.max(0, messageCount - MAX_SHOWN)
+        local rows = {}
+        if first > 0 then
+            rows[1] = "... " .. tostring(first) .. " older lines (Copy chat log copies all " .. tostring(messageCount) .. ")"
+        end
+        for offset = first, messageCount - 1 do
+            rows[#rows + 1] = formatLine(messageAt(offset))
+        end
+        logLabel:Set(table.concat(rows, "\n"))
+    end
+    local function addMessage(speaker, text)
+        local clean = tostring(text or ""):gsub("[%c]", " "):gsub("^%s+", ""):gsub("%s+$", "")
+        if clean == "" then
+            return
+        end
+        if messageCount < MAX_LINES then
+            messageCount = messageCount + 1
+        else
+            messageStart = (messageStart + 1) % MAX_LINES
+        end
+        messages[(messageStart + messageCount - 1) % MAX_LINES + 1] = {
+            time = os.time(),
+            name = speaker,
+            text = clean,
+        }
+        if not paused then
+            render()
+        end
+        status:Set("Messages: " .. tostring(messageCount) .. ". Newest: " .. speaker .. ": " .. clean)
+    end
+    -- Player.Chatted fires for the local player and for other players on the
+    -- client, and works with both the legacy chat and TextChatService.
+    local PlayersService = game:GetService("Players")
+    local function hookPlayer(player)
+        track(player.Chatted:Connect(function(message)
+            local label = player == PlayersService.LocalPlayer
+                and (player.DisplayName .. " (you)")
+                or (player.DisplayName .. " (" .. player.Name .. ")")
+            addMessage(label, message)
+        end))
+    end
+    local okHooks = pcall(function()
+        track(PlayersService.PlayerAdded:Connect(hookPlayer))
+        for _, player in ipairs(PlayersService:GetPlayers()) do
+            hookPlayer(player)
+        end
+    end)
+    if not okHooks then
+        status:Set("Could not listen to chat in this game.")
+    end
+    local function sendChat(raw)
+        local text = string.gsub(tostring(raw or ""), "^%s+", ""):gsub("%s+$", "")
+        if text == "" then
+            status:Set("Type a message first.")
+            return false
+        end
+        if #text > 200 then
+            text = string.sub(text, 1, 200)
+        end
+        local okSend, sent, sendErr = pcall(function()
+            local TextChatService = game:GetService("TextChatService")
+            if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+                local channels = TextChatService:FindFirstChild("TextChannels")
+                local channel = channels and channels:FindFirstChild("RBXGeneral")
+                if channel and not channel:IsA("TextChannel") then
+                    channel = nil
+                end
+                if not channel and channels then
+                    for _, child in ipairs(channels:GetChildren()) do
+                        if child:IsA("TextChannel") then
+                            channel = child
+                            break
+                        end
+                    end
+                end
+                if not channel then
+                    return false, "no TextChannel found"
+                end
+                channel:SendAsync(text)
+                return true
+            end
+            local events = game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents")
+            local say = events and events:FindFirstChild("SayMessageRequest")
+            if not say then
+                return false, "legacy chat remote not found"
+            end
+            say:FireServer(text, "All")
+            return true
+        end)
+        if not okSend then
+            status:Set("Send failed: " .. tostring(sent))
+            return false
+        end
+        if not sent then
+            status:Set("Send failed: " .. tostring(sendErr))
+            return false
+        end
+        status:Set("Sent: " .. text)
+        return true
+    end
+    local messageInput = messageBox.Instance:FindFirstChildWhichIsA("TextBox", true)
+    if messageInput then
+        messageInput.FocusLost:Connect(function(enterPressed)
+            if enterPressed and sendChat(messageInput.Text) then
+                messageBox:Set("")
+            end
+        end)
+    end
+    ChatTab:CreateButton({ Name = "Send message", Callback = function()
+        if sendChat(messageBox:Get()) then
+            messageBox:Set("")
+        end
+    end })
+    ChatTab:CreateButton({ Name = "Send gg", Callback = function() sendChat("gg") end })
+    ChatTab:CreateButton({ Name = "Send ez", Callback = function() sendChat("ez") end })
+    ChatTab:CreateButton({ Name = "Send nice", Callback = function() sendChat("nice") end })
+    ChatTab:CreateToggle({ Name = "Freeze chat log", Default = false, Callback = function(value)
+        paused = value == true
+        if not paused then
+            render()
+        end
+    end })
+    ChatTab:CreateButton({ Name = "Copy chat log", Callback = function()
+        if messageCount == 0 then
+            status:Set("Nothing to copy yet.")
+            return
+        end
+        local rows = {}
+        for offset = 0, messageCount - 1 do
+            rows[#rows + 1] = formatLine(messageAt(offset))
+        end
+        local text = table.concat(rows, "\n")
+        if type(setclipboard) == "function" then
+            local ok = pcall(setclipboard, text)
+            status:Set(ok and ("Copied " .. tostring(messageCount) .. " chat lines to the clipboard.") or "setclipboard failed.")
+        else
+            print(text)
+            status:Set("setclipboard is unavailable; the log was printed to the console.")
+        end
+    end })
+    ChatTab:CreateButton({ Name = "Clear chat log", Callback = function()
+        table.clear(messages)
+        messageStart = 0
+        messageCount = 0
+        render()
+        status:Set("Chat log cleared.")
+    end })
+end
+NS.setupChatTab()
 -- ==========================================================================
 -- Players tab: everyone in this server, with HD Admin rank, account age,
 -- live distance and health, plus Teleport and Copy info. Ranks come from
@@ -21356,6 +24486,7 @@ function NS.setupCrashTab()
         end,
     })
     local crashRunning = false
+    local confirmUntil = 0
     local button
     local function refresh()
         local allowed, reason = NS.hasBuildAccess()
@@ -21382,6 +24513,12 @@ function NS.setupCrashTab()
             refresh()
             return
         end
+        if os.clock() > confirmUntil then
+            confirmUntil = os.clock() + 5
+            status:Set("Press the button again within 5 seconds to confirm the crash run.")
+            return
+        end
+        confirmUntil = 0
         local rate = tonumber(rateBox:Get())
         if not rate or rate ~= rate or rate <= 0 then
             status:Set("Parts per second must be a positive number, for example 200.")
@@ -21396,6 +24533,7 @@ function NS.setupCrashTab()
         if ok then
             status:Set(("Done: %d parts, each sized 2048x2048x2048."):format(target))
         else
+            NS.lastError = tostring(err)
             status:Set("Stopped: " .. tostring(err))
         end
     end })
@@ -22149,6 +25287,18 @@ end
 	})
 	updateLogTabs:Select("v" .. SCRIPT_VERSION)
     UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
+    UpdateTab:CreateLabel("v9 - MCP")
+    UpdateTab:CreateLabel("- New MCP server (mcp-server.js): a local MCP server on a user-defined localhost port (default 16385) exposes the MAS APIs as MCP tools: getVersion, isMAS, getJoinCode, getPlaceInfo, getPlayers, getPresence, getRank, isRanked, isAdmin, ExecuteCommand, MAS_StopClientReading, LocalRequire, the MASCodeEditor controls and raw Luau eval. Run it with node mcp-server.js --port <port>.")
+    UpdateTab:CreateLabel("- The script sets the MCP bridge up itself when executed: Settings -> MCP bridge has an on/off toggle (on by default) and a port box (default 16385). The script polls http://127.0.0.1:<port>/client/poll with the executor request function, runs queued Luau calls with the MAS globals and posts results back; the Settings tab shows the live bridge status. roblox-executor-mcp on localhost:16384 remains the fallback when no script client is connected.")
+    UpdateTab:CreateLabel("- Editor line pitch: the row height is now measured with TextService (one line vs two lines) so the selection bands, caret and current-line band match the painted glyphs even when the editor page was hidden at startup. The old hidden TextLabel probe could return 0 and leave the bands on the 15 px code size, which put the selection highlight above the text.")
+    UpdateTab:CreateLabel("- Editor Info tab: the Copy MAS API definitions button now copies a full standalone Luau header (mas-api-header.lua, embedded in the script). Paste it on any executor to install the MAS APIs as globals: getVersion, isMAS, getJoinCode, getPlaceInfo/Json, getPlayers/Json, getPresence/Json, getRank/Json, isRanked, isAdmin, ExecuteCommand, MAS_StopClientReading, and the event hooks onJoin/onLeave/onSpawn/onDeath/onChat/onTouch/onPrompt plus their Json twins. It needs no GUI and no interpreter: data comes from the HD Admin remotes and the ntfy presence relay directly.")
+    UpdateTab:CreateLabel("- New MCP tab: its own page for the bridge. It has the on/off toggle, the public relay toggle and New relay room key button, the port box, the live bridge status, MCP endpoint, relay URL and client id, a Refresh server status button that reads GET /health, Copy server command, Copy client config (MCP Streamable HTTP JSON), Copy stdio client config, and a log of the last 12 tool calls this script answered with OK or ERR and a short snippet.\n- Zero-install MCP relay: relay/worker.js runs on Freebuff Sites (Cloudflare Worker + D1) at https://mas-mcp-relay-26elnb.freebuff.site/r/<room>/mcp. The script makes its own random room key on first run, connects out to the relay with the executor request function, and an MCP client points at the room MCP URL. The relay serves the 21 MAS tools (mas_get_version, mas_code_eval, mas_editor_*, ...). Nothing runs on the PC. mcp-server.js stays as the local fallback and now has --stdio plus a fixed roblox-executor-mcp response decoder.")
+    UpdateTab:CreateLabel("- New Snippets tab: save named Luau scripts or HD Admin commands to MAS_Code/editor-snippets.json, open one in the Editor, run it, copy it or delete it. The tab also lists the last 10 Editor runs and can reopen a run in the Editor.")
+    UpdateTab:CreateLabel("- Editor drafts: unsaved Editor buffers are written to MAS_Code/editor-drafts.json 1.5 seconds after a change and reopened the next time the script runs. Settings -> Editor drafts -> Keep Editor drafts between runs turns it off.")
+    UpdateTab:CreateLabel("- Editor run history: Run and Exec save the code they ran (time, mode, file and length) to MAS_Code/editor-history.json, newest first, up to 25 entries. MASCodeEditor.history() returns the list and MASCodeEditor.clearHistory() empties it.")
+    UpdateTab:CreateLabel("- Server tab command history: press Up or Down in the Command box to recall commands sent in this session, up to 30.")
+    UpdateTab:CreateLabel("- New Chat tab: shows every player's chat in this server, newest last, and keeps the last 200 lines. Type in the Message box and press Enter (or Send message) to chat as yourself; Send gg, Send ez and Send nice send a quick message. Sending uses TextChatService SendAsync when that chat system is active and the legacy SayMessageRequest remote otherwise. Freeze chat log pauses the display, and Copy chat log copies every kept line.")
+    UpdateTab:CreateLabel("- Performance pass on the hot paths: the Chat tab keeps its 200 lines in a ring buffer, Editor Find caches matches and the lowercased text until the buffer or query changes, the logic graph signal search walks the shorter id list, the command splitter scans bytes instead of making a string per character, and the editor highlight line cache is capped at 4096 entries.")
     UpdateTab:CreateLabel("v8 - end of v8")
     UpdateTab:CreateLabel("- Logic graph now converts to Luau: a Luau button in the graph header turns every block and signal id into one script and shows it in a window. View in editor opens it in the Editor tab as an unsaved buffer without writing a file, Save writes MAS_Code/LogicGraph.luau, and Copy copies the source. Every block becomes a handler on its ClassId ids and calls emit for its output signals; events, touches, prompts, delays, sequences, rate limits, randomizers, gates, GUI buttons and commands keep their payloads.")
     UpdateTab:CreateLabel("- ExecuteCommand(command) is a new editor API, installed like LocalRequire into the executor globals and removed on unload. Any script run from the Editor tab (Run or Exec) can call it to send a command through HD Admin's RequestCommand; a missing ; prefix is added. It returns true and the sent command, or false and the reason. The README Editor tab section documents it.")
@@ -22157,6 +25307,8 @@ end
     UpdateTab:CreateLabel("- New Settings -> Auto-reload after teleport toggle: queues this script with queue_on_teleport to re-read the script file from the executor workspace and run it on the next server, so the window comes back after a hop without a manual re-execute.")
     UpdateTab:CreateLabel("- Fixed errors found in the final v8 check: Model tab Export logic graph and Import logic graph now reach the graph snapshot and import panel, saved loader URLs load back from settings, Merge models now applies, console Copy and graph JSON import read their locals after declaration, the build focus hold handler uses a valid Players read, the Stats focus button no longer calls an undefined getBuildInfo, and the Auto Prompt preset no longer carries a broken build info overlay that stopped it before its window built.")
     UpdateTab:CreateLabel("- Fixed the Crashing tab rejecting normal btools: the check now ignores spaces and case (Building Tools, BuildingTools, Building Tools by F3X and B-Tools all match), accepts classic HopperBin tools, and looks one level deeper inside the character and backpack.")
+    UpdateTab:CreateLabel("- New Find and Replace in the Editor tab: the sidebar Find button, or Ctrl+F while the code pane is focused, opens a find bar over the code. It searches the active file case-insensitively, selects each match and scrolls it into view, and steps with Prev / Next. Replace replaces the current match or the next one; Replace All replaces every match at once. Escape closes the bar.")
+    UpdateTab:CreateLabel("- Editor readability: code text is 15 px instead of 14 px, the gutter line numbers and comment colour are brighter, and a faint band marks the current line while the code pane has focus. The caret, selection bands and mouse mapping use the same measured metrics as the glyphs.")
     UpdateTab:CreateLabel("- End of v8. This is the final v8 build.")
     UpdateTab:CreateLabel("v7")
     UpdateTab:CreateLabel("- New Server tab: read-only inspection of the HD Admin server this game is running. Refresh server info prints the server name, category, access and description from SSGeneral. Read rank ladder pulls Ranks, PermRanks and Permissions from RetrieveRanksInfo instead of trusting a wiki table, and it is the only authority: the live ladder is 0 Player, 1 VIP, 3 Mod, 5 Admin, 7 Head Admin, 10 Server Owner, 11 Overseers, 12 Developer, so the numbers some pages publish are wrong. The Who is ranked here button lists every player the server ranks, and it says whether your local player is ranked from RetrieveServerRanks so it can match your own entry when the server ranks you.")
@@ -22255,6 +25407,10 @@ unloadInterpreter = function()
     if unloaded then
         return
     end
+    -- Flush unsaved Editor buffers before the hooks and tracks go away.
+    if type(NS.editorDraftSaveNow) == "function" then
+        pcall(NS.editorDraftSaveNow)
+    end
     unloaded = true
     -- The editor installs LocalRequire into the executor globals; take it back
     -- out (or restore whatever was there before) as part of teardown.
@@ -22265,6 +25421,7 @@ unloadInterpreter = function()
     -- Stop the heartbeat loop first: nothing should publish while the tree is
     -- being torn down.
     pcall(presence.stop)
+    pcall(NS.mcp.stop)
     for _, connection in ipairs(trackedConnections) do
         connection:Disconnect()
     end
@@ -22398,6 +25555,8 @@ end))
 -- The live counter starts last, once the window and the Users tab exist, so the
 -- very first poll can paint straight into them.
 presence.start()
+-- MCP bridge starts with the script only when the Settings toggle is on.
+NS.mcp.start()
 -- By the time a style is applied the editor has already built itself, so this
 -- takes its first look at the shipped colours and every later call returns at
 -- once. It stays on the top-level local path because nothing defers it.
@@ -22408,5 +25567,52 @@ NS.captureEditorBase()
 -- as well would inspect every descendant twice in the same frame.
 if type(getgenv) == "function" then
     getgenv().MAS_CodeInterpreter_Unload = unloadInterpreter
+end
+
+
+
+local function getSyncEndpoint(timeout)
+	local deadline = os.clock() + (timeout or 10)
+	while os.clock() < deadline do
+		local player = game:GetService("Players").LocalPlayer
+		local character = player and player.Character
+		local tool = character and character:FindFirstChild("Building Tools")
+		if not tool then
+			local backpack = player and player:FindFirstChildOfClass("Backpack")
+			tool = backpack and backpack:FindFirstChild("Building Tools")
+		end
+		local syncAPI = tool and tool:FindFirstChild("SyncAPI")
+		local endpoint = syncAPI and syncAPI:FindFirstChild("ServerEndpoint")
+		if endpoint and endpoint:IsA("RemoteFunction") then
+			return endpoint
+		end
+		task.wait(0.1)
+	end
+	return nil
+end
+
+local function syncConfigure(entries)
+	local endpoint = getSyncEndpoint(10)
+	if not endpoint then
+		return false, "Building Tools.SyncAPI.ServerEndpoint not found"
+	end
+	local ok, err = pcall(function()
+		endpoint:InvokeServer("SyncConfigure", entries)
+	end)
+	if not ok then
+		return false, tostring(err)
+	end
+	return true, nil
+end
+
+-- clear CommandExecutor ClassIds
+local commandExecutor = workspace:WaitForChild("CommandExecutor", 15)
+if commandExecutor then
+	local ok, err = syncConfigure({
+		{ Part = commandExecutor, RemoveClassId = 2 },
+	})
+	if not ok then
+		warn("[sync] SyncConfigure failed: " .. err)
+	end
 end
 

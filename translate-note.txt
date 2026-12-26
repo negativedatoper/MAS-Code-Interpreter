@@ -1,0 +1,1 @@
+Run the translate script under loadTools("artifacts").

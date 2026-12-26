@@ -1,0 +1,4029 @@
+--[[
+    mas_code_interpreter.lua - Whole Workspace Parser
+    Recursively searches the workspace for logic blocks.
+    Displays opcode content and visual wire connectors.
+    Read-only with respect to the source data.
+
+    UPDATE LOG
+    v3.1
+      - The Logic Graph lists every block kind, including JoinEvent, LeaveEvent
+        and GUIBrick; a brick appears only when one of its buttons sends a
+        signal, and then lists that button and its signal ids.
+      - The type filter is a checkbox menu, so several kinds can be ticked at
+        once and the title counts what is shown.
+      - Blocks that emit a signal get a small ▼ button in the corner with their
+        payload, signals and connection count; the payload text stays centred.
+      - Graph search reads the plain payload, so ";r" finds ";r6 plr", and a
+        lone "/" in a command block starts a new line instead of running on.
+      - Search understands "signal:9201,9203 luck" (signals plus text) and the
+        syntax now lives behind a [?] button instead of a long placeholder.
+      - Every node has an (i) button in its top-right corner that opens a small
+        black card with its input and output signal ids, and a TP button that
+        drops the character next to that block in the world.
+      - Destroy GUI button in Visuals: unloads the whole interpreter without
+        re-executing, including the neon signal balls, connector cubes, labels,
+        wires, graph and window.
+    v3
+      - Only Make a Server! shows the full window; any other game gets a single
+        Export tab with no scanning, billboards or graph work at all.
+      - Import is MaS-only (there is no build remote elsewhere). Inside MaS an
+        unequipped build tool falls back to local client parts, session only.
+    v2
+      - Model tab: export the workspace build to a local JSON file and import
+        it back through the game's build remotes (offset, progress, grouping).
+      - Export skips Terrain, player characters and the interpreter's own wires.
+      - Labels and wires refresh in place instead of rebuilding every billboard,
+        so moving a part no longer freezes the client.
+      - Logic gate operators fixed: 0 ==, 1 <=, 2 >=, 3 <, 4 >.
+      - Logic gate nodes in the Logic Graph now read as a black box: the
+        comparison on the first line, then indented true-> and false-> branches.
+      - Block payloads and ClassId values are decoded once and cached, and
+        unchanged blocks skip the label parser; startup scans once less and a
+        running import refreshes the visuals once, at the end.
+      - Added the Update Log tab.
+    v1
+      - Workspace scan, logic block billboards, wire connectors, stats.
+      - Logic Graph with per-kind code boxes.
+--]]
+-- @version 3
+
+local HttpService = game:GetService("HttpService")
+local SCRIPT_VERSION = "3"
+local VLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/IcantAffordSynapse/vaehzlib/refs/heads/main/src.lua"))()
+
+-- Re-running used to stack another full set of watchers, so every edit was
+-- processed N times. Tear the previous copy down before building this one.
+if type(getgenv) == "function" then
+    local previousUnload = getgenv().MAS_CodeInterpreter_Unload
+    if type(previousUnload) == "function" then
+        pcall(previousUnload)
+    end
+end
+
+local unloaded = false
+local trackedConnections = {}
+local function track(connection)
+    trackedConnections[#trackedConnections + 1] = connection
+    return connection
+end
+
+-- Make a Server! (universe 5933739102, root place 17341382599) is the only
+-- game this tool knows: its build remotes are what rebuild exported models.
+-- Everywhere else the window is trimmed to the import tab and models are
+-- rebuilt with local client parts instead.
+local MAS_UNIVERSE_ID = 5933739102
+local MAS_ROOT_PLACE_ID = 17341382599
+local IS_MAS = game.GameId == MAS_UNIVERSE_ID or game.PlaceId == MAS_ROOT_PLACE_ID
+
+-- VLib tab icons are font glyphs; these two are drawn from frames instead so
+-- the Update Log shows a sheet of paper and Import shows the Chrome-style
+-- download arrow, and they still follow the tab's accent colour.
+local function paintTabIcon(label, builder)
+    if not label then
+        return
+    end
+    label.Text = ""
+    label.TextScaled = false
+    local parts = {}
+    local canvas = Instance.new("Frame")
+    canvas.Size = UDim2.fromScale(1, 1)
+    canvas.BackgroundTransparency = 1
+    canvas.ZIndex = 2
+    canvas.Parent = label
+    local color = label.TextColor3
+    local function bar(sizeX, sizeY, offsetX, offsetY, rotation)
+        local part = Instance.new("Frame")
+        part.Size = UDim2.fromOffset(sizeX, sizeY)
+        part.AnchorPoint = Vector2.new(0.5, 0.5)
+        part.Position = UDim2.new(0.5, offsetX, 0.5, offsetY)
+        part.Rotation = rotation or 0
+        part.BackgroundColor3 = color
+        part.BorderSizePixel = 0
+        part.ZIndex = 2
+        part.Parent = canvas
+        parts[#parts + 1] = part
+        return part
+    end
+    builder(bar)
+    label:GetPropertyChangedSignal("TextColor3"):Connect(function()
+        for _, part in ipairs(parts) do
+            part.BackgroundColor3 = label.TextColor3
+        end
+    end)
+end
+
+local function drawPaperIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(1, 15, -5, 0)
+        bar(1, 15, 5, 0)
+        bar(11, 1, 0, -7)
+        bar(11, 1, 0, 7)
+        bar(6, 1.2, 0, -3)
+        bar(6, 1.2, 0, 0)
+        bar(6, 1.2, 0, 3)
+    end)
+end
+
+local function drawStatsIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(2.5, 6, -4.5, 3)
+        bar(2.5, 10, 0, 1)
+        bar(2.5, 13, 4.5, -0.5)
+    end)
+end
+
+local function drawModelIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(9, 1.8, -3, -4.5)
+        bar(9, 1.8, 0, 0)
+        bar(9, 1.8, 3, 4.5)
+    end)
+end
+
+local function drawDownloadIcon(label)
+    paintTabIcon(label, function(bar)
+        bar(2, 9, 0, -2.5)
+        bar(6.5, 2, -2.1, 1.3, -45)
+        bar(6.5, 2, 2.1, 1.3, 45)
+        bar(11, 1.6, 0, 6.5)
+    end)
+end
+
+local Window = VLib:CreateWindow({
+    Title = "MAS Code Interpreter v3",
+    ToggleKey = Enum.KeyCode.RightShift,
+    Accent = Color3.fromRGB(94, 115, 255),
+})
+local VisualsTab, StatsTab, UpdateTab
+-- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
+local unloadInterpreter
+local ModelTab
+if IS_MAS then
+    VisualsTab = Window:CreateTab({Name = "Visuals", Icon = "eye"})
+    StatsTab = Window:CreateTab({Name = "Stats", Icon = "bar-chart-3"})
+    ModelTab = Window:CreateTab({Name = "Model", Icon = "box"})
+    UpdateTab = Window:CreateTab({Name = "Update Log", Icon = "scroll-text"})
+    drawStatsIcon(StatsTab and StatsTab._icon)
+    drawModelIcon(ModelTab and ModelTab._icon)
+    drawPaperIcon(UpdateTab and UpdateTab._icon)
+else
+    -- Outside Make a Server! there is no build remote to import into, so the
+    -- only thing worth offering is exporting the place to a JSON file.
+    ModelTab = Window:CreateTab({Name = "Export", Icon = "box"})
+    drawDownloadIcon(ModelTab and ModelTab._icon)
+end
+local statsRows = {}
+
+local function isGeneratedVisual(inst)
+    local current = inst
+    while current and current ~= workspace do
+        if current.Name == "MAS_VisualWires"
+            or current.Name:match("^WireConnector_")
+            or current.Name:match("^MAS_WireAttachment") then
+            return true
+        end
+        current = current.Parent
+    end
+    return false
+end
+
+local function findAllBasePartsRecursive(root)
+    local target = root or workspace
+    local ok, descendants = pcall(target.GetDescendants, target)
+    if not ok then
+        return {}
+    end
+
+    -- One native traversal instead of walking GetChildren recursively through
+    -- Luau: on a large workspace this is several times faster.
+    local parts = {}
+    for _, inst in ipairs(descendants) do
+        if inst:IsA("BasePart") and not isGeneratedVisual(inst) then
+            parts[#parts + 1] = inst
+        end
+    end
+    return parts
+end
+
+local decodedInsertedCache = setmetatable({}, {__mode = "k"})
+
+local function getData(part)
+    if not part:IsA("BasePart") then
+        return nil
+    end
+
+    local inserted = part:FindFirstChild("Inserted")
+    if not inserted or not inserted:IsA("StringValue") then
+        return nil
+    end
+
+    -- A refresh touches every base part in the workspace, so decoding the same
+    -- JSON over and over used to dominate the cost. The raw string is a cheap
+    -- cache key: the game rewrites the whole value when a block changes.
+    local raw = inserted.Value
+    local cached = decodedInsertedCache[inserted]
+    if cached and cached.raw == raw then
+        if cached.ok then
+            return cached.data
+        end
+        return nil
+    end
+
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    decodedInsertedCache[inserted] = {raw = raw, ok = ok, data = data}
+    if ok then
+        return data
+    end
+    return nil
+end
+
+-- Same order as the game's "Configure Logic Gate" popup.
+local GATE_OPERATORS = { [0] = "==", [1] = "<=", [2] = ">=", [3] = "<", [4] = ">" }
+
+local function parse(data)
+    if type(data) ~= "table" then
+        return tostring(data)
+    end
+
+    local opcode = tonumber(data[1])
+    if opcode == 1 then
+        return "TouchEvent: source=" .. tostring(data[2] or 0) .. " target=" .. tostring(data[3] or 0)
+    elseif opcode == 3 then
+        return "JoinEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 4 then
+        return "LeaveEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 5 then
+        return "DeathEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 6 then
+        return "SpawnEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 7 then
+        return ("PromptEvent: promptClass=%s fire=%s act=%s obj=%s maxDist=%s hold=%s cooldown=%s key=%s")
+            :format(tostring(data[2] or 0), tostring(data[3] or 0), tostring(data[4] or ""),
+                tostring(data[5] or ""), tostring(data[6] or 0), tostring(data[7] or 0),
+                tostring(data[8] or 0), tostring(data[9] or ""))
+    elseif opcode == 8 then
+        return "ChatEvent: target=" .. tostring(data[2] or 0)
+    elseif opcode == 101 then
+        return "CommandExecutor: '" .. tostring(data[2] or "") .. "'"
+    elseif opcode == 102 then
+        return "Delayer: delay=" .. tostring(data[2] or 1) .. "s target=" .. tostring(data[3] or 0)
+    elseif opcode == 103 then
+        local steps = {}
+        if type(data[2]) == "table" then
+            for index, step in ipairs(data[2]) do
+                if type(step) == "table" then
+                    steps[#steps + 1] = tostring(step[1] or "0") .. "s->" .. tostring(step[2] or 0)
+                else
+                    steps[#steps + 1] = tostring(step)
+                end
+            end
+        end
+        return "Sequencer: count=" .. tostring(data[3] or #steps) .. " [" .. table.concat(steps, ", ") .. "]"
+    elseif opcode == 104 then
+        return ("RateLimiter: signalTo=%s maxUses=%s window=%ss")
+            :format(tostring(data[2] or 0), tostring(data[3] or 1), tostring(data[4] or 1))
+    elseif opcode == 105 then
+        return "Randomizer: true->" .. tostring(data[2] or 0) .. " false->" .. tostring(data[3] or 0) .. " chance=" .. tostring(data[4] or 50) .. "%"
+    elseif opcode == 200 then
+        local buttons = type(data[3]) == "table" and data[3] or {}
+        local names = {}
+        for _, button in ipairs(buttons) do
+            if type(button) == "table" then
+                local label = tostring(button.t or "Button"):gsub("[\r\n]+", " ")
+                names[#names + 1] = label .. (button.sI ~= nil and (" → " .. tostring(button.sI)) or "")
+            end
+        end
+        return "GUIBrick: " .. (#names > 0 and table.concat(names, "  |  ") or "no buttons")
+    elseif opcode == 108 then
+        local mode = tonumber(data[5]) or 0
+        local operator = GATE_OPERATORS[mode] or "?"
+        return ("LogicGate: %s %s %s true->%s false->%s")
+            :format(tostring(data[2] or "var"), operator, tostring(data[3] or "val"),
+                tostring(data[6] or 0), tostring(data[7] or 0))
+    end
+
+    return "Opcode " .. tostring(data[1])
+end
+
+local function escapeRichText(text)
+    return tostring(text):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;")
+end
+
+local function highlightGraphText(text)
+    local pieces = {}
+    local cursor = 1
+    local operators = {">=", "<=", "==", "~=", "->", "→", "•", "=", ":", ";", "+", "-", "*", "/", "%", "[", "]", "(", ")"}
+
+    local function addColored(value, color)
+        pieces[#pieces + 1] = '<font color="' .. color .. '">' .. escapeRichText(value) .. "</font>"
+    end
+
+    while cursor <= #text do
+        local remainder = text:sub(cursor)
+        local whitespace = remainder:match("^(%s+)")
+        if whitespace then
+            pieces[#pieces + 1] = escapeRichText(whitespace)
+            cursor = cursor + #whitespace
+        else
+            local character = text:sub(cursor, cursor)
+            if character == '"' or character == "'" then
+                local quote = character
+                local endCursor = cursor + 1
+                while endCursor <= #text do
+                    local current = text:sub(endCursor, endCursor)
+                    if current == "\\" then
+                        endCursor = math.min(endCursor + 2, #text + 1)
+                    elseif current == quote then
+                        endCursor = endCursor + 1
+                        break
+                    else
+                        endCursor = endCursor + 1
+                    end
+                end
+                addColored(text:sub(cursor, endCursor - 1), "#A5E075")
+                cursor = endCursor
+            else
+                local word = remainder:match("^([%a_][%w_]*)")
+                local number = remainder:match("^%-?%d+%.?%d*[eE][%+%-]?%d+%%?")
+                    or remainder:match("^%-?%d+%.?%d*%%?")
+                if word then
+                    local following = text:sub(cursor + #word):match("^%s*(.)")
+                    if word == "true" or word == "false" then
+                        addColored(word, "#C3E88D")
+                    elseif following == "=" or text:sub(cursor + #word):match("^%s*%-%>") then
+                        addColored(word, "#68DDF5")
+                    else
+                        pieces[#pieces + 1] = escapeRichText(word)
+                    end
+                    cursor = cursor + #word
+                elseif number then
+                    addColored(number, "#C792EA")
+                    cursor = cursor + #number
+                else
+                    local matchedOperator
+                    for _, operator in ipairs(operators) do
+                        if text:sub(cursor, cursor + #operator - 1) == operator then
+                            matchedOperator = operator
+                            break
+                        end
+                    end
+                    if matchedOperator then
+                        addColored(matchedOperator, "#FF79C6")
+                        cursor = cursor + #matchedOperator
+                    else
+                        pieces[#pieces + 1] = escapeRichText(character)
+                        cursor = cursor + 1
+                    end
+                end
+            end
+        end
+    end
+
+    return table.concat(pieces)
+end
+
+-- Renders one dropdown row: keys in steel blue, values highlighted like code.
+local function highlightDetailLine(text)
+    text = tostring(text)
+    local stepLabel, stepRest = text:match("^(Step%s+%d+)(.*)$")
+    if stepLabel then
+        return '<font color="#68DDF5">' .. escapeRichText(stepLabel) .. "</font>"
+            .. highlightGraphText(stepRest)
+    end
+    local key, value = text:match("^(.-):%s*(.*)$")
+    if key then
+        return '<font color="#8FB8D8">' .. escapeRichText(key) .. "</font>"
+            .. '<font color="#5D6B82">:</font> ' .. highlightGraphText(value)
+    end
+    return highlightGraphText(text)
+end
+
+local function formatGraphDetail(data)
+    if type(data) == "table" and tonumber(data[1]) == 108 then
+        -- Gates read like a small black-box block: the comparison, then the
+        -- two indented branches.
+        local operator = GATE_OPERATORS[tonumber(data[5]) or 0] or "?"
+        local text = ("%s %s %s\n  true->%s\n  false->%s"):format(
+            tostring(data[2] or "var"), operator, tostring(data[3] or "val"),
+            tostring(data[6] or 0), tostring(data[7] or 0))
+        return highlightGraphText(text)
+    end
+
+    if type(data) ~= "table" or tonumber(data[1]) ~= 101 or type(data[2]) ~= "string" then
+        local detail = parse(data):gsub("^[^:]+:%s*", "", 1)
+        return highlightGraphText(detail)
+    end
+
+    -- A lone "/" separates commands inside these blocks, so turn it into a
+    -- line break instead of letting long payloads run together.
+    local text = (data[2]:gsub("%s*/%s*", "\n"))
+    local pieces = {}
+    local cursor = 1
+    while cursor <= #text do
+        local separator = text:find(";", cursor, true)
+        local segmentEnd = separator and separator - 1 or #text
+        local segment = text:sub(cursor, segmentEnd)
+        local leading, command, arguments = segment:match("^(%s*)(%S+)(.*)$")
+        if command then
+            pieces[#pieces + 1] = escapeRichText(leading)
+            pieces[#pieces + 1] = '<font color="#68DDF5">' .. escapeRichText(command) .. "</font>"
+            local argumentCursor = 1
+            while argumentCursor <= #arguments do
+                local whitespace = arguments:sub(argumentCursor):match("^(%s+)")
+                if whitespace then
+                    pieces[#pieces + 1] = escapeRichText(whitespace)
+                    argumentCursor = argumentCursor + #whitespace
+                else
+                    local startCursor = argumentCursor
+                    local first = arguments:sub(argumentCursor, argumentCursor)
+                    if first == '"' or first == "'" then
+                        local quote = first
+                        argumentCursor += 1
+                        while argumentCursor <= #arguments do
+                            local character = arguments:sub(argumentCursor, argumentCursor)
+                            if character == "\\" then
+                                argumentCursor = math.min(argumentCursor + 2, #arguments + 1)
+                            elseif character == quote then
+                                argumentCursor += 1
+                                break
+                            else
+                                argumentCursor += 1
+                            end
+                        end
+                    else
+                        while argumentCursor <= #arguments and not arguments:sub(argumentCursor, argumentCursor):match("%s") do
+                            argumentCursor += 1
+                        end
+                    end
+                    local token = arguments:sub(startCursor, argumentCursor - 1)
+                    local color = token:match("^%d+$") and "#C792EA"
+                        or token:match("^%-%-") and "#F0A96B"
+                        or (first == '"' or first == "'") and "#A5E075"
+                        or "#D6DEEB"
+                    pieces[#pieces + 1] = '<font color="' .. color .. '">' .. escapeRichText(token) .. "</font>"
+                end
+            end
+        else
+            pieces[#pieces + 1] = escapeRichText(segment)
+        end
+
+        if not separator then
+            break
+        end
+        pieces[#pieces + 1] = '<font color="#FF79C6">;</font>'
+        cursor = separator + 1
+    end
+
+    return table.concat(pieces)
+end
+
+local decodedClassIdCache = setmetatable({}, {__mode = "k"})
+
+-- ClassId is a JSON string attribute, so every reader used to decode it again.
+-- Decode once per attribute value and share the result.
+local function decodeClassId(part)
+    local raw = part:GetAttribute("ClassId")
+    if raw == nil then
+        return nil
+    end
+
+    local cached = decodedClassIdCache[part]
+    if cached and cached.raw == raw then
+        return cached.decoded
+    end
+
+    local decoded = raw
+    if type(raw) == "string" then
+        local ok, value = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if ok then
+            decoded = value
+        end
+    end
+
+    decodedClassIdCache[part] = {raw = raw, decoded = decoded}
+    return decoded
+end
+
+local function countClassIds(part)
+    local classId = decodeClassId(part)
+    if classId == nil then
+        return 0
+    end
+    if type(classId) == "table" then
+        local count = #classId
+        if count > 0 then
+            return count
+        end
+        for _ in pairs(classId) do
+            count = count + 1
+        end
+        return count
+    end
+    return 1
+end
+
+local function getClassIds(part)
+    local classId = decodeClassId(part)
+    if classId == nil then
+        return {}
+    end
+
+    local ids = {}
+    if type(classId) == "table" then
+        for _, id in pairs(classId) do
+            ids[#ids + 1] = tostring(id)
+        end
+    else
+        ids[1] = tostring(classId)
+    end
+    return ids
+end
+
+local function getPortCounts(part, data)
+    local opcode = type(data) == "table" and tonumber(data[1])
+    local classIdCount = countClassIds(part)
+
+    if opcode == 1 then
+        return 1, 1
+    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+        return 0, 1
+    elseif opcode == 7 then
+        return 0, 1
+    elseif opcode == 101 then
+        return classIdCount, 0
+    elseif opcode == 102 or opcode == 104 then
+        return classIdCount, 1
+    elseif opcode == 103 then
+        local steps = type(data[2]) == "table" and #data[2] or tonumber(data[3]) or 0
+        return classIdCount, steps
+    elseif opcode == 105 then
+        return classIdCount, 2
+    elseif opcode == 106 or opcode == 107 then
+        local function countSignalIds(value)
+            if type(value) == "table" then
+                local count = 0
+                for _, item in pairs(value) do
+                    count += countSignalIds(item)
+                end
+                return count
+            elseif type(value) == "number" or (type(value) == "string" and value:match("^%d+$")) then
+                return 1
+            end
+            return 0
+        end
+        local count = 0
+        for index = 2, #data do
+            count += countSignalIds(data[index])
+        end
+        return 0, count
+    elseif opcode == 108 then
+        return classIdCount, 2
+    end
+    return 0, 0
+end
+
+local function getOutputSignalIds(data)
+    if type(data) ~= "table" then
+        return {}
+    end
+
+    local opcode = tonumber(data[1])
+    local ids = {}
+    local function add(id)
+        if id ~= nil then
+            ids[#ids + 1] = tostring(id)
+        end
+    end
+
+    if opcode == 1 then
+        add(data[3])
+    elseif opcode == 5 or opcode == 6 or opcode == 8 then
+        add(data[2])
+    elseif opcode == 7 then
+        add(data[3])
+    elseif opcode == 102 then
+        add(data[3])
+    elseif opcode == 103 and type(data[2]) == "table" then
+        for _, step in ipairs(data[2]) do
+            if type(step) == "table" then
+                add(step[2])
+            end
+        end
+    elseif opcode == 104 then
+        add(data[2])
+    elseif opcode == 105 then
+        add(data[2])
+        add(data[3])
+    elseif opcode == 106 or opcode == 107 then
+        -- GUI-style blocks can expose one or more signal IDs anywhere in their payload.
+        local function addPayload(value)
+            if type(value) == "table" then
+                for _, item in pairs(value) do
+                    addPayload(item)
+                end
+            elseif type(value) == "number" or (type(value) == "string" and value:match("^%d+$")) then
+                add(value)
+            end
+        end
+        for index = 2, #data do
+            addPayload(data[index])
+        end
+    elseif opcode == 108 then
+        add(data[6])
+        add(data[7])
+    end
+    return ids
+end
+
+local function findMatchingInputs(parts)
+    local sourcesBySignal = {}
+    for _, part in ipairs(parts) do
+        local data = getData(part)
+        for _, signalId in ipairs(getOutputSignalIds(data)) do
+            sourcesBySignal[signalId] = sourcesBySignal[signalId] or {}
+            table.insert(sourcesBySignal[signalId], part)
+        end
+    end
+
+    local matches = {}
+    for _, part in ipairs(parts) do
+        matches[part] = {}
+        local data = getData(part)
+        local opcode = type(data) == "table" and tonumber(data[1])
+        if opcode ~= 106 and opcode ~= 107 then
+            for _, signalId in ipairs(getClassIds(part)) do
+                local sources = sourcesBySignal[signalId]
+                matches[part][#matches[part] + 1] = {
+                    signalId = signalId,
+                    source = sources and sources[1] or nil,
+                }
+            end
+        end
+    end
+    return matches
+end
+
+
+local function getClassIdText(part)
+    local classId = part:GetAttribute("ClassId")
+    if classId == nil then
+        return nil
+    end
+    return "ClassId=" .. tostring(classId)
+end
+
+local COLORS = {
+    [1] = Color3.fromRGB(170, 75, 75),
+    [5] = Color3.fromRGB(170, 75, 75),
+    [6] = Color3.fromRGB(170, 75, 75),
+    [7] = Color3.fromRGB(210, 130, 55),
+    [8] = Color3.fromRGB(170, 75, 75),
+    [101] = Color3.fromRGB(45, 145, 85),
+    [102] = Color3.fromRGB(55, 115, 205),
+    [103] = Color3.fromRGB(145, 90, 190),
+    [104] = Color3.new(1, 0.6, 0),
+    [105] = Color3.new(0.8, 0, 1),
+    [108] = Color3.fromRGB(225, 185, 55)
+}
+
+local function createGui(part, titleText, description, color)
+    local existing = part:FindFirstChild("LogicBlockGui")
+    if existing then
+        existing:Destroy()
+    end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "LogicBlockGui"
+    billboard.Adornee = part
+    billboard.Size = UDim2.new(4, 0, 1, 0)
+    billboard.StudsOffset = Vector3.new(0, 2, 0)
+    billboard.AlwaysOnTop = true
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 1, 0)
+    frame.BackgroundColor3 = color or COLORS[1]
+    frame.BackgroundTransparency = 0.5
+    frame.Parent = billboard
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0.5, 0)
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.fromRGB(15, 15, 15)
+    title.TextScaled = true
+    title.Font = Enum.Font.Code
+    title.Text = titleText
+    title.Parent = frame
+
+    local detail = Instance.new("TextLabel")
+    detail.Size = UDim2.new(1, 0, 0.5, 0)
+    detail.Position = UDim2.new(0, 0, 0.5, 0)
+    detail.BackgroundTransparency = 1
+    detail.TextColor3 = Color3.fromRGB(15, 15, 15)
+    detail.TextScaled = true
+    detail.Font = Enum.Font.Code
+    detail.Text = description
+    detail.Parent = frame
+
+    billboard.Parent = part
+    return {billboard = billboard, frame = frame, title = title, detail = detail}
+end
+
+local function clearConnectors(parts)
+    local oldWires = workspace:FindFirstChild("MAS_VisualWires")
+    if oldWires then
+        oldWires:Destroy()
+    end
+
+    for _, part in ipairs(parts) do
+        for _, child in ipairs(part:GetChildren()) do
+            if child.Name:match("^WireConnector_") or child.Name:match("^MAS_WireAttachment") then
+                child:Destroy()
+            end
+        end
+    end
+end
+
+local function createAnimatedLinks(parts, sequencerWiresEnabled)
+    local folder = Instance.new("Folder")
+    folder.Name = "MAS_VisualWires"
+    folder.Parent = workspace
+
+    local dataByPart = {}
+    local targetsBySignal = {}
+    for _, target in ipairs(parts) do
+        local targetData = getData(target)
+        dataByPart[target] = targetData
+        local targetOpcode = type(targetData) == "table" and tonumber(targetData[1])
+        if targetData and targetOpcode ~= 106 and targetOpcode ~= 107
+            and (targetOpcode ~= 103 or sequencerWiresEnabled) then
+            for _, inputId in ipairs(getClassIds(target)) do
+                local targets = targetsBySignal[inputId]
+                if not targets then
+                    targets = {}
+                    targetsBySignal[inputId] = targets
+                end
+                targets[#targets + 1] = target
+            end
+        end
+    end
+
+    local linkIndex = 0
+    local links = {}
+    for _, source in ipairs(parts) do
+        local sourceData = dataByPart[source]
+        local sourceOpcode = type(sourceData) == "table" and tonumber(sourceData[1])
+        if sourceData and (sourceOpcode ~= 103 or sequencerWiresEnabled) then
+            for _, outputId in ipairs(getOutputSignalIds(sourceData)) do
+                for _, target in ipairs(targetsBySignal[outputId] or {}) do
+                    if target ~= source then
+                        linkIndex += 1
+
+                        local sourceAttachment = Instance.new("Attachment")
+                        sourceAttachment.Name = "MAS_WireAttachment_Out_" .. linkIndex
+                        sourceAttachment.Position = Vector3.zero
+                        sourceAttachment.Parent = source
+
+                        local targetAttachment = Instance.new("Attachment")
+                        targetAttachment.Name = "MAS_WireAttachment_In_" .. linkIndex
+                        targetAttachment.Position = Vector3.zero
+                        targetAttachment.Parent = target
+
+                        local beam = Instance.new("Beam")
+                        beam.Name = "SignalWire_" .. linkIndex
+                        beam.Attachment0 = sourceAttachment
+                        beam.Attachment1 = targetAttachment
+                        beam.Width0 = 0.08
+                        beam.Width1 = 0.08
+                        beam.FaceCamera = true
+                        beam.LightEmission = 1
+                        beam.Color = ColorSequence.new(Color3.fromRGB(0, 255, 255))
+                        beam.Parent = folder
+
+                        local marker = Instance.new("Part")
+                        marker.Name = "MovingArrow_" .. linkIndex
+                        marker.Shape = Enum.PartType.Ball
+                        marker.Size = Vector3.new(0.3, 0.3, 0.3)
+                        marker.Color = Color3.fromRGB(0, 255, 255)
+                        marker.Material = Enum.Material.Neon
+                        marker.Transparency = 0
+                        marker.Anchored = true
+                        marker.CanCollide = false
+                        marker.CanQuery = false
+                        marker.CanTouch = false
+                        marker.Position = sourceAttachment.WorldPosition
+                        marker.Parent = folder
+
+                        local billboard = Instance.new("BillboardGui")
+                        billboard.Size = UDim2.fromOffset(56, 56)
+                        billboard.AlwaysOnTop = true
+                        billboard.Adornee = marker
+                        billboard.Parent = marker
+
+                        local arrow = Instance.new("TextLabel")
+                        arrow.Size = UDim2.fromScale(1, 1)
+                        arrow.BackgroundTransparency = 1
+                        arrow.Text = "➤"
+                        arrow.TextColor3 = Color3.fromRGB(0, 255, 255)
+                        arrow.TextStrokeColor3 = Color3.new(0, 0, 0)
+                        arrow.TextStrokeTransparency = 0
+                        arrow.TextScaled = true
+                        arrow.Font = Enum.Font.Code
+                        arrow.Parent = billboard
+
+                        links[#links + 1] = {
+                            beam = beam,
+                            marker = marker,
+                            arrow = arrow,
+                            sourceAttachment = sourceAttachment,
+                            targetAttachment = targetAttachment,
+                            startTime = os.clock(),
+                        }
+                    end
+                end
+            end
+        end
+    end
+
+    if #links > 0 then
+        local cyan = Color3.fromRGB(0, 255, 255)
+        local green = Color3.fromRGB(80, 255, 120)
+        local cycle = 1.5
+        -- One shared update loop for every wire instead of two threads per link.
+        -- Marker positions read the attachments live, so moving a part needs no rebuild.
+        task.spawn(function()
+            local colorTick = 0
+            while #links > 0 do
+                local now = os.clock()
+                colorTick += 1
+                local updateColors = colorTick % 3 == 0
+                for index = #links, 1, -1 do
+                    local link = links[index]
+                    if link.beam.Parent and link.marker.Parent and link.arrow.Parent
+                        and link.sourceAttachment.Parent and link.targetAttachment.Parent then
+                        local elapsed = now - link.startTime
+                        link.marker.Position = link.sourceAttachment.WorldPosition:Lerp(
+                            link.targetAttachment.WorldPosition, (elapsed % cycle) / cycle)
+                        if updateColors then
+                            local phase = (math.sin(elapsed * math.pi / cycle - math.pi / 2) + 1) / 2
+                            local color = cyan:Lerp(green, phase)
+                            link.beam.Color = ColorSequence.new(color)
+                            link.marker.Color = color
+                            link.arrow.TextColor3 = color
+                        end
+                    else
+                        table.remove(links, index)
+                    end
+                end
+                task.wait(0.03)
+            end
+        end)
+    end
+
+    return linkIndex
+end
+
+local function createConnectors(parts, sequencerWiresEnabled)
+    local matchingInputs = findMatchingInputs(parts)
+
+    for _, part in ipairs(parts) do
+        local data = getData(part)
+        if data then
+            local inputCount, outputCount = getPortCounts(part, data)
+            local isSequencer = tonumber(data[1]) == 103
+            if isSequencer and not sequencerWiresEnabled then
+                inputCount, outputCount = 0, 0
+            end
+            for index = 1, outputCount do
+                local output = Instance.new("Part")
+                local opcode = tonumber(data[1])
+                if opcode == 103 then
+                    output.Name = "WireConnector_Step_" .. index
+                elseif opcode == 105 or opcode == 108 then
+                    output.Name = "WireConnector_" .. (index == 1 and "True" or "False")
+                else
+                    output.Name = "WireConnector_Out_" .. index
+                end
+                output.Size = Vector3.new(0.2, 0.2, 0.2)
+                output.Color = Color3.fromRGB(50, 200, 50)
+                output.Material = Enum.Material.Neon
+                output.Anchored = true
+                output.CanCollide = false
+                output.CanQuery = false
+                output.Position = part.Position
+                output.Parent = part
+            end
+
+            local partInputs = matchingInputs[part] or {}
+            for index = 1, inputCount do
+                local match = partInputs[index]
+                local input = Instance.new("Part")
+                input.Name = "WireConnector_In_" .. index
+                input.Shape = Enum.PartType.Ball
+                input.Size = Vector3.new(0.4, 0.4, 0.4)
+                input.Color = Color3.fromRGB(0, 255, 255)
+                input.Material = Enum.Material.Neon
+                input.Anchored = true
+                input.CanCollide = false
+                input.CanQuery = false
+                input.Position = part.Position
+                if match then
+                    input:SetAttribute("SignalId", match.signalId)
+                    input:SetAttribute("Matched", match.source ~= nil)
+                    if match.source then
+                        input:SetAttribute("SourceName", match.source:GetFullName())
+                    end
+                end
+                input.Parent = part
+            end
+        end
+    end
+
+    return createAnimatedLinks(parts, sequencerWiresEnabled)
+end
+
+local function getCommandSignalIds(data)
+    local ids = {}
+    if type(data) ~= "table" or tonumber(data[1]) ~= 101 or type(data[2]) ~= "string" then
+        return ids
+    end
+
+    for commandText in data[2]:gmatch("[^;]+") do
+        local command, arguments = commandText:match("^%s*(%S+)%s+(.+)%s*$")
+        command = command and command:lower()
+        if command == "signal" then
+            local signalId = arguments:match("^(%d+)")
+            if signalId then
+                ids[#ids + 1] = signalId
+            end
+        elseif command == "signalas" then
+            local signalId = arguments:match("^%S+%s+(%d+)")
+            if signalId then
+                ids[#ids + 1] = signalId
+            end
+        end
+    end
+    return ids
+end
+
+local graphGui
+-- Kept between rebuilds so Refresh (and reopening the graph) lands on the same
+-- window rect and camera instead of snapping back to the default view.
+-- Only Refresh carries a rect into the rebuild; a normal open starts centered.
+local graphPendingState
+-- The live window parts and a forward declaration so the Refresh button can
+-- rebuild from module scope (and so executors can call it directly).
+local graphCurrent
+local refreshLogicGraph
+local function openLogicGraph()
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+    local player = Players.LocalPlayer
+    local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return
+    end
+    if graphGui then
+        graphGui:Destroy()
+    end
+
+    local graphNodes = {}
+    local parts = findAllBasePartsRecursive()
+    for _, part in ipairs(parts) do
+        local data = getData(part)
+        if data then
+            local outputSignalIds = getOutputSignalIds(data)
+            for _, signalId in ipairs(getCommandSignalIds(data)) do
+                outputSignalIds[#outputSignalIds + 1] = signalId
+            end
+            local opcode = tonumber(data[1])
+            -- Events and GUI bricks emit signals through payload fields the
+            -- shared extractor does not know about, so add them for the graph.
+            if opcode == 3 or opcode == 4 then
+                if data[2] ~= nil then
+                    outputSignalIds[#outputSignalIds + 1] = tostring(data[2])
+                end
+            elseif opcode == 200 and type(data[3]) == "table" then
+                for _, button in ipairs(data[3]) do
+                    if type(button) == "table" and button.sI ~= nil then
+                        outputSignalIds[#outputSignalIds + 1] = tostring(button.sI)
+                    end
+                end
+            end
+            -- A GUI brick only belongs in the graph when one of its buttons
+            -- actually sends a signal; plain surfaces and signs are skipped.
+            local includeNode = opcode ~= nil
+            if opcode == 200 then
+                includeNode = false
+                if type(data[3]) == "table" then
+                    for _, button in ipairs(data[3]) do
+                        if type(button) == "table" and button.sI ~= nil then
+                            includeNode = true
+                            break
+                        end
+                    end
+                end
+            end
+            -- Every decoded block becomes a node, so the type filter lists all
+            -- block kinds instead of only the ones that happen to be wired up.
+            if includeNode then
+                graphNodes[#graphNodes + 1] = {
+                    part = part,
+                    data = data,
+                    outputSignalIds = outputSignalIds,
+                }
+            end
+        end
+    end
+
+    local targetsBySignal = {}
+    for index, node in ipairs(graphNodes) do
+        local opcode = tonumber(node.data[1])
+        if opcode ~= 106 and opcode ~= 107 then
+            for _, signalId in ipairs(getClassIds(node.part)) do
+                local targets = targetsBySignal[signalId]
+                if not targets then
+                    targets = {}
+                    targetsBySignal[signalId] = targets
+                end
+                targets[#targets + 1] = index
+            end
+        end
+    end
+
+    local adjacency, edgeSet = {}, {}
+    for index, node in ipairs(graphNodes) do
+        adjacency[index] = {}
+        edgeSet[index] = {}
+        local signalIds = node.outputSignalIds
+        local seenSignals = {}
+        for _, signalId in ipairs(signalIds) do
+            if not seenSignals[signalId] then
+                seenSignals[signalId] = true
+                for _, targetIndex in ipairs(targetsBySignal[signalId] or {}) do
+                    if not edgeSet[index][targetIndex] then
+                        edgeSet[index][targetIndex] = true
+                        adjacency[index][#adjacency[index] + 1] = targetIndex
+                    end
+                end
+            end
+        end
+    end
+
+    -- Tarjan's algorithm groups mutually connected nodes so cycles can be placed in circles.
+    local nextIndex, stack, onStack = 0, {}, {}
+    local visitIndex, lowLink, components = {}, {}, {}
+    local function strongConnect(nodeIndex)
+        nextIndex += 1
+        visitIndex[nodeIndex], lowLink[nodeIndex] = nextIndex, nextIndex
+        stack[#stack + 1] = nodeIndex
+        onStack[nodeIndex] = true
+
+        for _, targetIndex in ipairs(adjacency[nodeIndex]) do
+            if not visitIndex[targetIndex] then
+                strongConnect(targetIndex)
+                lowLink[nodeIndex] = math.min(lowLink[nodeIndex], lowLink[targetIndex])
+            elseif onStack[targetIndex] then
+                lowLink[nodeIndex] = math.min(lowLink[nodeIndex], visitIndex[targetIndex])
+            end
+        end
+
+        if lowLink[nodeIndex] == visitIndex[nodeIndex] then
+            local component = {}
+            repeat
+                local member = table.remove(stack)
+                onStack[member] = nil
+                component[#component + 1] = member
+            until member == nodeIndex
+            components[#components + 1] = component
+        end
+    end
+    for index = 1, #graphNodes do
+        if not visitIndex[index] then
+            strongConnect(index)
+        end
+    end
+
+    local componentOf, componentEdges, indegree, rank = {}, {}, {}, {}
+    for componentIndex, component in ipairs(components) do
+        componentEdges[componentIndex] = {}
+        indegree[componentIndex] = 0
+        rank[componentIndex] = 0
+        for _, nodeIndex in ipairs(component) do
+            componentOf[nodeIndex] = componentIndex
+        end
+    end
+    for sourceIndex, targets in ipairs(adjacency) do
+        local sourceComponent = componentOf[sourceIndex]
+        for _, targetIndex in ipairs(targets) do
+            local targetComponent = componentOf[targetIndex]
+            if sourceComponent ~= targetComponent and not componentEdges[sourceComponent][targetComponent] then
+                componentEdges[sourceComponent][targetComponent] = true
+                indegree[targetComponent] += 1
+            end
+        end
+    end
+
+    local queue = {}
+    local parentComponent, childComponents = {}, {}
+    for index = 1, #components do
+        childComponents[index] = {}
+        if indegree[index] == 0 then
+            queue[#queue + 1] = index
+        end
+    end
+    local queueIndex = 1
+    while queueIndex <= #queue do
+        local sourceComponent = queue[queueIndex]
+        queueIndex += 1
+        for targetComponent in pairs(componentEdges[sourceComponent]) do
+            rank[targetComponent] = math.max(rank[targetComponent], rank[sourceComponent] + 1)
+            if not parentComponent[targetComponent] then
+                parentComponent[targetComponent] = sourceComponent
+                childComponents[sourceComponent][#childComponents[sourceComponent] + 1] = targetComponent
+            end
+            indegree[targetComponent] -= 1
+            if indegree[targetComponent] == 0 then
+                queue[#queue + 1] = targetComponent
+            end
+        end
+    end
+
+    local positions = {}
+    local nodeWidth, nodeHeight = 260, 100
+    local componentRadius, componentHeight, componentWidth = {}, {}, {}
+    local depth, rowHeights = {}, {}
+    local branchGap, rootGap, rowGap = 110, 150, 110
+
+    local function measureComponent(componentIndex, level)
+        depth[componentIndex] = level
+        local count = #components[componentIndex]
+        local radius = count > 1 and math.max(135, count * 46) or 0
+        componentRadius[componentIndex] = radius
+        componentHeight[componentIndex] = count > 1 and radius * 2 + nodeHeight or nodeHeight
+        componentWidth[componentIndex] = count > 1 and radius * 2 + nodeWidth or nodeWidth
+        rowHeights[level] = math.max(rowHeights[level] or 0, componentHeight[componentIndex])
+        for _, childIndex in ipairs(childComponents[componentIndex]) do
+            measureComponent(childIndex, level + 1)
+        end
+    end
+
+    local roots = {}
+    for index = 1, #components do
+        if not parentComponent[index] then
+            roots[#roots + 1] = index
+            measureComponent(index, 0)
+        end
+    end
+
+    local subtreeWidths = {}
+    local function measureTree(componentIndex)
+        local children = childComponents[componentIndex]
+        local childrenWidth = 0
+        for _, childIndex in ipairs(children) do
+            childrenWidth += measureTree(childIndex) + branchGap
+        end
+        if #children > 0 then
+            childrenWidth -= branchGap
+        end
+        subtreeWidths[componentIndex] = math.max(componentWidth[componentIndex], childrenWidth)
+        return subtreeWidths[componentIndex]
+    end
+
+    local maxDepth, rowY = 0, {}
+    for _, rootIndex in ipairs(roots) do
+        measureTree(rootIndex)
+    end
+    for _, level in pairs(depth) do
+        maxDepth = math.max(maxDepth, level)
+    end
+
+    local graphHeight, cursorY = 300, 90
+    for level = 0, maxDepth do
+        rowY[level] = cursorY
+        cursorY += (rowHeights[level] or nodeHeight) + rowGap
+    end
+    graphHeight = math.max(graphHeight, cursorY + 40)
+
+    local function placeTree(componentIndex, leftX)
+        local span = subtreeWidths[componentIndex]
+        local centerX = leftX + span / 2
+        local centerY = rowY[depth[componentIndex]] + rowHeights[depth[componentIndex]] / 2
+        local component = components[componentIndex]
+        local radius = componentRadius[componentIndex]
+        for memberIndex, nodeIndex in ipairs(component) do
+            local angle = #component > 1 and ((memberIndex - 1) / #component) * math.pi * 2 - math.pi / 2 or 0
+            positions[nodeIndex] = {
+                x = centerX + math.cos(angle) * radius,
+                y = centerY + math.sin(angle) * radius,
+            }
+        end
+
+        local children = childComponents[componentIndex]
+        local childrenWidth = 0
+        for _, childIndex in ipairs(children) do
+            childrenWidth += subtreeWidths[childIndex] + branchGap
+        end
+        if #children > 0 then
+            childrenWidth -= branchGap
+        end
+        local childX = centerX - childrenWidth / 2
+        for _, childIndex in ipairs(children) do
+            placeTree(childIndex, childX)
+            childX += subtreeWidths[childIndex] + branchGap
+        end
+    end
+
+    local totalRootWidth = 0
+    for _, rootIndex in ipairs(roots) do
+        totalRootWidth += subtreeWidths[rootIndex] + rootGap
+    end
+    if #roots > 0 then
+        totalRootWidth -= rootGap
+    end
+    local graphWidth = math.max(300, totalRootWidth + 300)
+    local rootX = 150
+    for _, rootIndex in ipairs(roots) do
+        placeTree(rootIndex, rootX)
+        rootX += subtreeWidths[rootIndex] + rootGap
+    end
+
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "MAS_LogicGraph"
+    screen.ResetOnSpawn = false
+    screen.DisplayOrder = 20
+    screen.Parent = playerGui
+    graphGui = screen
+
+    local background = Instance.new("Frame")
+    background.Name = "GraphWindow"
+    background.AnchorPoint = Vector2.new(0.5, 0.5)
+    local pending = graphPendingState
+    graphPendingState = nil
+    background.Position = (pending and pending.position) or UDim2.fromScale(0.5, 0.5)
+    background.Size = (pending and pending.size) or UDim2.new(0.9, 0, 0.85, 0)
+    background.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+    background.BorderSizePixel = 0
+    background.Parent = screen
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 44)
+    header.BackgroundColor3 = Color3.fromRGB(30, 36, 50)
+    header.Active = true
+    header.Parent = background
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -426, 1, 0)
+    title.Position = UDim2.fromOffset(12, 0)
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.new(1, 1, 1)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextTruncate = Enum.TextTruncate.AtEnd
+    title.Font = Enum.Font.Code
+    title.TextSize = 18
+    title.Text = ("Logic graph • %d nodes • scroll to zoom, drag to pan, corner to resize"):format(#graphNodes)
+    title.Parent = header
+    local baseTitle = title.Text
+
+    -- Windows caption-style close: flat until hovered, then the red bar with
+    -- a white X, filling the header height.
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(46, 44)
+    close.Position = UDim2.new(1, -46, 0, 0)
+    close.BackgroundColor3 = Color3.fromRGB(232, 17, 35)
+    close.BackgroundTransparency = 1
+    close.BorderSizePixel = 0
+    close.AutoButtonColor = false
+    close.Text = ""
+    close.Parent = header
+
+    -- Draw the X with two bars: the glyph is far too small at any text size.
+    local closeBars = {}
+    for _, rotation in ipairs({45, -45}) do
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.fromOffset(26, 2)
+        bar.AnchorPoint = Vector2.new(0.5, 0.5)
+        bar.Position = UDim2.fromScale(0.5, 0.5)
+        bar.Rotation = rotation
+        bar.BackgroundColor3 = Color3.fromRGB(235, 238, 245)
+        bar.BorderSizePixel = 0
+        bar.Parent = close
+        closeBars[#closeBars + 1] = bar
+    end
+    local function tintClose(color)
+        for _, bar in ipairs(closeBars) do
+            bar.BackgroundColor3 = color
+        end
+    end
+    close.MouseEnter:Connect(function()
+        close.BackgroundTransparency = 0
+        tintClose(Color3.new(1, 1, 1))
+    end)
+    close.MouseLeave:Connect(function()
+        close.BackgroundTransparency = 1
+        tintClose(Color3.fromRGB(235, 238, 245))
+    end)
+    close.Activated:Connect(function()
+        screen:Destroy()
+    end)
+
+    -- Chrome-style refresh as a matching caption button, left of Close.
+    local refresh = Instance.new("TextButton")
+    refresh.Size = UDim2.fromOffset(42, 44)
+    refresh.Position = UDim2.new(1, -88, 0, 0)
+    refresh.BackgroundColor3 = Color3.new(1, 1, 1)
+    refresh.BackgroundTransparency = 1
+    refresh.BorderSizePixel = 0
+    refresh.Text = ""
+    refresh.AutoButtonColor = false
+    refresh.Parent = header
+
+    local refreshIcon = Instance.new("ImageLabel")
+    refreshIcon.Size = UDim2.fromOffset(19, 19)
+    refreshIcon.Position = UDim2.fromScale(0.5, 0.5)
+    refreshIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+    refreshIcon.BackgroundTransparency = 1
+    refreshIcon.Image = "rbxassetid://10734933222"
+    refreshIcon.ImageColor3 = Color3.fromRGB(225, 233, 250)
+    refreshIcon.Parent = refresh
+
+    refresh.MouseEnter:Connect(function()
+        refresh.BackgroundTransparency = 0.9
+        refreshIcon.ImageColor3 = Color3.new(1, 1, 1)
+    end)
+    refresh.MouseLeave:Connect(function()
+        refresh.BackgroundTransparency = 1
+        refreshIcon.ImageColor3 = Color3.fromRGB(225, 233, 250)
+    end)
+
+    -- Node filters: block type plus a live "contains" text filter.
+    local kindNames = {}
+    local kindCounts = {}
+    local graphNodeEntries = {}
+    local graphWireFrames = {}
+    local selectedKinds = {}
+    local applyGraphFilter
+    local syncTypeButton
+    local typeMenu, typeCatcher
+
+    local function closeTypeMenu()
+        if typeCatcher then
+            typeCatcher:Destroy()
+            typeCatcher = nil
+        end
+        if typeMenu then
+            typeMenu:Destroy()
+            typeMenu = nil
+        end
+    end
+
+    local searchHolder = Instance.new("Frame")
+    searchHolder.Size = UDim2.fromOffset(190, 28)
+    searchHolder.Position = UDim2.new(1, -286, 0.5, -14)
+    searchHolder.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    searchHolder.BorderSizePixel = 0
+    searchHolder.ZIndex = 2
+    searchHolder.Parent = header
+    local searchCorner = Instance.new("UICorner")
+    searchCorner.CornerRadius = UDim.new(0, 6)
+    searchCorner.Parent = searchHolder
+    local searchStroke = Instance.new("UIStroke")
+    searchStroke.Color = Color3.fromRGB(70, 82, 105)
+    searchStroke.Thickness = 1
+    searchStroke.Transparency = 0.1
+    searchStroke.Parent = searchHolder
+
+    local searchBox = Instance.new("TextBox")
+    searchBox.Name = "NodeSearch"
+    searchBox.Size = UDim2.new(1, -46, 1, 0)
+    searchBox.Position = UDim2.fromOffset(10, 0)
+    searchBox.BackgroundTransparency = 1
+    searchBox.Text = ""
+    searchBox.PlaceholderText = "Search…"
+    searchBox.PlaceholderColor3 = Color3.fromRGB(118, 130, 152)
+    searchBox.TextColor3 = Color3.fromRGB(228, 235, 248)
+    searchBox.TextSize = 14
+    searchBox.Font = Enum.Font.Gotham
+    searchBox.TextXAlignment = Enum.TextXAlignment.Left
+    searchBox.ClearTextOnFocus = false
+    searchBox.ZIndex = 3
+    searchBox.Parent = searchHolder
+
+    -- The syntax help lives behind a [?] button, so the placeholder stays short
+    -- and the box can never overflow into the refresh button.
+    local helpPopup, helpCatcher
+    local function closeHelp()
+        if helpCatcher then
+            helpCatcher:Destroy()
+            helpCatcher = nil
+        end
+        if helpPopup then
+            helpPopup:Destroy()
+            helpPopup = nil
+        end
+    end
+
+    local helpButton = Instance.new("TextButton")
+    helpButton.Name = "SearchHelp"
+    helpButton.Size = UDim2.fromOffset(18, 18)
+    helpButton.Position = UDim2.new(1, -22, 0.5, -9)
+    helpButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+    helpButton.BorderSizePixel = 0
+    helpButton.Text = "?"
+    helpButton.TextColor3 = Color3.fromRGB(200, 215, 240)
+    helpButton.Font = Enum.Font.GothamBold
+    helpButton.TextSize = 12
+    helpButton.AutoButtonColor = false
+    helpButton.ZIndex = 3
+    helpButton.Parent = searchHolder
+    local helpCorner = Instance.new("UICorner")
+    helpCorner.CornerRadius = UDim.new(1, 0)
+    helpCorner.Parent = helpButton
+    helpButton.MouseEnter:Connect(function()
+        helpButton.BackgroundColor3 = Color3.fromRGB(60, 80, 112)
+    end)
+    helpButton.MouseLeave:Connect(function()
+        helpButton.BackgroundColor3 = Color3.fromRGB(46, 60, 84)
+    end)
+
+    local function openHelp()
+        closeHelp()
+        helpCatcher = Instance.new("TextButton")
+        helpCatcher.Name = "SearchHelpCatcher"
+        helpCatcher.Size = UDim2.fromScale(1, 1)
+        helpCatcher.BackgroundTransparency = 1
+        helpCatcher.Text = ""
+        helpCatcher.AutoButtonColor = false
+        helpCatcher.ZIndex = 58
+        helpCatcher.Parent = screen
+        helpCatcher.Activated:Connect(closeHelp)
+
+        helpPopup = Instance.new("Frame")
+        helpPopup.Name = "SearchHelpPopup"
+        helpPopup.AnchorPoint = Vector2.new(1, 0)
+        helpPopup.Position = UDim2.new(1, -16, 0, 58)
+        helpPopup.Size = UDim2.fromOffset(340, 142)
+        helpPopup.BackgroundColor3 = Color3.fromRGB(24, 29, 41)
+        helpPopup.BorderSizePixel = 0
+        helpPopup.ZIndex = 60
+        helpPopup.Parent = background
+        local popupCorner = Instance.new("UICorner")
+        popupCorner.CornerRadius = UDim.new(0, 8)
+        popupCorner.Parent = helpPopup
+        local popupStroke = Instance.new("UIStroke")
+        popupStroke.Color = Color3.fromRGB(70, 82, 105)
+        popupStroke.Thickness = 1
+        popupStroke.Transparency = 0.15
+        popupStroke.Parent = helpPopup
+
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, -24, 0, 18)
+        titleLabel.Position = UDim2.fromOffset(12, 10)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "Search help"
+        titleLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
+        titleLabel.Font = Enum.Font.GothamBold
+        titleLabel.TextSize = 13
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+        titleLabel.ZIndex = 61
+        titleLabel.Parent = helpPopup
+
+        local body = Instance.new("TextLabel")
+        body.Size = UDim2.new(1, -24, 1, -38)
+        body.Position = UDim2.fromOffset(12, 30)
+        body.BackgroundTransparency = 1
+        body.Text = table.concat({
+            '<font color="#68DDF5">text</font>  matches a block kind and its payload.',
+            '<font color="#68DDF5">signal:9201,9203</font>  blocks that send or receive those ids.',
+            '<font color="#68DDF5">signal:9201 luck</font>  ids plus payload text.',
+            '<font color="#68DDF5">All types</font>  tick several kinds; All types clears.',
+        }, "\n\n")
+        body.TextColor3 = Color3.fromRGB(198, 208, 226)
+        body.Font = Enum.Font.Gotham
+        body.TextSize = 12
+        body.TextXAlignment = Enum.TextXAlignment.Left
+        body.TextYAlignment = Enum.TextYAlignment.Top
+        body.TextWrapped = true
+        body.RichText = true
+        body.ZIndex = 61
+        body.Parent = helpPopup
+    end
+
+    helpButton.Activated:Connect(function()
+        if helpPopup then
+            closeHelp()
+        else
+            openHelp()
+        end
+    end)
+
+    -- Block-type filter with a small menu; "All types" clears it.
+    local typeButton = Instance.new("TextButton")
+    typeButton.Name = "TypeFilter"
+    typeButton.Size = UDim2.fromOffset(116, 28)
+    typeButton.Position = UDim2.new(1, -410, 0.5, -14)
+    typeButton.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    typeButton.BorderSizePixel = 0
+    typeButton.Text = "All types"
+    typeButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+    typeButton.Font = Enum.Font.Gotham
+    typeButton.TextSize = 14
+    typeButton.TextTruncate = Enum.TextTruncate.AtEnd
+    typeButton.AutoButtonColor = false
+    typeButton.ZIndex = 2
+    typeButton.Parent = header
+    local typeCorner = Instance.new("UICorner")
+    typeCorner.CornerRadius = UDim.new(0, 6)
+    typeCorner.Parent = typeButton
+    local typeStroke = Instance.new("UIStroke")
+    typeStroke.Color = Color3.fromRGB(70, 82, 105)
+    typeStroke.Thickness = 1
+    typeStroke.Transparency = 0.1
+    typeStroke.Parent = typeButton
+
+    syncTypeButton = function()
+        local selected, onlyKind = 0, nil
+        for kind in pairs(selectedKinds) do
+            selected = selected + 1
+            onlyKind = kind
+        end
+        if selected == 0 then
+            typeButton.Text = "All types"
+            typeButton.TextColor3 = Color3.fromRGB(200, 210, 230)
+        elseif selected == 1 then
+            typeButton.Text = #onlyKind > 14 and (onlyKind:sub(1, 13) .. "…") or onlyKind
+            typeButton.TextColor3 = Color3.new(1, 1, 1)
+        else
+            typeButton.Text = ("%d types"):format(selected)
+            typeButton.TextColor3 = Color3.new(1, 1, 1)
+        end
+    end
+
+    local function openTypeMenu()
+        closeTypeMenu()
+        local rows = #kindNames + 1
+        local menuHeight = math.min(rows, 10) * 30 + 8
+        local catcher = Instance.new("TextButton")
+        catcher.Name = "TypeMenuCatcher"
+        catcher.Size = UDim2.fromScale(1, 1)
+        catcher.BackgroundTransparency = 1
+        catcher.Text = ""
+        catcher.ZIndex = 38
+        catcher.AutoButtonColor = false
+        catcher.Parent = screen
+        catcher.Activated:Connect(closeTypeMenu)
+        typeCatcher = catcher
+
+        local menu = Instance.new("ScrollingFrame")
+        menu.Name = "TypeFilterMenu"
+        menu.Position = UDim2.new(1, -410, 0, 40)
+        menu.Size = UDim2.fromOffset(198, menuHeight)
+        menu.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
+        menu.BackgroundTransparency = 0.02
+        menu.BorderSizePixel = 0
+        menu.ScrollBarThickness = 5
+        menu.ScrollBarImageColor3 = Color3.fromRGB(90, 105, 130)
+        menu.CanvasSize = UDim2.fromOffset(0, rows * 30 + 8)
+        menu.ZIndex = 39
+        menu.Parent = header
+        typeMenu = menu
+
+        local menuCorner = Instance.new("UICorner")
+        menuCorner.CornerRadius = UDim.new(0, 6)
+        menuCorner.Parent = menu
+        local menuStroke = Instance.new("UIStroke")
+        menuStroke.Color = Color3.fromRGB(70, 82, 105)
+        menuStroke.Thickness = 1
+        menuStroke.Transparency = 0.05
+        menuStroke.Parent = menu
+
+        local padding = Instance.new("UIPadding")
+        padding.PaddingLeft = UDim.new(0, 4)
+        padding.PaddingRight = UDim.new(0, 4)
+        padding.PaddingTop = UDim.new(0, 4)
+        padding.Parent = menu
+
+        local rowGroup = Instance.new("Frame")
+        rowGroup.Name = "TypeRows"
+        rowGroup.Size = UDim2.fromScale(1, 1)
+        rowGroup.BackgroundTransparency = 1
+        rowGroup.Parent = menu
+
+        local function refreshRows()
+            for _, child in ipairs(rowGroup:GetChildren()) do
+                child:Destroy()
+            end
+            local anySelected = next(selectedKinds) ~= nil
+            local function addRow(rowIndex, label, kind)
+                local ticked = kind == nil and not anySelected or (kind ~= nil and selectedKinds[kind] == true)
+                local baseColor = ticked and Color3.fromRGB(46, 60, 84) or Color3.fromRGB(24, 29, 40)
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, -8, 0, 28)
+                row.Position = UDim2.fromOffset(0, (rowIndex - 1) * 30)
+                row.BackgroundColor3 = baseColor
+                row.BorderSizePixel = 0
+                row.Text = ""
+                row.AutoButtonColor = false
+                row.ZIndex = 40
+                row.Parent = rowGroup
+
+                local box = Instance.new("Frame")
+                box.Size = UDim2.fromOffset(14, 14)
+                box.Position = UDim2.fromOffset(6, 7)
+                box.BackgroundColor3 = ticked and Color3.fromRGB(82, 146, 255) or Color3.fromRGB(15, 19, 27)
+                box.BorderSizePixel = 0
+                box.ZIndex = 41
+                box.Parent = row
+                local boxCorner = Instance.new("UICorner")
+                boxCorner.CornerRadius = UDim.new(0, 3)
+                boxCorner.Parent = box
+                local boxStroke = Instance.new("UIStroke")
+                boxStroke.Color = ticked and Color3.fromRGB(150, 190, 255) or Color3.fromRGB(92, 106, 132)
+                boxStroke.Thickness = 1
+                boxStroke.Parent = box
+                if ticked then
+                    local shortBar = Instance.new("Frame")
+                    shortBar.Size = UDim2.fromOffset(5, 2)
+                    shortBar.AnchorPoint = Vector2.new(0.5, 0.5)
+                    shortBar.Position = UDim2.fromScale(0.34, 0.6)
+                    shortBar.Rotation = 45
+                    shortBar.BackgroundColor3 = Color3.new(1, 1, 1)
+                    shortBar.BorderSizePixel = 0
+                    shortBar.ZIndex = 42
+                    shortBar.Parent = box
+                    local longBar = Instance.new("Frame")
+                    longBar.Size = UDim2.fromOffset(8, 2)
+                    longBar.AnchorPoint = Vector2.new(0.5, 0.5)
+                    longBar.Position = UDim2.fromScale(0.62, 0.46)
+                    longBar.Rotation = -45
+                    longBar.BackgroundColor3 = Color3.new(1, 1, 1)
+                    longBar.BorderSizePixel = 0
+                    longBar.ZIndex = 42
+                    longBar.Parent = box
+                end
+
+                local text = Instance.new("TextLabel")
+                text.Size = UDim2.new(1, -30, 1, 0)
+                text.Position = UDim2.fromOffset(26, 0)
+                text.BackgroundTransparency = 1
+                text.Text = label
+                text.TextXAlignment = Enum.TextXAlignment.Left
+                text.TextColor3 = ticked and Color3.new(1, 1, 1) or Color3.fromRGB(215, 224, 240)
+                text.Font = Enum.Font.Gotham
+                text.TextSize = 14
+                text.TextTruncate = Enum.TextTruncate.AtEnd
+                text.ZIndex = 41
+                text.Parent = row
+
+                row.MouseEnter:Connect(function()
+                    row.BackgroundColor3 = Color3.fromRGB(42, 52, 72)
+                end)
+                row.MouseLeave:Connect(function()
+                    row.BackgroundColor3 = baseColor
+                end)
+                row.Activated:Connect(function()
+                    if kind == nil then
+                        selectedKinds = {}
+                    elseif selectedKinds[kind] then
+                        selectedKinds[kind] = nil
+                    else
+                        selectedKinds[kind] = true
+                    end
+                    syncTypeButton()
+                    refreshRows()
+                    if applyGraphFilter then
+                        applyGraphFilter()
+                    end
+                end)
+            end
+
+            addRow(1, ("All types  (%d)"):format(#graphNodeEntries), nil)
+            for optionIndex, kind in ipairs(kindNames) do
+                addRow(optionIndex + 1, ("%s  (%d)"):format(kind, kindCounts[kind] or 0), kind)
+            end
+        end
+
+        refreshRows()
+    end
+
+    typeButton.Activated:Connect(function()
+        if typeMenu then
+            closeTypeMenu()
+        else
+            openTypeMenu()
+        end
+    end)
+    if type(masInterpreter) == "table" then
+        masInterpreter.openGraphFilters = openTypeMenu
+    end
+    typeButton.MouseEnter:Connect(function()
+        typeButton.BackgroundColor3 = Color3.fromRGB(34, 41, 56)
+    end)
+    typeButton.MouseLeave:Connect(function()
+        typeButton.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+    end)
+
+    local viewport = Instance.new("Frame")
+    viewport.Position = UDim2.fromOffset(0, 44)
+    viewport.Size = UDim2.new(1, 0, 1, -44)
+    viewport.BackgroundColor3 = Color3.fromRGB(18, 22, 32)
+    local canvasTint = Instance.new("UIGradient")
+    canvasTint.Rotation = 90
+    canvasTint.Color = ColorSequence.new(Color3.fromRGB(27, 33, 47), Color3.fromRGB(12, 15, 22))
+    canvasTint.Parent = viewport
+    viewport.ClipsDescendants = true
+    viewport.Active = true
+    viewport.Parent = background
+
+    local resizeGrip = Instance.new("TextButton")
+    resizeGrip.Name = "ResizeGrip"
+    resizeGrip.Size = UDim2.fromOffset(26, 26)
+    resizeGrip.AnchorPoint = Vector2.new(1, 1)
+    resizeGrip.Position = UDim2.new(1, -2, 1, -2)
+    resizeGrip.BackgroundColor3 = Color3.fromRGB(70, 85, 115)
+    resizeGrip.BackgroundTransparency = 0.15
+    resizeGrip.Text = "◢"
+    resizeGrip.TextColor3 = Color3.new(1, 1, 1)
+    resizeGrip.TextSize = 18
+    resizeGrip.Font = Enum.Font.Code
+    resizeGrip.ZIndex = 30
+    resizeGrip.Parent = background
+
+    local gripStroke = Instance.new("UIStroke")
+    gripStroke.Color = Color3.fromRGB(225, 235, 255)
+    gripStroke.Transparency = 0.55
+    gripStroke.Thickness = 1
+    gripStroke.Parent = resizeGrip
+    resizeGrip.MouseEnter:Connect(function()
+        resizeGrip.BackgroundColor3 = Color3.fromRGB(95, 115, 155)
+    end)
+    resizeGrip.MouseLeave:Connect(function()
+        resizeGrip.BackgroundColor3 = Color3.fromRGB(70, 85, 115)
+    end)
+
+    local content = Instance.new("Frame")
+    content.Name = "GraphContent"
+    content.Size = UDim2.fromOffset(graphWidth, graphHeight)
+    content.Position = (pending and pending.contentPosition) or UDim2.fromOffset(40, 40)
+    content.BackgroundTransparency = 1
+    content.Parent = viewport
+    local scale = Instance.new("UIScale")
+    scale.Scale = (pending and pending.scale) or 1
+    scale.Parent = content
+    graphCurrent = {background = background, content = content, scale = scale}
+
+    -- Constellation backdrop: a few drifting dots linked to close neighbours,
+    -- drawn behind the canvas so the graph is not a flat dark rectangle.
+    local constellation = Instance.new("Frame")
+    constellation.Name = "Constellation"
+    constellation.Size = UDim2.fromScale(1, 1)
+    constellation.BackgroundTransparency = 1
+    -- Global ZIndexBehaviour: 0 would sit under the opaque window background.
+    constellation.ZIndex = 1
+    constellation.Parent = viewport
+
+    local GRID_COLUMNS = 10
+    local GRID_ROWS = 4
+    local DOT_COUNT = GRID_COLUMNS * GRID_ROWS
+    local MAX_LINKS = 40
+    local constellationDots = {}
+    local constellationLines = {}
+    local constellationRandom = Random.new()
+    for index = 1, DOT_COUNT do
+        local dot = Instance.new("Frame")
+        local dotSize = index % 6 == 0 and 4 or 3
+        dot.Size = UDim2.fromOffset(dotSize, dotSize)
+        dot.AnchorPoint = Vector2.new(0.5, 0.5)
+        dot.BackgroundColor3 = Color3.fromRGB(150, 172, 205)
+        dot.BackgroundTransparency = 0.3 + constellationRandom:NextNumber() * 0.3
+        dot.BorderSizePixel = 0
+        dot.ZIndex = 1
+        dot.Parent = constellation
+        local angle = constellationRandom:NextNumber(0, math.pi * 2)
+        local speed = 0.0016 + constellationRandom:NextNumber() * 0.0026
+        local column = (index - 1) % GRID_COLUMNS
+        local row = math.floor((index - 1) / GRID_COLUMNS)
+        constellationDots[index] = {
+            frame = dot,
+            x = (column + 0.15 + constellationRandom:NextNumber() * 0.7) / GRID_COLUMNS,
+            y = (row + 0.15 + constellationRandom:NextNumber() * 0.7) / GRID_ROWS,
+            vx = math.cos(angle) * speed,
+            vy = math.sin(angle) * speed,
+        }
+    end
+
+    local function constellationLine(index)
+        local line = constellationLines[index]
+        if not line then
+            line = Instance.new("Frame")
+            line.AnchorPoint = Vector2.new(0, 0.5)
+            line.BorderSizePixel = 0
+            line.BackgroundColor3 = Color3.fromRGB(140, 165, 205)
+            line.ZIndex = 1
+            line.Parent = constellation
+            constellationLines[index] = line
+        end
+        return line
+    end
+
+    local constellationClock = 0
+    local constellationConnection = game:GetService("RunService").Heartbeat:Connect(function()
+        local now = os.clock()
+        local step = now - constellationClock
+        if step < 0.05 then
+            return
+        end
+        constellationClock = now
+        local size = viewport.AbsoluteSize
+        if size.X < 2 or size.Y < 2 then
+            return
+        end
+        step = math.min(step, 0.25)
+        local aspect = size.X / size.Y
+        for _, dot in ipairs(constellationDots) do
+            dot.x = dot.x + dot.vx * step
+            dot.y = dot.y + dot.vy * step
+            if dot.x < 0 then
+                dot.x, dot.vx = 0, -dot.vx
+            elseif dot.x > 1 then
+                dot.x, dot.vx = 1, -dot.vx
+            end
+            if dot.y < 0 then
+                dot.y, dot.vy = 0, -dot.vy
+            elseif dot.y > 1 then
+                dot.y, dot.vy = 1, -dot.vy
+            end
+            dot.frame.Position = UDim2.fromScale(dot.x, dot.y)
+        end
+
+        local used = 0
+        local linked = {}
+        for first = 1, DOT_COUNT do
+            local a = constellationDots[first]
+            local nearest, nearestDistance = nil, math.huge
+            for other = 1, DOT_COUNT do
+                if other ~= first then
+                    local b = constellationDots[other]
+                    local dx = (a.x - b.x) * aspect
+                    local dy = a.y - b.y
+                    local distance = math.sqrt(dx * dx + dy * dy)
+                    if distance < nearestDistance then
+                        nearest, nearestDistance = other, distance
+                    end
+                end
+            end
+            local candidates = {
+                { index = nearest, distance = nearestDistance },
+            }
+            for _, candidate in ipairs(candidates) do
+                local second = candidate.index
+                if second and second > first and used < MAX_LINKS then
+                    local key = first * 1000 + second
+                    if not linked[key] then
+                        linked[key] = true
+                        used = used + 1
+                        local b = constellationDots[second]
+                        local x1, y1 = a.x * size.X, a.y * size.Y
+                        local x2, y2 = b.x * size.X, b.y * size.Y
+                        local length = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+                        local line = constellationLine(used)
+                        line.Visible = length >= 1
+                        line.Position = UDim2.fromOffset(x1, y1)
+                        line.Size = UDim2.fromOffset(math.max(length, 1), 1)
+                        line.Rotation = math.deg(math.atan2(y2 - y1, x2 - x1))
+                        line.BackgroundTransparency = 0.7 + 0.18 * math.min(candidate.distance, 1)
+                    end
+                end
+            end
+        end
+        for index = used + 1, #constellationLines do
+            constellationLines[index].Visible = false
+        end
+    end)
+
+    -- Rebuild from the current workspace state without losing the window rect
+    -- or the current pan/zoom, since a build keeps changing while it is open.
+    refresh.Activated:Connect(function()
+        refreshLogicGraph()
+    end)
+
+    local function addSegment(x1, y1, x2, y2, thickness)
+        local dx, dy = x2 - x1, y2 - y1
+        local length = math.sqrt(dx * dx + dy * dy)
+        if length < 1 then
+            return
+        end
+        local line = Instance.new("Frame")
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = Color3.fromRGB(65, 205, 220)
+        line.AnchorPoint = Vector2.new(0.5, 0.5)
+        line.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+        line.Size = UDim2.fromOffset(length, thickness or 3)
+        line.Rotation = math.deg(math.atan2(dy, dx))
+        line.Parent = content
+        graphWireFrames[#graphWireFrames + 1] = line
+    end
+
+    for sourceIndex, targets in ipairs(adjacency) do
+        local sourcePosition = positions[sourceIndex]
+        for _, targetIndex in ipairs(targets) do
+            local targetPosition = positions[targetIndex]
+            if sourceIndex == targetIndex then
+                local radius = 48
+                local previousX, previousY
+                for step = 0, 12 do
+                    local angle = (step / 12) * math.pi * 2
+                    local x = sourcePosition.x + math.cos(angle) * radius
+                    local y = sourcePosition.y - 42 + math.sin(angle) * radius
+                    if previousX then
+                        addSegment(previousX, previousY, x, y, 3)
+                    end
+                    previousX, previousY = x, y
+                end
+            else
+                local dx = targetPosition.x - sourcePosition.x
+                local dy = targetPosition.y - sourcePosition.y
+                local length = math.sqrt(dx * dx + dy * dy)
+                if length > 0 then
+                    local ux, uy = dx / length, dy / length
+                    local startX = sourcePosition.x + ux * (nodeWidth / 2)
+                    local startY = sourcePosition.y + uy * (nodeHeight / 2)
+                    local endX = targetPosition.x - ux * (nodeWidth / 2)
+                    local endY = targetPosition.y - uy * (nodeHeight / 2)
+                    addSegment(startX, startY, endX, endY, 3)
+                    local arrowLength, arrowWidth = 13, 7
+                    addSegment(endX, endY, endX - ux * arrowLength - uy * arrowWidth,
+                        endY - uy * arrowLength + ux * arrowWidth, 3)
+                    addSegment(endX, endY, endX - ux * arrowLength + uy * arrowWidth,
+                        endY - uy * arrowLength - ux * arrowWidth, 3)
+                end
+            end
+        end
+    end
+
+    -- One shared card for the (i) buttons: it lists the signals a node listens
+    -- to and the signals it sends, without cluttering every node.
+    local signalCard = Instance.new("Frame")
+    signalCard.Name = "SignalCard"
+    signalCard.Size = UDim2.fromOffset(210, 64)
+    signalCard.BackgroundColor3 = Color3.fromRGB(16, 21, 31)
+    signalCard.BackgroundTransparency = 0.02
+    signalCard.BorderSizePixel = 0
+    signalCard.Visible = false
+    signalCard.ZIndex = 45
+    -- Parented to the screen, not the canvas: the card must not shrink with the
+    -- graph zoom, and it never gets clipped by the viewport.
+    signalCard.Parent = screen
+    local cardCorner = Instance.new("UICorner")
+    cardCorner.CornerRadius = UDim.new(0, 6)
+    cardCorner.Parent = signalCard
+    local cardStroke = Instance.new("UIStroke")
+    cardStroke.Color = Color3.fromRGB(65, 205, 220)
+    cardStroke.Thickness = 1
+    cardStroke.Transparency = 0.35
+    cardStroke.Parent = signalCard
+    local cardTitle = Instance.new("TextLabel")
+    cardTitle.Size = UDim2.new(1, -20, 0, 18)
+    cardTitle.Position = UDim2.fromOffset(10, 6)
+    cardTitle.BackgroundTransparency = 1
+    cardTitle.Font = Enum.Font.Code
+    cardTitle.TextSize = 13
+    cardTitle.TextColor3 = Color3.fromRGB(120, 225, 240)
+    cardTitle.TextXAlignment = Enum.TextXAlignment.Left
+    -- Child ZIndex must sit above the card frame (45), otherwise the labels
+    -- render behind their own background and the card looks empty.
+    cardTitle.ZIndex = 46
+    cardTitle.Parent = signalCard
+    local cardBody = Instance.new("TextLabel")
+    cardBody.Position = UDim2.fromOffset(10, 24)
+    cardBody.BackgroundTransparency = 1
+    cardBody.Font = Enum.Font.Code
+    cardBody.TextSize = 11
+    cardBody.TextColor3 = Color3.fromRGB(190, 214, 230)
+    cardBody.TextXAlignment = Enum.TextXAlignment.Left
+    cardBody.TextYAlignment = Enum.TextYAlignment.Top
+    cardBody.TextWrapped = true
+    cardBody.ZIndex = 46
+    cardBody.Parent = signalCard
+
+    local function showSignalCard(node, frame)
+        local inputs = {}
+        for _, id in ipairs(getClassIds(node.part)) do
+            inputs[#inputs + 1] = tostring(id)
+        end
+        local outputs = {}
+        for _, id in ipairs(node.outputSignalIds) do
+            outputs[#outputs + 1] = tostring(id)
+        end
+        local inText = #inputs > 0 and table.concat(inputs, ", ") or "none"
+        local outText = #outputs > 0 and table.concat(outputs, ", ") or "none"
+        cardTitle.Text = node.part.Name
+        cardBody.Text = "In   " .. inText .. "\nOut  " .. outText
+        local lineCount = math.ceil(#inText / 30) + math.ceil(#outText / 30)
+        local cardHeight = 34 + math.max(2, lineCount) * 14
+        signalCard.Size = UDim2.fromOffset(210, cardHeight)
+        cardBody.Size = UDim2.new(1, -20, 0, cardHeight - 30)
+        local bounds = background.AbsolutePosition
+        local limitX = bounds.X + background.AbsoluteSize.X - 218
+        local limitY = bounds.Y + background.AbsoluteSize.Y - cardHeight - 8
+        local left = frame.AbsolutePosition.X + frame.AbsoluteSize.X + 8
+        local top = frame.AbsolutePosition.Y
+        if left > limitX then
+            left = frame.AbsolutePosition.X - 218
+        end
+        -- The graph can be queried before its first layout pass, when the
+        -- window still reports a zero size; keep the clamp range valid.
+        left = math.clamp(left, bounds.X + 8, math.max(bounds.X + 8, limitX))
+        top = math.clamp(top, bounds.Y + 50, math.max(bounds.Y + 50, limitY))
+        signalCard.Position = UDim2.fromOffset(left, top)
+        signalCard.Visible = true
+    end
+
+    local function teleportToNode(node)
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not root or not node.part then
+            return
+        end
+        root.CFrame = node.part.CFrame * CFrame.new(0, 3, 5)
+    end
+
+    local signalCardNode
+    -- Only a click on the empty canvas closes the card; node clicks leave it
+    -- alone so the (i) button can toggle it without a race.
+    content.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            signalCard.Visible = false
+        end
+    end)
+
+    for index, node in ipairs(graphNodes) do
+        local nodeFrame = Instance.new("Frame")
+        nodeFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+        nodeFrame.Position = UDim2.fromOffset(positions[index].x, positions[index].y)
+        nodeFrame.Size = UDim2.fromOffset(nodeWidth, nodeHeight)
+        nodeFrame.BackgroundColor3 = COLORS[tonumber(node.data[1])] or Color3.fromRGB(55, 65, 85)
+        nodeFrame.BackgroundTransparency = 0.04
+        nodeFrame.BorderSizePixel = 0
+        nodeFrame.ZIndex = 2
+        nodeFrame.Parent = content
+
+        local outline = Instance.new("UIStroke")
+        outline.Color = Color3.fromRGB(225, 235, 255)
+        outline.Transparency = 0.15
+        outline.Thickness = 2
+        outline.Parent = nodeFrame
+
+        local opcode = tonumber(node.data[1])
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Size = UDim2.new(1, -10, 0, 24)
+        nameLabel.Position = UDim2.fromOffset(5, 2)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.TextColor3 = Color3.new(1, 1, 1)
+        nameLabel.TextTransparency = 0
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+        nameLabel.TextStrokeTransparency = 0
+        nameLabel.Font = Enum.Font.Code
+        nameLabel.TextSize = 18
+        nameLabel.Text = opcode == 101 and "CommandExecutor" or node.part.Name
+        -- The node frame is ZIndex 2, so a default-ZIndex label would render
+        -- behind the frame's background and appear as a faint ghost.
+        nameLabel.ZIndex = 3
+        nameLabel.Parent = nodeFrame
+
+        -- Quick actions in the top-right corner: (i) lists the node signal ids
+        -- and TP drops the character next to the block in the world.
+        local function makeNodeButton(text, offsetX, textSize)
+            local button = Instance.new("TextButton")
+            button.Size = UDim2.fromOffset(16, 16)
+            button.Position = UDim2.new(1, offsetX, 0, 5)
+            button.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+            button.BackgroundTransparency = 0.15
+            button.BorderSizePixel = 0
+            button.Text = text
+            button.TextColor3 = Color3.fromRGB(206, 220, 240)
+            button.Font = Enum.Font.GothamBold
+            button.TextSize = textSize
+            button.AutoButtonColor = false
+            button.ZIndex = 4
+            button.Parent = nodeFrame
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 4)
+            corner.Parent = button
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = Color3.fromRGB(120, 150, 190)
+            stroke.Thickness = 1
+            stroke.Transparency = 0.5
+            stroke.Parent = button
+            button.MouseEnter:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(48, 62, 88)
+            end)
+            button.MouseLeave:Connect(function()
+                button.BackgroundColor3 = Color3.fromRGB(26, 33, 46)
+            end)
+            return button
+        end
+
+        local infoButton = makeNodeButton("i", -40, 11)
+        infoButton.Name = "NodeInfo"
+        infoButton.Activated:Connect(function()
+            if signalCard.Visible and signalCardNode == nodeFrame then
+                signalCard.Visible = false
+            else
+                signalCardNode = nodeFrame
+                showSignalCard(node, nodeFrame)
+            end
+        end)
+
+
+        local teleportButton = makeNodeButton("TP", -21, 8)
+        teleportButton.Name = "NodeTeleport"
+        teleportButton.Activated:Connect(function()
+            teleportToNode(node)
+        end)
+
+        -- Any block that feeds at least one signal gets a details button, not
+        -- just prompts and sequencers.
+        local hasOutput = type(node.outputSignalIds) == "table" and #node.outputSignalIds > 0
+        local hasDropdown = opcode == 7 or opcode == 103 or hasOutput
+        local compactToggle = hasDropdown and opcode ~= 7 and opcode ~= 103
+        -- Every block type gets its own dark "code" box so the payload reads
+        -- consistently instead of only command/logic nodes having one.
+        local detailBackground = Instance.new("Frame")
+        detailBackground.Name = opcode == 101 and "CommandCodeBackground" or "LogicDetailBackground"
+        detailBackground.Position = UDim2.fromOffset(5, 25)
+        detailBackground.Size = UDim2.new(1, -10, 1, -30)
+        detailBackground.BackgroundColor3 = Color3.fromRGB(5, 13, 11)
+        detailBackground.BackgroundTransparency = 0.02
+        detailBackground.BorderSizePixel = 0
+        detailBackground.ZIndex = 2
+        detailBackground.Parent = nodeFrame
+
+        local detail = Instance.new("TextLabel")
+        detail.Size = UDim2.new(1, -10, 1, -32)
+        detail.Position = UDim2.fromOffset(5, 28)
+        detail.BackgroundTransparency = 1
+        detail.ZIndex = 3
+        detail.TextColor3 = Color3.new(1, 1, 1)
+        detail.TextWrapped = true
+        detail.TextTruncate = Enum.TextTruncate.AtEnd
+        detail.TextStrokeColor3 = Color3.new(0, 0, 0)
+        detail.TextStrokeTransparency = 0
+        detail.Font = Enum.Font.Code
+        detail.TextSize = 13
+        detail.RichText = true
+        detail.Text = formatGraphDetail(node.data)
+        detail.Parent = nodeFrame
+
+        if hasDropdown then
+            local toggle = Instance.new("TextButton")
+            toggle.Name = "DetailsDropdown"
+            if compactToggle then
+                -- Blocks that already print their payload keep it visible; the
+                -- button shrinks to a corner chevron that opens the full list.
+                detail.Size = UDim2.new(1, -46, 1, -32)
+                detail.Position = UDim2.fromOffset(23, 28)
+                toggle.Size = UDim2.fromOffset(18, 18)
+                toggle.AnchorPoint = Vector2.new(1, 1)
+                toggle.Position = UDim2.new(1, -5, 1, -5)
+                toggle.TextSize = 12
+                toggle.Text = "▼"
+            else
+                detail.Visible = false
+                toggle.Size = UDim2.new(1, -10, 0, 28)
+                toggle.Position = UDim2.fromOffset(5, 58)
+                toggle.TextSize = 14
+                toggle.Text = "Show details  ▼"
+            end
+            toggle.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+            toggle.BackgroundTransparency = compactToggle and 0.1 or 0
+            toggle.BorderSizePixel = 0
+            toggle.TextColor3 = Color3.fromRGB(225, 235, 255)
+            toggle.Font = Enum.Font.Code
+            toggle.ZIndex = 4
+            toggle.Parent = nodeFrame
+
+            local items = {}
+            if opcode == 103 then
+                local steps = type(node.data[2]) == "table" and node.data[2] or {}
+                for stepIndex, step in ipairs(steps) do
+                    if type(step) == "table" then
+                        items[#items + 1] = ("Step %d  •  %ss  →  signal %s")
+                            :format(stepIndex, tostring(step[1] or 0), tostring(step[2] or 0))
+                    else
+                        items[#items + 1] = ("Step %d  •  %s"):format(stepIndex, tostring(step))
+                    end
+                end
+                if #items == 0 then
+                    items[1] = "No sequence steps"
+                end
+            elseif opcode == 7 then
+                local labels = {"Prompt class", "Fire signal", "Action text", "Object text",
+                    "Max distance", "Hold duration", "Cooldown", "Key"}
+                for fieldIndex, label in ipairs(labels) do
+                    items[#items + 1] = label .. ": " .. tostring(node.data[fieldIndex + 1] or "—")
+                end
+            elseif opcode == 200 then
+                local buttons = type(node.data[3]) == "table" and node.data[3] or {}
+                for buttonIndex, button in ipairs(buttons) do
+                    if type(button) == "table" then
+                        local label = tostring(button.t or ("Button " .. buttonIndex)):gsub("[\r\n]+", " ")
+                        items[#items + 1] = ("Button %d  •  %s"):format(buttonIndex, label)
+                        items[#items + 1] = ("Signal  •  %s"):format(button.sI ~= nil and tostring(button.sI) or "none")
+                    end
+                end
+                if #items == 0 then
+                    items[1] = "No GUI buttons"
+                end
+                items[#items + 1] = ("Outputs: %d"):format(#node.outputSignalIds)
+            else
+                -- Generic blocks: show the payload fields plus how many signals
+                -- this block emits, so the button is informative on its own.
+                if opcode == 101 and type(node.data[2]) == "string" then
+                    local commandIndex = 0
+                    for segment in node.data[2]:gmatch("[^;/]+") do
+                        local command = segment:gsub("^%s+", ""):gsub("%s+$", "")
+                        if command ~= "" then
+                            commandIndex = commandIndex + 1
+                            items[#items + 1] = ("Command %d  •  %s"):format(commandIndex, command)
+                        end
+                    end
+                    if #items == 0 then
+                        items[1] = "No commands"
+                    end
+                else
+                    local parsed = tostring(parse(node.data))
+                    local _, rest = parsed:match("^(.-):%s*(.*)$")
+                    for chunk in tostring(rest or parsed):gmatch("%S+") do
+                        local key, value = chunk:match("^(.-)=(.*)$")
+                        if key then
+                            items[#items + 1] = key .. ": " .. value
+                        else
+                            items[#items + 1] = "Value: " .. chunk
+                        end
+                    end
+                end
+                items[#items + 1] = ("Outputs: %d"):format(#node.outputSignalIds)
+            end
+
+            local dropdown = Instance.new("ScrollingFrame")
+            dropdown.Name = "DetailsList"
+            dropdown.Position = UDim2.fromOffset(positions[index].x - nodeWidth / 2, positions[index].y + 50)
+            dropdown.Size = UDim2.fromOffset(nodeWidth, 132)
+            dropdown.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+            dropdown.BackgroundTransparency = 0.02
+            dropdown.BorderSizePixel = 1
+            dropdown.BorderColor3 = Color3.fromRGB(85, 100, 125)
+            dropdown.ScrollBarThickness = 6
+            dropdown.CanvasSize = UDim2.fromOffset(0, #items * 25 + 8)
+            dropdown.Visible = false
+            dropdown.ZIndex = 20
+            dropdown.Parent = content
+
+            for itemIndex, itemText in ipairs(items) do
+                local item = Instance.new("TextLabel")
+                item.Size = UDim2.new(1, -12, 0, 24)
+                item.Position = UDim2.fromOffset(6, (itemIndex - 1) * 25 + 4)
+                item.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+                item.BackgroundTransparency = 0.12
+                item.TextColor3 = Color3.fromRGB(225, 232, 245)
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.TextTruncate = Enum.TextTruncate.AtEnd
+                item.Font = Enum.Font.Code
+                item.TextSize = 13
+                item.RichText = true
+                item.Text = highlightDetailLine(itemText)
+                item.ZIndex = 21
+                item.Parent = dropdown
+            end
+
+            toggle.Activated:Connect(function()
+                dropdown.Visible = not dropdown.Visible
+                if compactToggle then
+                    toggle.Text = dropdown.Visible and "▲" or "▼"
+                else
+                    toggle.Text = dropdown.Visible and "Hide details  ▲" or "Show details  ▼"
+                end
+            end)
+        end
+
+        -- Search runs on plain text: detail.Text is rich text, so a query like
+        -- ";r" would otherwise never match a command broken up by <font> tags.
+        -- Signals on either side of the block: what it emits and the ClassIds
+        -- it listens to. "signal:..." in the search box matches this set.
+        local signals = {}
+        for _, id in ipairs(node.outputSignalIds) do
+            signals[tostring(id)] = true
+        end
+        for _, id in ipairs(getClassIds(node.part)) do
+            signals[tostring(id)] = true
+        end
+        graphNodeEntries[#graphNodeEntries + 1] = {
+            frame = nodeFrame,
+            kind = nameLabel.Text,
+            text = (nameLabel.Text .. " " .. tostring(parse(node.data))):lower(),
+            signals = signals,
+        }
+    end
+
+    local seenKind = {}
+    for _, entry in ipairs(graphNodeEntries) do
+        kindCounts[entry.kind] = (kindCounts[entry.kind] or 0) + 1
+        if not seenKind[entry.kind] then
+            seenKind[entry.kind] = true
+            kindNames[#kindNames + 1] = entry.kind
+        end
+    end
+    table.sort(kindNames)
+
+    applyGraphFilter = function()
+        local query = searchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+        -- Optional "signal:a,b,c" prefix: keep only nodes that emit or listen to
+        -- one of those signal ids, then match the rest as plain text.
+        local signalIds = nil
+        local textQuery = query
+        local prefix, idList, rest = query:match("^(signal%s*:%s*)([%d%s,;]+)(.*)$")
+        if prefix and idList:match("%d") then
+            signalIds = {}
+            for id in idList:gmatch("%d+") do
+                signalIds[id] = true
+            end
+            textQuery = rest:gsub("^%s+", "")
+        end
+        local filterCount = 0
+        for _ in pairs(selectedKinds) do
+            filterCount = filterCount + 1
+        end
+        local matches = 0
+        for _, entry in ipairs(graphNodeEntries) do
+            local kindOk = filterCount == 0 or selectedKinds[entry.kind] == true
+            local signalOk = true
+            if signalIds then
+                signalOk = false
+                for id in pairs(signalIds) do
+                    if entry.signals[id] then
+                        signalOk = true
+                        break
+                    end
+                end
+            end
+            local textOk = textQuery == "" or string.find(entry.text, textQuery, 1, true) ~= nil
+            local visible = kindOk and signalOk and textOk
+            entry.frame.Visible = visible
+            if visible then
+                matches = matches + 1
+            end
+        end
+        local filtering = filterCount > 0 or query ~= ""
+        for _, wire in ipairs(graphWireFrames) do
+            wire.Visible = not filtering
+        end
+        title.Text = filtering
+            and ("Logic graph • %d/%d shown"):format(matches, #graphNodeEntries)
+            or baseTitle
+    end
+
+    searchBox:GetPropertyChangedSignal("Text"):Connect(applyGraphFilter)
+    searchBox.FocusLost:Connect(applyGraphFilter)
+
+    if type(masInterpreter) == "table" then
+        masInterpreter.setGraphFilter = function(kind, text)
+            selectedKinds = {}
+            if type(kind) == "table" then
+                for _, value in ipairs(kind) do
+                    if type(value) == "string" then
+                        selectedKinds[value] = true
+                    end
+                end
+            elseif type(kind) == "string" then
+                selectedKinds[kind] = true
+            end
+            syncTypeButton()
+            searchBox.Text = text or ""
+            applyGraphFilter()
+        end
+        masInterpreter.openSearchHelp = openHelp
+        -- Testing hook: open the signal card for a node index (1-based).
+        masInterpreter.showNodeSignals = function(index)
+            local node = graphNodes[index or 1]
+            local entry = graphNodeEntries[index or 1]
+            if node and entry then
+                signalCardNode = entry.frame
+                showSignalCard(node, entry.frame)
+            end
+        end
+    end
+
+    local dragging, dragStart, contentStart = false, nil, nil
+    local movingWindow, resizingWindow = false, false
+    local windowDragStart, windowStartCenter, resizeStart, resizeStartSize
+
+    header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local mouse = input.Position
+            local closeTopLeft, closeSize = close.AbsolutePosition, close.AbsoluteSize
+            local onClose = mouse.X >= closeTopLeft.X and mouse.X <= closeTopLeft.X + closeSize.X
+                and mouse.Y >= closeTopLeft.Y and mouse.Y <= closeTopLeft.Y + closeSize.Y
+            local refreshTopLeft, refreshSize = refresh.AbsolutePosition, refresh.AbsoluteSize
+            local onRefresh = mouse.X >= refreshTopLeft.X and mouse.X <= refreshTopLeft.X + refreshSize.X
+                and mouse.Y >= refreshTopLeft.Y and mouse.Y <= refreshTopLeft.Y + refreshSize.Y
+            local searchTopLeft, searchSize = searchHolder.AbsolutePosition, searchHolder.AbsoluteSize
+            local onSearch = mouse.X >= searchTopLeft.X and mouse.X <= searchTopLeft.X + searchSize.X
+                and mouse.Y >= searchTopLeft.Y and mouse.Y <= searchTopLeft.Y + searchSize.Y
+            local typeTopLeft, typeSize = typeButton.AbsolutePosition, typeButton.AbsoluteSize
+            local onType = mouse.X >= typeTopLeft.X and mouse.X <= typeTopLeft.X + typeSize.X
+                and mouse.Y >= typeTopLeft.Y and mouse.Y <= typeTopLeft.Y + typeSize.Y
+            if not onClose and not onRefresh and not onSearch and not onType then
+                movingWindow = true
+                windowDragStart = input.Position
+                windowStartCenter = background.AbsolutePosition + background.AbsoluteSize / 2
+            end
+        end
+    end)
+    resizeGrip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            resizingWindow = true
+            resizeStart = input.Position
+            resizeStartSize = background.AbsoluteSize
+        end
+    end)
+
+    local inputBeganConnection = UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            and not movingWindow and not resizingWindow then
+            local mouse = UserInputService:GetMouseLocation()
+            local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
+            if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+                and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y then
+                dragging = true
+                dragStart = input.Position
+                contentStart = content.Position
+            end
+        end
+    end)
+    local inputChangedConnection = UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement and movingWindow then
+            local delta = input.Position - windowDragStart
+            local camera = workspace.CurrentCamera
+            local viewportSize = camera and camera.ViewportSize or Vector2.new(1200, 800)
+            local size = background.AbsoluteSize
+            local targetX = math.clamp(windowStartCenter.X + delta.X, size.X / 2,
+                math.max(size.X / 2, viewportSize.X - size.X / 2))
+            local targetY = math.clamp(windowStartCenter.Y + delta.Y, size.Y / 2,
+                math.max(size.Y / 2, viewportSize.Y - size.Y / 2))
+            local currentCenter = background.AbsolutePosition + size / 2
+            background.Position = background.Position
+                + UDim2.fromOffset(targetX - currentCenter.X, targetY - currentCenter.Y)
+        elseif input.UserInputType == Enum.UserInputType.MouseMovement and resizingWindow then
+            local delta = input.Position - resizeStart
+            local camera = workspace.CurrentCamera
+            local viewportSize = camera and camera.ViewportSize or Vector2.new(1200, 800)
+            local width = math.clamp(resizeStartSize.X + delta.X, 460, math.max(460, viewportSize.X - 24))
+            local height = math.clamp(resizeStartSize.Y + delta.Y, 300, math.max(300, viewportSize.Y - 24))
+            -- Keep the window's top-left corner anchored while the bottom-right
+            -- grip moves. Measuring before/after avoids the ScreenGui inset offset.
+            local before = background.AbsolutePosition
+            background.Size = UDim2.fromOffset(width, height)
+            local after = background.AbsolutePosition
+            background.Position = background.Position + UDim2.fromOffset(before.X - after.X, before.Y - after.Y)
+        elseif dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            content.Position = UDim2.fromOffset(contentStart.X.Offset + delta.X, contentStart.Y.Offset + delta.Y)
+        elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+            local mouse = UserInputService:GetMouseLocation()
+            local topLeft, size = viewport.AbsolutePosition, viewport.AbsoluteSize
+            if mouse.X >= topLeft.X and mouse.X <= topLeft.X + size.X
+                and mouse.Y >= topLeft.Y and mouse.Y <= topLeft.Y + size.Y then
+                local oldScale = scale.Scale
+                local newScale = math.clamp(oldScale * (input.Position.Z > 0 and 1.15 or 1 / 1.15), 0.08, 8)
+                local cursorX, cursorY = mouse.X - topLeft.X, mouse.Y - topLeft.Y
+                local offsetX, offsetY = content.Position.X.Offset, content.Position.Y.Offset
+                content.Position = UDim2.fromOffset(cursorX - (cursorX - offsetX) * newScale / oldScale,
+                    cursorY - (cursorY - offsetY) * newScale / oldScale)
+                scale.Scale = newScale
+            end
+        end
+    end)
+    local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+            movingWindow = false
+            resizingWindow = false
+        end
+    end)
+    screen.Destroying:Connect(function()
+        inputBeganConnection:Disconnect()
+        inputChangedConnection:Disconnect()
+        inputEndedConnection:Disconnect()
+        constellationConnection:Disconnect()
+    end)
+end
+
+-- Rebuild the graph in place: keep the rect and camera, re-read the workspace.
+function refreshLogicGraph()
+    if not graphGui or not graphCurrent then
+        openLogicGraph()
+        return
+    end
+    graphPendingState = {
+        size = graphCurrent.background.Size,
+        position = graphCurrent.background.Position,
+        contentPosition = graphCurrent.content.Position,
+        scale = graphCurrent.scale.Scale,
+    }
+    openLogicGraph()
+end
+
+if IS_MAS then
+    VisualsTab:CreateButton({Name = "Open logic graph", Callback = openLogicGraph})
+end
+
+local maxRenderDistance = 500
+local maxRendered = 200
+
+local function getRenderOrigin()
+    local camera = workspace.CurrentCamera
+    if camera then
+        return camera.CFrame.Position
+    end
+
+    local players = game:GetService("Players")
+    local player = players.LocalPlayer
+    local root = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    return root and root.Position or nil
+end
+
+local function getRenderableParts(allParts, dataByPart)
+    local origin = getRenderOrigin()
+    local maxDistanceSquared = maxRenderDistance * maxRenderDistance
+    local candidates = {}
+
+    for _, part in ipairs(allParts) do
+        if dataByPart[part] then
+            local distanceSquared = 0
+            if origin then
+                -- Squared distance straight from the components: Magnitude would
+                -- take a square root only to square it again.
+                local delta = part.Position - origin
+                distanceSquared = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+            end
+            if distanceSquared <= maxDistanceSquared then
+                candidates[#candidates + 1] = {part = part, distanceSquared = distanceSquared}
+            end
+        end
+    end
+
+    if #candidates > 1 then
+        table.sort(candidates, function(a, b)
+            return a.distanceSquared < b.distanceSquared
+        end)
+    end
+
+    local rendered = {}
+    for index = 1, math.min(#candidates, maxRendered) do
+        rendered[index] = candidates[index].part
+    end
+    return rendered
+end
+
+local lastStats = {logicBlocks = 0, renderedBlocks = 0, wireCount = 0}
+local wiresEnabled = true
+local guisEnabled = true
+local sequencerWiresEnabled = true
+
+local function updateStats()
+    if not StatsTab then
+        return
+    end
+    local values = {
+        {"Logic blocks found", lastStats.logicBlocks},
+        {"Blocks rendered", lastStats.renderedBlocks},
+        {"Wire links", lastStats.wireCount},
+    }
+    -- Labels are created once and updated in place: destroying and recreating
+    -- them on every refresh made the stats panel flicker during a build.
+    for index, value in ipairs(values) do
+        local text = value[1] .. ": " .. tostring(value[2])
+        local row = statsRows[index]
+        if row then
+            row:Set(text)
+        else
+            statsRows[index] = StatsTab:CreateLabel(text)
+        end
+    end
+end
+
+local cachedParts = nil
+local partsDirty = true
+local visualCache = setmetatable({}, {__mode = "k"})
+local lastWireSignature = nil
+local lastWireCount = 0
+local lastMassBuildAt = 0
+
+local function getParts()
+    if partsDirty or not cachedParts then
+        cachedParts = findAllBasePartsRecursive()
+        partsDirty = false
+    else
+        -- Find out whether anything died first; the common case is "nothing
+        -- changed", which then costs a single pass and no allocation.
+        local dead = 0
+        for _, part in ipairs(cachedParts) do
+            if not part:IsDescendantOf(workspace) then
+                dead += 1
+            end
+        end
+        if dead > 0 then
+            local alive = table.create(#cachedParts - dead)
+            for _, part in ipairs(cachedParts) do
+                if part:IsDescendantOf(workspace) then
+                    alive[#alive + 1] = part
+                end
+            end
+            cachedParts = alive
+        end
+    end
+    return cachedParts
+end
+
+local wirePieceCache = setmetatable({}, {__mode = "k"})
+
+local function wireSignature(parts, dataByPart, sequencerEnabled)
+    local pieces = {}
+    for _, part in ipairs(parts) do
+        local data = dataByPart[part]
+        if data then
+            local inserted = part:FindFirstChild("Inserted")
+            local rawInserted = inserted and inserted:IsA("StringValue") and inserted.Value or ""
+            local key = rawInserted .. "|" .. tostring(part:GetAttribute("ClassId"))
+            local cached = wirePieceCache[part]
+            local piece
+            if cached and cached.key == key then
+                piece = cached.piece
+            else
+                piece = tostring(data[1]) .. ":"
+                    .. table.concat(getClassIds(part), ",") .. ":"
+                    .. table.concat(getOutputSignalIds(data), ",")
+                wirePieceCache[part] = {key = key, piece = piece}
+            end
+            pieces[#pieces + 1] = piece
+        end
+    end
+    table.sort(pieces)
+    return (sequencerEnabled and "1" or "0") .. table.concat(pieces, ";")
+end
+
+local function setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    local allParts = getParts()
+
+    local dataByPart = {}
+    local logicCount = 0
+    for _, part in ipairs(allParts) do
+        local data = getData(part)
+        if data then
+            dataByPart[part] = data
+            logicCount += 1
+        end
+    end
+
+    local parts = getRenderableParts(allParts, dataByPart)
+
+    -- Billboards update individually: editing one block updates only that
+    -- label, and a refresh where nothing changed costs almost nothing.
+    local rendered = {}
+    for _, part in ipairs(parts) do
+        rendered[part] = true
+    end
+
+    -- If something else keeps deleting every billboard, rebuilding all of them
+    -- on every event turns into a freeze. Allow at most one mass rebuild per
+    -- 1.5s and let the next refresh recover the rest.
+    local missing = 0
+    if guisEnabled then
+        for _, part in ipairs(parts) do
+            local entry = visualCache[part]
+            if not entry or not entry.gui or not entry.gui.billboard or not entry.gui.billboard.Parent then
+                missing += 1
+            end
+        end
+    end
+    local allowMassBuild = missing < 40 or (os.clock() - lastMassBuildAt) > 1.5
+    if missing >= 40 then
+        lastMassBuildAt = os.clock()
+    end
+
+    if guisEnabled then
+        for _, part in ipairs(parts) do
+            local data = dataByPart[part]
+            local inserted = part:FindFirstChild("Inserted")
+            local insertedRaw = inserted and inserted:IsA("StringValue") and inserted.Value or ""
+            -- The signature is built from the raw payload instead of the parsed
+            -- text, so unchanged blocks never run parse() again.
+            local signature = part.Name .. "|" .. insertedRaw .. "|" .. tostring(part:GetAttribute("ClassId"))
+            local entry = visualCache[part]
+            local opcode = type(data) == "table" and tonumber(data[1]) or nil
+            local color = COLORS[opcode] or Color3.new(1, 1, 1)
+
+            if not entry or not entry.gui or not entry.gui.billboard or not entry.gui.billboard.Parent then
+                if allowMassBuild then
+                    local description = parse(data)
+                    local classIdText = getClassIdText(part)
+                    if classIdText then
+                        description = description .. "\n" .. classIdText
+                    end
+                    local gui = createGui(part, part.Name, description, color)
+                    visualCache[part] = {signature = signature, gui = gui}
+                end
+            elseif entry.signature ~= signature then
+                -- Text-only change: update the existing labels instead of
+                -- destroying and recreating a billboard for every block.
+                local description = parse(data)
+                local classIdText = getClassIdText(part)
+                if classIdText then
+                    description = description .. "\n" .. classIdText
+                end
+                local gui = entry.gui
+                if gui.title.Text ~= part.Name then
+                    gui.title.Text = part.Name
+                end
+                if gui.detail.Text ~= description then
+                    gui.detail.Text = description
+                end
+                gui.frame.BackgroundColor3 = color
+                entry.signature = signature
+            end
+        end
+    end
+
+    for part, entry in pairs(visualCache) do
+        if not guisEnabled or not rendered[part] then
+            if entry.gui and entry.gui.billboard and entry.gui.billboard.Parent then
+                entry.gui.billboard:Destroy()
+            end
+            visualCache[part] = nil
+        end
+    end
+
+    local wireCount = 0
+    if wiresEnabled then
+        local signature = wireSignature(parts, dataByPart, sequencerWiresEnabled)
+        if signature ~= lastWireSignature then
+            clearConnectors(allParts)
+            wireCount = createConnectors(parts, sequencerWiresEnabled)
+            lastWireSignature = signature
+            lastWireCount = wireCount
+        else
+            wireCount = lastWireCount
+        end
+    elseif lastWireSignature ~= nil then
+        clearConnectors(allParts)
+        lastWireSignature = nil
+        lastWireCount = 0
+    end
+
+    if lastStats.logicBlocks ~= logicCount or lastStats.renderedBlocks ~= #parts
+        or lastStats.wireCount ~= wireCount then
+        lastStats = {logicBlocks = logicCount, renderedBlocks = #parts, wireCount = wireCount}
+        updateStats()
+    end
+end
+
+masInterpreter = {}
+masInterpreter.toggle = setVisuals
+
+if IS_MAS then
+VisualsTab:CreateToggle({
+    Name = "Wire connectors",
+    Default = wiresEnabled,
+    Callback = function(enabled)
+        wiresEnabled = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    end,
+})
+
+VisualsTab:CreateToggle({
+    Name = "Logic block labels",
+    Default = guisEnabled,
+    Callback = function(enabled)
+        guisEnabled = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    end,
+})
+
+VisualsTab:CreateToggle({
+    Name = "Sequencer wires",
+    Default = sequencerWiresEnabled,
+    Callback = function(enabled)
+        sequencerWiresEnabled = enabled
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    end,
+})
+
+local renderDistanceInput = VisualsTab:CreateTextbox({
+    Name = "Max render distance (studs)",
+    Default = tostring(maxRenderDistance),
+    Placeholder = "500",
+})
+local maxRenderedInput = VisualsTab:CreateTextbox({
+    Name = "Max rendered logic blocks",
+    Default = tostring(maxRendered),
+    Placeholder = "200",
+})
+
+StatsTab:CreateButton({Name = "Refresh stats", Callback = updateStats})
+
+VisualsTab:CreateButton({Name = "Apply render limits", Callback = function()
+    local distance = tonumber(renderDistanceInput:Get())
+    local count = tonumber(maxRenderedInput:Get())
+    if distance then
+        maxRenderDistance = math.min(1000000, math.max(0, distance))
+    end
+    if count then
+        maxRendered = math.min(1000000, math.max(0, math.floor(count)))
+    end
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+end})
+
+VisualsTab:CreateButton({Name = "Destroy GUI", Callback = function()
+    if unloadInterpreter then
+        unloadInterpreter()
+    end
+end})
+end
+
+if IS_MAS then
+    setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+end
+
+local refreshQueued = false
+local lastRefreshAt = 0
+local refreshSuppressed = false
+local function scheduleVisualRefresh()
+    if not IS_MAS or unloaded or refreshQueued or refreshSuppressed then
+        return
+    end
+
+    -- Coalesce bursts and cap the refresh rate so a build tool that rewrites
+    -- data every drag frame can never saturate a frame with visual work.
+    local delay = 0.2
+    local since = os.clock() - lastRefreshAt
+    if since < 0.4 then
+        delay = math.max(delay, 0.4 - since)
+    end
+
+    refreshQueued = true
+    task.delay(delay, function()
+        refreshQueued = false
+        if unloaded then
+            return
+        end
+        lastRefreshAt = os.clock()
+        setVisuals(wiresEnabled, guisEnabled, sequencerWiresEnabled)
+    end)
+end
+
+-- Visual watchers and the initial block count are MaS-only. In an
+-- arbitrary game the workspace can stream thousands of parts, and every
+-- part here would add three signals that are never disconnected: the
+-- client hitches on execute and can die outright. Outside MaS this
+-- build only needs the Export tab, so none of this runs.
+if IS_MAS then
+    local watchedParts = setmetatable({}, {__mode = "k"})
+    local watchedInsertedValues = setmetatable({}, {__mode = "k"})
+
+    local function watchInsertedValue(inserted)
+        if isGeneratedVisual(inserted) or watchedInsertedValues[inserted] then
+            return
+        end
+        watchedInsertedValues[inserted] = true
+        track(inserted.Changed:Connect(scheduleVisualRefresh))
+    end
+
+    local function watchPart(part)
+        if isGeneratedVisual(part) or watchedParts[part] then
+            return
+        end
+        watchedParts[part] = true
+        track(part:GetAttributeChangedSignal("ClassId"):Connect(scheduleVisualRefresh))
+        -- Renaming a block changes its label title, so refresh once per rename.
+        track(part:GetPropertyChangedSignal("Name"):Connect(scheduleVisualRefresh))
+        -- Moving a part does not need a rebuild: billboards are adorned to it and
+        -- wire attachments/beams follow it automatically. Watching CFrame here used
+        -- to trigger a full rebuild on every drag frame, which froze the game.
+
+        local inserted = part:FindFirstChild("Inserted")
+        if inserted and inserted:IsA("StringValue") then
+            watchInsertedValue(inserted)
+        end
+    end
+
+    for _, instance in ipairs(workspace:GetDescendants()) do
+        if instance:IsA("BasePart") then
+            watchPart(instance)
+        elseif instance.Name == "Inserted" and instance:IsA("StringValue")
+            and instance.Parent and instance.Parent:IsA("BasePart") then
+            watchInsertedValue(instance)
+        end
+    end
+
+    track(workspace.DescendantAdded:Connect(function(instance)
+        if isGeneratedVisual(instance) then
+            return
+        end
+        if instance:IsA("BasePart") then
+            watchPart(instance)
+            partsDirty = true
+            if getData(instance) or instance:GetAttribute("ClassId") ~= nil then
+                scheduleVisualRefresh()
+            end
+        elseif instance.Name == "Inserted" and instance:IsA("StringValue")
+            and instance.Parent and instance.Parent:IsA("BasePart") then
+            watchInsertedValue(instance)
+            scheduleVisualRefresh()
+        end
+    end))
+
+    track(workspace.DescendantRemoving:Connect(function(instance)
+        if isGeneratedVisual(instance) then
+            return
+        end
+        if instance:IsA("BasePart") then
+            if getData(instance) or instance:GetAttribute("ClassId") ~= nil then
+                scheduleVisualRefresh()
+            end
+        elseif instance.Name == "Inserted" and instance:IsA("StringValue") then
+            scheduleVisualRefresh()
+        end
+    end))
+
+    local count = 0
+    for _, part in ipairs(getParts()) do
+        if getData(part) then
+            count = count + 1
+        end
+    end
+    print("MAS: displayed " .. count .. " logic blocks")
+    print("MAS: wire connectors created")
+end
+
+-- ==========================================================================
+-- Model export / import: saves the workspace build to a local JSON file and
+-- rebuilds it through the game's own build remotes (no game save/load used).
+-- ==========================================================================
+local PlayersService = game:GetService("Players")
+local MODEL_FOLDER = "MAS_Models"
+local MODEL_FORMAT = "MAS_MODEL_V1"
+
+local function modelEnum(enumType, name, default)
+    if type(name) ~= "string" then
+        return default
+    end
+    local ok, value = pcall(function()
+        return enumType[name]
+    end)
+    if ok and value then
+        return value
+    end
+    return default
+end
+
+local function modelEncodeCFrame(cf)
+    local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+    return {x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22}
+end
+
+local function modelDecodeCFrame(data)
+    if type(data) ~= "table" or #data < 12 then
+        return CFrame.new()
+    end
+    return CFrame.new(data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11], data[12])
+end
+
+local function modelEncodeColor(color)
+    return {math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255)}
+end
+
+local function modelDecodeColor(data, fallback)
+    if type(data) == "table" and #data >= 3 then
+        return Color3.fromRGB(data[1], data[2], data[3])
+    end
+    return fallback or Color3.new(1, 1, 1)
+end
+
+local function modelEncodeVector(vector)
+    return {vector.X, vector.Y, vector.Z}
+end
+
+local function modelDecodeVector(data, fallback)
+    if type(data) == "table" and #data >= 3 then
+        return Vector3.new(data[1], data[2], data[3])
+    end
+    return fallback or Vector3.new(1, 1, 1)
+end
+
+local function modelSafeName(name)
+    local text = tostring(name or ""):gsub("[^%w%-_ ]", "_"):gsub("%s+", "_")
+    if text == "" then
+        text = "build_" .. tostring(game.PlaceId)
+    end
+    return text:sub(1, 60)
+end
+
+local cachedSyncRemote
+local function modelSyncRemote()
+    -- Imports invoke this remote hundreds of times; resolving the tool chain on
+    -- every call was a measurable slice of the import time.
+    local cached = cachedSyncRemote
+    if cached and cached.Parent then
+        return cached
+    end
+    cachedSyncRemote = nil
+    local lp = PlayersService.LocalPlayer
+    if not lp then
+        return nil
+    end
+    local tool = lp.Character and lp.Character:FindFirstChild("Building Tools")
+    if not tool then
+        local backpack = lp:FindFirstChild("Backpack")
+        tool = backpack and backpack:FindFirstChild("Building Tools")
+    end
+    local api = tool and tool:FindFirstChild("SyncAPI")
+    cachedSyncRemote = api and api:FindFirstChild("ServerEndpoint") or nil
+    return cachedSyncRemote
+end
+
+local function modelInvoke(action, ...)
+    local remote = modelSyncRemote()
+    if not remote then
+        return nil, "Building Tools not found (equip the build tool)"
+    end
+    local ok, result = pcall(remote.InvokeServer, remote, action, ...)
+    if not ok then
+        return nil, tostring(result)
+    end
+    return result
+end
+
+local function modelEnsureFolder()
+    if type(makefolder) == "function" then
+        pcall(makefolder, MODEL_FOLDER)
+    end
+end
+
+local function modelWorkspaceFolder()
+    if type(getworkspacefolder) ~= "function" then
+        return nil
+    end
+    local ok, folder = pcall(getworkspacefolder)
+    if ok and type(folder) == "string" and folder ~= "" then
+        return folder
+    end
+    return nil
+end
+
+local function modelKindOf(part)
+    if part:IsA("TrussPart") then
+        return "Truss"
+    end
+    if part:IsA("CornerWedgePart") then
+        return "Corner"
+    end
+    if part:IsA("WedgePart") then
+        return "Wedge"
+    end
+    if part:IsA("VehicleSeat") then
+        return "Vehicle Seat"
+    end
+    if part:IsA("Seat") then
+        return "Seat"
+    end
+    if part:IsA("Part") then
+        if part.Shape == Enum.PartType.Ball then
+            return "Ball"
+        end
+        if part.Shape == Enum.PartType.Cylinder then
+            return "Cylinder"
+        end
+        if part.Shape == Enum.PartType.Wedge then
+            return "Wedge"
+        end
+        if part.Shape == Enum.PartType.CornerWedge then
+            return "Corner"
+        end
+    end
+    return "Normal"
+end
+
+local function modelEncodePart(part)
+    local entry = {
+        kind = modelKindOf(part),
+        className = part.ClassName,
+        name = part.Name,
+        cframe = modelEncodeCFrame(part.CFrame),
+        size = modelEncodeVector(part.Size),
+        color = modelEncodeColor(part.Color),
+        material = part.Material.Name,
+        materialVariant = part.MaterialVariant,
+        transparency = part.Transparency,
+        reflectance = part.Reflectance,
+        anchored = part.Anchored,
+        canCollide = part.CanCollide,
+        massless = part.Massless,
+        castShadow = part.CastShadow,
+    }
+
+    local surfaceOk, surfaces = pcall(function()
+        return {
+            top = part.TopSurface.Name,
+            bottom = part.BottomSurface.Name,
+            left = part.LeftSurface.Name,
+            right = part.RightSurface.Name,
+            front = part.FrontSurface.Name,
+            back = part.BackSurface.Name,
+        }
+    end)
+    entry.surfaces = surfaceOk and surfaces or {
+        top = "Smooth", bottom = "Smooth", left = "Smooth",
+        right = "Smooth", front = "Smooth", back = "Smooth",
+    }
+
+    if part:IsA("Part") then
+        entry.shape = part.Shape.Name
+    end
+
+    if part:IsA("MeshPart") then
+        entry.mesh = {
+            meshId = part.MeshId,
+            textureId = part.TextureID,
+            scale = {1, 1, 1},
+            offset = {0, 0, 0},
+            vertexColor = {255, 255, 255},
+        }
+    end
+
+    local attributes = {}
+    for key, value in pairs(part:GetAttributes()) do
+        local valueType = typeof(value)
+        if valueType == "string" or valueType == "number" or valueType == "boolean" then
+            attributes[key] = value
+        end
+    end
+    if next(attributes) then
+        entry.attributes = attributes
+    end
+
+    local inserted = part:FindFirstChild("Inserted")
+    if inserted and inserted:IsA("StringValue") then
+        entry.inserted = inserted.Value
+    end
+
+    local lights, decorations, textures = {}, {}, {}
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("Light") then
+            lights[#lights + 1] = {
+                lightType = child.ClassName,
+                color = modelEncodeColor(child.Color),
+                brightness = child.Brightness,
+                range = child.Range,
+                shadows = child.Shadows,
+                angle = child.Angle,
+                face = child:IsA("SurfaceLight") and child.Face.Name or nil,
+            }
+        elseif child:IsA("Fire") then
+            decorations[#decorations + 1] = {
+                decorationType = "Fire",
+                size = child.Size,
+                heat = child.Heat,
+                color = modelEncodeColor(child.Color),
+                secondaryColor = modelEncodeColor(child.SecondaryColor),
+            }
+        elseif child:IsA("Smoke") then
+            decorations[#decorations + 1] = {
+                decorationType = "Smoke",
+                size = child.Size,
+                opacity = child.Opacity,
+                riseVelocity = child.RiseVelocity,
+                color = modelEncodeColor(child.Color),
+            }
+        elseif child:IsA("Sparkles") then
+            decorations[#decorations + 1] = {
+                decorationType = "Sparkles",
+                color = modelEncodeColor(child.Color),
+                sparkleColor = modelEncodeColor(child.SparkleColor),
+            }
+        elseif child:IsA("Decal") or child:IsA("Texture") then
+            textures[#textures + 1] = {
+                textureType = child.ClassName,
+                face = child.Face.Name,
+                texture = child.Texture,
+                transparency = child.Transparency,
+                studsPerTileU = child:IsA("Texture") and child.StudsPerTileU or nil,
+                studsPerTileV = child:IsA("Texture") and child.StudsPerTileV or nil,
+            }
+        end
+    end
+    if #lights > 0 then entry.lights = lights end
+    if #decorations > 0 then entry.decorations = decorations end
+    if #textures > 0 then entry.textures = textures end
+
+    return entry
+end
+
+local function modelCollectParts()
+    local list = {}
+    for _, part in ipairs(workspace:GetDescendants()) do
+        if part:IsA("BasePart") and not part:IsA("Terrain") and not isGeneratedVisual(part) then
+            local ancestorModel = part:FindFirstAncestorOfClass("Model")
+            local owner = ancestorModel and PlayersService:GetPlayerFromCharacter(ancestorModel)
+            if not owner then
+                list[#list + 1] = part
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        return a:GetFullName() < b:GetFullName()
+    end)
+    return list
+end
+
+local function exportWorkspaceModel(fileName)
+    local parts = modelCollectParts()
+    local entries, skipped = {}, 0
+    for _, part in ipairs(parts) do
+        local ok, entry = pcall(modelEncodePart, part)
+        if ok and entry then
+            entries[#entries + 1] = entry
+        else
+            skipped = skipped + 1
+        end
+    end
+
+    local payload = {
+        format = MODEL_FORMAT,
+        placeId = game.PlaceId,
+        createdAt = os.time(),
+        count = #entries,
+        parts = entries,
+    }
+    local encoded, json = pcall(function()
+        return HttpService:JSONEncode(payload)
+    end)
+    if not encoded or type(json) ~= "string" then
+        return nil, "could not encode model: " .. tostring(json)
+    end
+    if type(writefile) ~= "function" then
+        return nil, "executor does not expose writefile"
+    end
+
+    modelEnsureFolder()
+    local name = modelSafeName(fileName)
+    local path = MODEL_FOLDER .. "/" .. name .. ".json"
+    local wrote, writeError = pcall(writefile, path, json)
+    if not wrote then
+        return nil, "write failed: " .. tostring(writeError)
+    end
+    pcall(writefile, MODEL_FOLDER .. "/last.txt", path)
+    return #entries, #json, path, skipped
+end
+
+local function modelParseOffset(text)
+    local x, y, z = tostring(text or ""):match("([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)")
+    return Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+end
+
+local function modelReadText(path)
+    if type(readfile) ~= "function" then
+        return nil, "executor does not expose readfile"
+    end
+    local ok, contents = pcall(readfile, path)
+    if not ok then
+        return nil, "read failed: " .. tostring(contents)
+    end
+    return contents
+end
+
+-- Games without the MaS build remotes cannot be asked to create parts, so the
+-- model is rebuilt with plain client instances. Those parts exist for this
+-- session only (the game does not save them), which is what makes an export
+-- usable in any other place.
+local function modelBuildLocalPart(entry, offset)
+    local kind = tostring(entry.kind or "Normal")
+    local class = "Part"
+    if kind == "Wedge" then
+        class = "WedgePart"
+    elseif kind == "Corner" then
+        class = "CornerWedgePart"
+    elseif kind == "Seat" then
+        class = "Seat"
+    elseif kind == "Vehicle Seat" then
+        class = "VehicleSeat"
+    end
+
+    local part = Instance.new(class)
+    part.Name = tostring(entry.name or "Part")
+    part.Size = modelDecodeVector(entry.size, Vector3.new(1, 1, 1))
+    part.CFrame = modelDecodeCFrame(entry.cframe) + offset
+    part.Color = modelDecodeColor(entry.color)
+    part.Material = modelEnum(Enum.Material, entry.material, Enum.Material.Plastic)
+    part.MaterialVariant = tostring(entry.materialVariant or "")
+    part.Transparency = tonumber(entry.transparency) or 0
+    part.Reflectance = tonumber(entry.reflectance) or 0
+    part.Anchored = entry.anchored ~= false
+    part.CanCollide = entry.canCollide ~= false
+    part.Massless = entry.massless == true
+    part.CastShadow = entry.castShadow ~= false
+
+    local surfaces = entry.surfaces or {}
+    part.TopSurface = modelEnum(Enum.SurfaceType, surfaces.top, Enum.SurfaceType.Smooth)
+    part.BottomSurface = modelEnum(Enum.SurfaceType, surfaces.bottom, Enum.SurfaceType.Smooth)
+    part.LeftSurface = modelEnum(Enum.SurfaceType, surfaces.left, Enum.SurfaceType.Smooth)
+    part.RightSurface = modelEnum(Enum.SurfaceType, surfaces.right, Enum.SurfaceType.Smooth)
+    part.FrontSurface = modelEnum(Enum.SurfaceType, surfaces.front, Enum.SurfaceType.Smooth)
+    part.BackSurface = modelEnum(Enum.SurfaceType, surfaces.back, Enum.SurfaceType.Smooth)
+
+    if class == "Part" then
+        local shape = modelEnum(Enum.PartType, tostring(entry.shape or ""), nil)
+        if shape then
+            part.Shape = shape
+        end
+    end
+
+    for key, value in pairs(entry.attributes or {}) do
+        local valueType = type(value)
+        if type(key) == "string" and (valueType == "string" or valueType == "number" or valueType == "boolean") then
+            pcall(function()
+                part:SetAttribute(key, value)
+            end)
+        end
+    end
+
+    if type(entry.inserted) == "string" and entry.inserted ~= "" then
+        local inserted = Instance.new("StringValue")
+        inserted.Name = "Inserted"
+        inserted.Value = entry.inserted
+        inserted.Parent = part
+    end
+
+    if type(entry.mesh) == "table" then
+        local mesh = Instance.new("SpecialMesh")
+        mesh.MeshType = Enum.MeshType.FileMesh
+        mesh.MeshId = tostring(entry.mesh.meshId or "")
+        mesh.TextureId = tostring(entry.mesh.textureId or "")
+        mesh.Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1))
+        mesh.Offset = modelDecodeVector(entry.mesh.offset, Vector3.new())
+        mesh.VertexColor = modelDecodeColor(entry.mesh.vertexColor)
+        mesh.Parent = part
+    end
+
+    for _, light in ipairs(entry.lights or {}) do
+        local lightType = tostring(light.lightType or "PointLight")
+        if lightType == "PointLight" or lightType == "SpotLight" or lightType == "SurfaceLight" then
+            local made = Instance.new(lightType)
+            made.Color = modelDecodeColor(light.color)
+            made.Brightness = tonumber(light.brightness) or 1
+            made.Range = tonumber(light.range) or 8
+            made.Shadows = light.shadows == true
+            if made:IsA("SpotLight") then
+                made.Angle = tonumber(light.angle) or 90
+            elseif made:IsA("SurfaceLight") then
+                made.Angle = tonumber(light.angle) or 90
+                made.Face = modelEnum(Enum.NormalId, light.face, Enum.NormalId.Front)
+            end
+            made.Parent = part
+        end
+    end
+
+    for _, decoration in ipairs(entry.decorations or {}) do
+        local decorationType = tostring(decoration.decorationType or "Fire")
+        if decorationType == "Fire" or decorationType == "Smoke" or decorationType == "Sparkles" then
+            local made = Instance.new(decorationType)
+            if decoration.color then
+                made.Color = modelDecodeColor(decoration.color)
+            end
+            if decoration.secondaryColor and made:IsA("Fire") then
+                made.SecondaryColor = modelDecodeColor(decoration.secondaryColor)
+            end
+            if decoration.sparkleColor and made:IsA("Sparkles") then
+                made.SparkleColor = modelDecodeColor(decoration.sparkleColor)
+            end
+            if decoration.size then
+                made.Size = tonumber(decoration.size) or made.Size
+            end
+            if decoration.heat and made:IsA("Fire") then
+                made.Heat = tonumber(decoration.heat) or made.Heat
+            end
+            if decoration.opacity and made:IsA("Smoke") then
+                made.Opacity = tonumber(decoration.opacity) or made.Opacity
+            end
+            if decoration.riseVelocity and made:IsA("Smoke") then
+                made.RiseVelocity = tonumber(decoration.riseVelocity) or made.RiseVelocity
+            end
+            made.Parent = part
+        end
+    end
+
+    for _, texture in ipairs(entry.textures or {}) do
+        local textureType = tostring(texture.textureType or "Decal")
+        if textureType == "Decal" or textureType == "Texture" then
+            local made = Instance.new(textureType)
+            made.Face = modelEnum(Enum.NormalId, texture.face, Enum.NormalId.Front)
+            made.Texture = tostring(texture.texture or "")
+            made.Transparency = tonumber(texture.transparency) or 0
+            if textureType == "Texture" then
+                made.StudsPerTileU = tonumber(texture.studsPerTileU) or 0
+                made.StudsPerTileV = tonumber(texture.studsPerTileV) or 0
+            end
+            made.Parent = part
+        end
+    end
+
+    return part
+end
+
+local function importModelLocally(data, offset, progress)
+    offset = offset or Vector3.new()
+    progress = progress or function() end
+
+    local model = Instance.new("Model")
+    model.Name = "Imported " .. os.date("%H:%M:%S")
+
+    local created, failed = 0, 0
+    local total = #data.parts
+
+    for index, entry in ipairs(data.parts) do
+        if type(entry) == "table" then
+            local ok, part = pcall(modelBuildLocalPart, entry, offset)
+            if ok and part then
+                part.Parent = model
+                created = created + 1
+            else
+                failed = failed + 1
+            end
+        else
+            failed = failed + 1
+        end
+        if index % 10 == 0 then
+            progress(index, total)
+            -- The local rebuild uses no remotes, so nothing yields inside this
+            -- loop; without this the status label can never repaint.
+            if index % 25 == 0 then
+                task.wait()
+            end
+        end
+    end
+
+    progress(total, total)
+
+    if created == 0 then
+        model:Destroy()
+        return nil, "no parts could be rebuilt"
+    end
+
+    model.Parent = workspace
+    partsDirty = true
+    scheduleVisualRefresh()
+
+    return created, failed, model
+end
+
+local function importModelFile(path, offset, progress)
+    if type(isfile) == "function" then
+        local exists = false
+        pcall(function()
+            exists = isfile(path)
+        end)
+        if not exists then
+            return nil, "file not found: " .. tostring(path)
+        end
+    end
+    local contents, readError = modelReadText(path)
+    if not contents then
+        return nil, readError
+    end
+    local decoded, data = pcall(function()
+        return HttpService:JSONDecode(contents)
+    end)
+    if not decoded or type(data) ~= "table" or type(data.parts) ~= "table" then
+        return nil, "not a valid model file"
+    end
+    if data.format ~= MODEL_FORMAT then
+        return nil, "unsupported model format"
+    end
+    offset = offset or Vector3.new()
+    progress = progress or function() end
+
+    if not modelSyncRemote() then
+        return importModelLocally(data, offset, progress)
+    end
+
+    local placed = {}
+    local partsOnly = {}
+    local pending = {}
+    local failed = 0
+
+    local function flush()
+        if #pending == 0 then
+            return
+        end
+        -- Several workers can be in flight, and every invoke below yields, so
+        -- the batch has to be detached before the first call: otherwise a
+        -- second worker flushes the same parts again and the final clear wipes
+        -- whatever the other workers queued in the meantime.
+        local batch = pending
+        pending = {}
+        local resize, color, appearance, behavior = {}, {}, {}, {}
+        for _, item in ipairs(batch) do
+            local part, entry = item.part, item.entry
+            local surfaces = entry.surfaces or {}
+            resize[#resize + 1] = {Part = part, Size = modelDecodeVector(entry.size), CFrame = modelDecodeCFrame(entry.cframe) + offset}
+            color[#color + 1] = {Part = part, Color = modelDecodeColor(entry.color)}
+            appearance[#appearance + 1] = {
+                Part = part,
+                Material = modelEnum(Enum.Material, entry.material, Enum.Material.Plastic),
+                MaterialVariant = tostring(entry.materialVariant or ""),
+                Transparency = tonumber(entry.transparency) or 0,
+                Reflectance = tonumber(entry.reflectance) or 0,
+                TopSurface = modelEnum(Enum.SurfaceType, surfaces.top, Enum.SurfaceType.Smooth),
+                BottomSurface = modelEnum(Enum.SurfaceType, surfaces.bottom, Enum.SurfaceType.Smooth),
+                LeftSurface = modelEnum(Enum.SurfaceType, surfaces.left, Enum.SurfaceType.Smooth),
+                RightSurface = modelEnum(Enum.SurfaceType, surfaces.right, Enum.SurfaceType.Smooth),
+                FrontSurface = modelEnum(Enum.SurfaceType, surfaces.front, Enum.SurfaceType.Smooth),
+                BackSurface = modelEnum(Enum.SurfaceType, surfaces.back, Enum.SurfaceType.Smooth),
+            }
+            behavior[#behavior + 1] = {
+                Part = part,
+                Anchored = entry.anchored ~= false,
+                CanCollide = entry.canCollide ~= false,
+                Massless = entry.massless == true,
+                CastShadow = entry.castShadow ~= false,
+            }
+        end
+        modelInvoke("SyncResize1", resize)
+        modelInvoke("SyncColor1", color)
+        modelInvoke("SyncAppearance1", appearance)
+        modelInvoke("SyncBehavior1", behavior)
+    end
+
+    -- Creating a hundred parts fires a hundred DescendantAdded events; the
+    -- visuals cannot show anything useful until the batch settles, so skip the
+    -- intermediate refreshes and refresh once at the end of the import.
+    refreshSuppressed = true
+
+    local total = #data.parts
+    local finished = 0
+
+    local function buildEntry(entry)
+        local cframe = modelDecodeCFrame(entry.cframe) + offset
+        local part = modelInvoke("CreatePart1", entry.kind or "Normal", cframe, workspace)
+        if part then
+            modelInvoke("SetName1", {part}, tostring(entry.name or "Part"))
+            placed[#placed + 1] = {part = part, entry = entry}
+            partsOnly[#partsOnly + 1] = part
+            pending[#pending + 1] = {part = part, entry = entry}
+            if #pending >= 20 then
+                flush()
+            end
+        else
+            failed = failed + 1
+        end
+        finished = finished + 1
+        if finished % 10 == 0 or finished >= total then
+            progress(finished, total)
+        end
+    end
+
+    -- Every CreatePart1 is a full server round trip, so one sequential loop is
+    -- latency-bound no matter how fast anything else is. Keeping a handful of
+    -- invokes in flight hides most of that latency; the build tool still
+    -- processes them one at a time, so nothing here is re-entrant.
+    local nextIndex = 1
+    local workerCount = math.min(6, math.max(1, total))
+    local activeWorkers = workerCount
+    for _ = 1, workerCount do
+        task.spawn(function()
+            local ok = pcall(function()
+                while true do
+                    local index = nextIndex
+                    nextIndex = index + 1
+                    local entry = data.parts[index]
+                    if not entry then
+                        return
+                    end
+                    if type(entry) == "table" then
+                        -- One bad part must not take the whole worker down and
+                        -- strand the rest of the pool.
+                        if not pcall(buildEntry, entry) then
+                            failed = failed + 1
+                            finished = finished + 1
+                        end
+                    else
+                        failed = failed + 1
+                        finished = finished + 1
+                    end
+                end
+            end)
+            if not ok then
+                nextIndex = math.huge
+            end
+            activeWorkers = activeWorkers - 1
+        end)
+    end
+    while activeWorkers > 0 do
+        task.wait(0.05)
+    end
+    flush()
+    refreshSuppressed = false
+    progress(total, total)
+
+    for _, item in ipairs(placed) do
+        local part, entry = item.part, item.entry
+
+        local classData = entry.attributes and entry.attributes.ClassId
+        if type(classData) == "string" then
+            local decodedIds, ids = pcall(function()
+                return HttpService:JSONDecode(classData)
+            end)
+            if decodedIds and type(ids) == "table" then
+                for _, id in ipairs(ids) do
+                    if type(id) == "number" then
+                        modelInvoke("SyncConfigure", {{Part = part, ClassId = math.floor(id)}})
+                    end
+                end
+            end
+        end
+
+        if entry.mesh then
+            local mesh = modelInvoke("CreateMeshes1", {{Part = part}})
+            if type(mesh) == "table" and mesh[1] then
+                modelInvoke("SyncMesh1", {{
+                    Part = part,
+                    MeshId = tostring(entry.mesh.meshId or ""),
+                    TextureId = tostring(entry.mesh.textureId or ""),
+                    MeshType = Enum.MeshType.FileMesh,
+                    Scale = modelDecodeVector(entry.mesh.scale, Vector3.new(1, 1, 1)),
+                    Offset = modelDecodeVector(entry.mesh.offset, Vector3.new()),
+                    VertexColor = modelDecodeColor(entry.mesh.vertexColor),
+                }})
+            end
+        end
+
+        for _, light in ipairs(entry.lights or {}) do
+            local lightType = tostring(light.lightType or "PointLight")
+            local made = modelInvoke("CreateLights1", {{Part = part, LightType = lightType}})
+            if made then
+                local info = {
+                    Part = part,
+                    LightType = lightType,
+                    Color = modelDecodeColor(light.color),
+                    Brightness = tonumber(light.brightness),
+                    Range = tonumber(light.range),
+                    Shadows = light.shadows == true,
+                    Angle = tonumber(light.angle),
+                }
+                if lightType == "SurfaceLight" and type(light.face) == "string" then
+                    info.Face = modelEnum(Enum.NormalId, light.face, Enum.NormalId.Front)
+                end
+                modelInvoke("SyncLighting1", {info})
+            end
+        end
+
+        for _, decoration in ipairs(entry.decorations or {}) do
+            local decorationType = tostring(decoration.decorationType or "Fire")
+            local made = modelInvoke("CreateDecorations1", {{Part = part, DecorationType = decorationType}})
+            if made then
+                local info = {Part = part, DecorationType = decorationType}
+                if decoration.color then info.Color = modelDecodeColor(decoration.color) end
+                if decoration.secondaryColor then info.SecondaryColor = modelDecodeColor(decoration.secondaryColor) end
+                if decoration.sparkleColor then info.SparkleColor = modelDecodeColor(decoration.sparkleColor) end
+                if decoration.size then info.Size = tonumber(decoration.size) end
+                if decoration.heat then info.Heat = tonumber(decoration.heat) end
+                if decoration.opacity then info.Opacity = tonumber(decoration.opacity) end
+                if decoration.riseVelocity then info.RiseVelocity = tonumber(decoration.riseVelocity) end
+                modelInvoke("SyncDecorate1", {info})
+            end
+        end
+
+        for _, texture in ipairs(entry.textures or {}) do
+            local textureType = tostring(texture.textureType or "Decal")
+            local face = modelEnum(Enum.NormalId, texture.face, Enum.NormalId.Front)
+            local made = modelInvoke("CreateTextures1", {{Part = part, TextureType = textureType, Face = face}})
+            if made then
+                modelInvoke("SyncTexture1", {{
+                    Part = part,
+                    TextureType = textureType,
+                    Face = face,
+                    Texture = tostring(texture.texture or ""),
+                    Transparency = tonumber(texture.transparency) or 0,
+                    StudsPerTileU = tonumber(texture.studsPerTileU),
+                    StudsPerTileV = tonumber(texture.studsPerTileV),
+                }})
+            end
+        end
+
+    end
+
+    local model = modelInvoke("CreateGroup1", "Model", workspace, partsOnly)
+    if model then
+        modelInvoke("SetName1", {model}, "Imported " .. os.date("%H:%M:%S"))
+    end
+
+    -- Attributes and the Inserted code payload are client-side data. Apply them
+    -- after the server finishes replicating the new parts, otherwise the empty
+    -- server attribute set can overwrite the local writes.
+    task.wait(0.25)
+    for _, item in ipairs(placed) do
+        local part, entry = item.part, item.entry
+        for key, value in pairs(entry.attributes or {}) do
+            pcall(function()
+                part:SetAttribute(key, value)
+            end)
+        end
+        if type(entry.inserted) == "string" and entry.inserted ~= "" and not part:FindFirstChild("Inserted") then
+            local inserted = Instance.new("StringValue")
+            inserted.Name = "Inserted"
+            inserted.Value = entry.inserted
+            inserted.Parent = part
+        end
+    end
+
+    partsDirty = true
+    scheduleVisualRefresh()
+
+    return #partsOnly, failed, model
+end
+
+local function modelLastPath()
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local exists = false
+        pcall(function()
+            exists = isfile(MODEL_FOLDER .. "/last.txt")
+        end)
+        if exists then
+            local ok, contents = pcall(readfile, MODEL_FOLDER .. "/last.txt")
+            if ok and type(contents) == "string" and contents ~= "" then
+                return contents
+            end
+        end
+    end
+    return MODEL_FOLDER .. "/last.txt"
+end
+
+local modelBusy = false
+local modelStatus = ModelTab:CreateLabel(IS_MAS
+    and "Backs up every build part to a JSON file on your PC, then rebuilds it with the game's own build remotes."
+    or "Exports the parts in this place to a JSON file on your PC. Importing only exists inside Make a Server!.")
+local modelNameBox, modelImportBox
+if IS_MAS then
+modelNameBox = ModelTab:CreateTextbox({
+    Name = "Backup name",
+    Default = "build_" .. tostring(game.PlaceId),
+    Placeholder = "my_build",
+    MaxWidth = 200,
+})
+end
+ModelTab:CreateButton({
+    Name = "Export workspace to PC",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        modelBusy = true
+        modelStatus:Set("Exporting workspace build...")
+        task.spawn(function()
+            local name = modelNameBox and modelNameBox:Get() or ("build_" .. tostring(game.PlaceId))
+            local count, bytes, path, skipped = exportWorkspaceModel(name)
+            if count then
+                local folder = modelWorkspaceFolder()
+                local shown = path
+                if folder then
+                    shown = folder .. "\\" .. path:gsub("/", "\\")
+                else
+                    shown = path .. " (in your executor's Workspace folder)"
+                end
+                local message = string.format("Exported %d parts (%.1f KB) to %s", count, bytes / 1024, shown)
+                if skipped > 0 then
+                    message = message .. string.format(" (%d skipped)", skipped)
+                end
+                modelStatus:Set(message)
+                if modelImportBox then
+                    modelImportBox:Set(path)
+                end
+            else
+                modelStatus:Set("Export failed: " .. tostring(bytes))
+            end
+            modelBusy = false
+        end)
+    end,
+})
+ModelTab:CreateButton({
+    Name = "Copy backup folder path",
+    Callback = function()
+        local folder = modelWorkspaceFolder()
+        local text = folder and (folder .. "\\" .. MODEL_FOLDER) or MODEL_FOLDER
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, text)
+            modelStatus:Set("Copied: " .. text)
+        end
+    end,
+})
+
+if IS_MAS then
+modelImportBox = ModelTab:CreateTextbox({
+    Name = "Import file",
+    Default = modelLastPath(),
+    Placeholder = "MAS_Models/last.txt",
+    MaxWidth = 240,
+})
+local modelOffsetBox = ModelTab:CreateTextbox({
+    Name = "Offset X,Y,Z",
+    Default = "0,0,0",
+    Placeholder = "0,0,0",
+    MaxWidth = 120,
+})
+local importButton
+local importLabel
+local importLabelColor
+-- VLib exposes no enable/disable on its buttons, so the underlying element is
+-- locked (Active = false stops Activated) and dimmed while a rebuild runs.
+local function setImportBusy(busy)
+    if not (importButton and importButton.Instance) then
+        return
+    end
+    local element = importButton.Instance
+    element.Active = not busy
+    element.BackgroundTransparency = busy and 0.55 or 0
+    if importLabel then
+        importLabel.Text = busy and "Importing..." or "Import model"
+        importLabel.TextColor3 = busy and Color3.fromRGB(128, 138, 150) or importLabelColor
+    end
+end
+
+importButton = ModelTab:CreateButton({
+    Name = "Import model",
+    Callback = function()
+        if modelBusy then
+            return
+        end
+        local path = modelImportBox:Get()
+        if path == "" then
+            modelStatus:Set("Enter a model file path first.")
+            return
+        end
+        if not path:find("[/\\]") then
+            path = MODEL_FOLDER .. "/" .. path
+        end
+        if not path:lower():match("%.json$") then
+            path = path .. ".json"
+        end
+        modelBusy = true
+        setImportBusy(true)
+        modelStatus:Set("Reading " .. path)
+        local importStartedAt = os.clock()
+        task.spawn(function()
+            local ok, created, failed, model = pcall(importModelFile, path, modelParseOffset(modelOffsetBox:Get()), function(index, total)
+                if index < total and index % 10 ~= 0 then
+                    return
+                end
+                local elapsed = math.max(os.clock() - importStartedAt, 0.001)
+                local rate = math.floor(index / elapsed + 0.5)
+                if index >= total then
+                    modelStatus:Set(string.format("Imported %d / %d (100%%) in %.1fs - %d parts/s - finalizing...", index, total, elapsed, rate))
+                else
+                    local percent = total > 0 and math.floor(index / total * 100) or 100
+                    modelStatus:Set(string.format("Importing %d / %d (%d%%) - %d parts/s", index, total, percent, rate))
+                end
+            end)
+            local elapsed = math.max(os.clock() - importStartedAt, 0.001)
+            if ok and type(created) == "number" then
+                modelStatus:Set(string.format("Imported %d parts in %.1fs (%d parts/s, %d failed) into %s",
+                    created, elapsed, math.floor(created / elapsed + 0.5), failed or 0, model and model.Name or "a model"))
+            else
+                modelStatus:Set("Import failed: " .. tostring(created))
+            end
+            modelBusy = false
+            setImportBusy(false)
+        end)
+    end,
+})
+importLabel = importButton.Instance and importButton.Instance:FindFirstChildOfClass("TextLabel")
+if importLabel then
+    importLabelColor = importLabel.TextColor3
+end
+end
+
+if type(masInterpreter) == "table" then
+    masInterpreter.exportModel = exportWorkspaceModel
+    if IS_MAS then
+        masInterpreter.importModel = importModelFile
+    end
+    masInterpreter.openGraph = openLogicGraph
+    masInterpreter.refreshGraph = refreshLogicGraph
+end
+
+-- ==========================================================================
+-- Update log: version history, mirrored at the top of this file.
+-- ==========================================================================
+if IS_MAS then
+UpdateTab:CreateLabel("MAS Code Interpreter - current version v" .. SCRIPT_VERSION)
+UpdateTab:CreateLabel("v3")
+UpdateTab:CreateLabel("- Outside Make a Server! the window only has an Import tab; nothing is scanned and no visuals are built.")
+UpdateTab:CreateLabel("- Import falls back to local client parts when the game has no build remotes (or the build tool is not equipped), grouped as one Imported model.")
+UpdateTab:CreateLabel("- Logic Graph has a Refresh button that rebuilds nodes from the live workspace and keeps the window rect and pan/zoom.")
+UpdateTab:CreateLabel("v2")
+UpdateTab:CreateLabel("- Model tab: export the whole build to a local JSON file and rebuild it through the game's own build remotes (offset + progress).")
+UpdateTab:CreateLabel("- Export skips Terrain, player characters and the interpreter's own wire parts.")
+UpdateTab:CreateLabel("- Labels and wires refresh in place, so moving a part no longer freezes the client.")
+UpdateTab:CreateLabel("- Logic gate operators fixed: 0 ==, 1 <=, 2 >=, 3 <, 4 >.")
+UpdateTab:CreateLabel("- Logic gate nodes in the Logic Graph now read as a black box: comparison on line one, then indented true-> and false-> branches.")
+UpdateTab:CreateLabel("- Block payloads and ClassId values are decoded once and cached; unchanged blocks skip the label parser, and imports refresh once at the end.")
+UpdateTab:CreateLabel("v1")
+UpdateTab:CreateLabel("- Workspace scan, logic block billboards, wire connectors, stats.")
+UpdateTab:CreateLabel("- Logic Graph with per-kind code boxes.")
+end
+
+masInterpreter.version = SCRIPT_VERSION
+
+unloadInterpreter = function()
+    if unloaded then
+        return
+    end
+    unloaded = true
+
+    for _, connection in ipairs(trackedConnections) do
+        connection:Disconnect()
+    end
+    table.clear(trackedConnections)
+
+    -- Destroy every label and wire attachment, not just the first one on a
+    -- part, and also catch billboards that ended up outside the scanned parts.
+    local function isOurs(name)
+        return name == "LogicBlockGui"
+            or name:match("^MAS_WireAttachment")
+            or name:match("^WireConnector_")
+            or name:match("^MovingArrow_")
+    end
+    for _, part in ipairs(findAllBasePartsRecursive()) do
+        for _, child in ipairs(part:GetChildren()) do
+            if isOurs(child.Name) then
+                child:Destroy()
+            end
+        end
+    end
+    -- The neon port balls and connector cubes live on the parts themselves, so
+    -- sweep the world too in case a part moved or was reparented mid-session.
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if isOurs(descendant.Name) then
+            descendant:Destroy()
+        end
+    end
+
+    local wires = workspace:FindFirstChild("MAS_VisualWires")
+    if wires then
+        wires:Destroy()
+    end
+
+    -- Duplicate graph screens pile up across re-executions, so destroy every
+    -- copy in PlayerGui and in the executor container instead of just one.
+    local containers = {
+        game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui"),
+        type(gethui) == "function" and gethui() or nil,
+        game:GetService("CoreGui"),
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if child.Name == "MAS_LogicGraph" then
+                    child:Destroy()
+                end
+            end
+        end
+    end
+
+    for _, container in ipairs(containers) do
+        if container then
+            for _, gui in ipairs(container:GetDescendants()) do
+                if gui:IsA("ScreenGui") then
+                    local ours = false
+                    for _, descendant in ipairs(gui:GetDescendants()) do
+                        if descendant:IsA("TextLabel")
+                            and descendant.Text:match("^MAS Code Interpreter v") then
+                            ours = true
+                            break
+                        end
+                    end
+                    if ours then
+                        gui:Destroy()
+                    end
+                end
+            end
+        end
+    end
+end
+
+if type(getgenv) == "function" then
+    getgenv().MAS_CodeInterpreter_Unload = unloadInterpreter
+end

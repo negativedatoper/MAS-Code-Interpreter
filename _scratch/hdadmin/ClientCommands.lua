@@ -1,0 +1,4213 @@
+-- [flow] this script could not be decompiled; below is a listing of its bytecode.
+-- [flow] reason: prototype 48, pc 43: DUPTABLE template value is not a scalar constant
+-- bytecode version 8, 61 functions, main p60, 355 strings
+
+-- function p0 (params 0, upvalues 4, stack 5, line 39)
+--   K0 = "disableragdoll"
+--       0  GETUPVAL 0 0 0
+--       1  GETUPVAL 2 1 0
+--       2  GETUPVAL 3 2 0
+--       3  GETUPVAL 4 3 0
+--       4  NAMECALL 0 0 206 [0]  ; "disableragdoll"
+--       6  CALLFB 0 5 1 [0]
+--       8  RETURN 0 1 178
+
+-- function p1 Function (params 3, upvalues 1, stack 11, line 22)
+--   closures: p0
+--   K0 = "player"
+--   K1 = "Character"
+--   K2 = "Humanoid"
+--   K3 = "FindFirstChildOfClass"
+--   K4 = "activeragdolls"
+--   K5 = "disableragdoll"
+--   K6 = "enableragdoll"
+--   K7 = 0
+--   K8 = "task"
+--   K9 = "delay"
+--   K10 = import task.delay
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEKS 4 3 105 [1]  ; "Character"
+--       9  JUMPIF 4 1
+--      10  RETURN 0 1 0
+--      11  LOADK 7 2  ; "Humanoid"
+--      12  NAMECALL 5 4 184 [3]  ; "FindFirstChildOfClass"
+--      14  CALLFB 5 3 2 [0]
+--      16  JUMPIF 5 1
+--      17  RETURN 0 1 0
+--      18  GETTABLEKS 7 2 14 [4]  ; "activeragdolls"
+--      20  GETTABLE 6 7 3
+--      21  JUMPIFNOT 6 8
+--      22  MOVE 8 3 0
+--      23  MOVE 9 5 0
+--      24  MOVE 10 4 0
+--      25  NAMECALL 6 2 206 [5]  ; "disableragdoll"
+--      27  CALLFB 6 5 1 [1]
+--      29  RETURN 0 1 0
+--      30  MOVE 8 3 0
+--      31  MOVE 9 5 0
+--      32  MOVE 10 4 0
+--      33  NAMECALL 6 2 18 [6]  ; "enableragdoll"
+--      35  CALLFB 6 5 1 [2]
+--      37  GETTABLEN 7 1 1
+--      38  ORK 6 7 7
+--      39  LOADN 7 0
+--      40  JUMPIFNOTLT 7 11 [6]
+--      42  GETIMPORT 7 10 [2155881472]  ; import task.delay
+--      44  MOVE 8 6 0
+--      45  NEWCLOSURE 9 0
+--      46  CAPTURE 0 2 0
+--      47  CAPTURE 0 3 0
+--      48  CAPTURE 0 5 0
+--      49  CAPTURE 0 4 0
+--      50  CALLFB 7 3 1 [3]
+--      52  RETURN 0 1 34
+
+-- function p2 UnFunction (params 3, upvalues 1, stack 11, line 46)
+--   K0 = "player"
+--   K1 = "Character"
+--   K2 = "Humanoid"
+--   K3 = "FindFirstChildOfClass"
+--   K4 = "disableragdoll"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEKS 4 3 105 [1]  ; "Character"
+--       9  JUMPIF 4 1
+--      10  RETURN 0 1 0
+--      11  LOADK 7 2  ; "Humanoid"
+--      12  NAMECALL 5 4 184 [3]  ; "FindFirstChildOfClass"
+--      14  CALLFB 5 3 2 [0]
+--      16  JUMPIF 5 1
+--      17  RETURN 0 1 0
+--      18  MOVE 8 3 0
+--      19  MOVE 9 5 0
+--      20  MOVE 10 4 0
+--      21  NAMECALL 6 2 206 [4]  ; "disableragdoll"
+--      23  CALLFB 6 5 1 [1]
+--      25  RETURN 0 1 6
+
+-- function p3 CreateCollisionPart (params 2, upvalues 2, stack 9, line 67)
+--   K0 = "RagdollCollision"
+--   K1 = "FindFirstChild"
+--   K2 = "Instance"
+--   K3 = "new"
+--   K4 = import Instance.new
+--   K5 = "Folder"
+--   K6 = "Name"
+--   K7 = "Parent"
+--   K8 = "Part"
+--   K9 = "Size"
+--   K10 = 1
+--   K11 = "tonumber"
+--   K12 = import tonumber
+--   K13 = "Transparency"
+--   K14 = "CanQuery"
+--   K15 = "CanTouch"
+--   K16 = "Massless"
+--   K17 = "CFrame"
+--   K18 = "IsCollisionGroupRegistered"
+--   K19 = "RegisterCollisionGroup"
+--   K20 = "CollisionGroup"
+--   K21 = "Default"
+--   K22 = "CollisionGroupSetCollidable"
+--   K23 = "WeldConstraint"
+--   K24 = "Part0"
+--   K25 = "Part1"
+--       0  GETUPVAL 2 0 0
+--       1  LOADK 4 0  ; "RagdollCollision"
+--       2  NAMECALL 2 2 3 [1]  ; "FindFirstChild"
+--       4  CALLFB 2 3 2 [0]
+--       6  JUMPIF 2 12
+--       7  GETIMPORT 3 4 [2149583872]  ; import Instance.new
+--       9  LOADK 4 5  ; "Folder"
+--      10  CALLFB 3 2 2 [1]
+--      12  MOVE 2 3 0
+--      13  LOADK 3 0  ; "RagdollCollision"
+--      14  SETTABLEKS 3 2 186 [6]  ; "Name"
+--      16  GETUPVAL 3 0 0
+--      17  SETTABLEKS 3 2 36 [7]  ; "Parent"
+--      19  GETIMPORT 3 4 [2149583872]  ; import Instance.new
+--      21  LOADK 4 8  ; "Part"
+--      22  CALLFB 3 2 2 [2]
+--      24  GETTABLEKS 5 0 47 [9]  ; "Size"
+--      26  FASTCALL1 62 1 3
+--      27  MOVE 8 1 0
+--      28  GETIMPORT 7 12 [1085276160]  ; import tonumber
+--      30  CALL 7 2 2
+--      31  ORK 6 7 10
+--      32  DIV 4 5 6
+--      33  SETTABLEKS 4 3 47 [9]  ; "Size"
+--      35  LOADN 4 1
+--      36  SETTABLEKS 4 3 217 [13]  ; "Transparency"
+--      38  LOADB 4 0 0
+--      39  SETTABLEKS 4 3 98 [14]  ; "CanQuery"
+--      41  LOADB 4 0 0
+--      42  SETTABLEKS 4 3 246 [15]  ; "CanTouch"
+--      44  LOADB 4 1 0
+--      45  SETTABLEKS 4 3 165 [16]  ; "Massless"
+--      47  GETTABLEKS 4 0 133 [17]  ; "CFrame"
+--      49  SETTABLEKS 4 3 133 [17]  ; "CFrame"
+--      51  SETTABLEKS 2 3 36 [7]  ; "Parent"
+--      53  GETUPVAL 4 1 0
+--      54  LOADK 6 0  ; "RagdollCollision"
+--      55  NAMECALL 4 4 161 [18]  ; "IsCollisionGroupRegistered"
+--      57  CALLFB 4 3 2 [3]
+--      59  JUMPIF 4 6
+--      60  GETUPVAL 4 1 0
+--      61  LOADK 6 0  ; "RagdollCollision"
+--      62  NAMECALL 4 4 64 [19]  ; "RegisterCollisionGroup"
+--      64  CALLFB 4 3 1 [4]
+--      66  LOADK 4 0  ; "RagdollCollision"
+--      67  SETTABLEKS 4 0 20 [20]  ; "CollisionGroup"
+--      69  GETUPVAL 4 1 0
+--      70  LOADK 6 21  ; "Default"
+--      71  LOADK 7 0  ; "RagdollCollision"
+--      72  LOADB 8 0 0
+--      73  NAMECALL 4 4 102 [22]  ; "CollisionGroupSetCollidable"
+--      75  CALLFB 4 5 1 [5]
+--      77  GETIMPORT 4 4 [2149583872]  ; import Instance.new
+--      79  LOADK 5 23  ; "WeldConstraint"
+--      80  CALLFB 4 2 2 [6]
+--      82  MOVE 2 4 0
+--      83  SETTABLEKS 3 2 60 [24]  ; "Part0"
+--      85  SETTABLEKS 0 2 177 [25]  ; "Part1"
+--      87  SETTABLEKS 3 2 36 [7]  ; "Parent"
+--      89  RETURN 0 1 6
+
+-- function p4 (params 0, upvalues 5, stack 3, line 127)
+--   K0 = "activeragdolls"
+--   K1 = "Disconnect"
+--   K2 = "PlatformStand"
+--   K3 = "CharacterUseJumpPower"
+--   K4 = "JumpPower"
+--   K5 = "JumpHeight"
+--       0  GETUPVAL 1 0 0
+--       1  GETTABLEKS 1 1 14 [0]  ; "activeragdolls"
+--       3  GETUPVAL 2 1 0
+--       4  GETTABLE 0 1 2
+--       5  JUMPIF 0 6
+--       6  GETUPVAL 0 2 0
+--       7  NAMECALL 0 0 26 [1]  ; "Disconnect"
+--       9  CALLFB 0 2 1 [0]
+--      11  RETURN 0 1 0
+--      12  GETUPVAL 0 3 0
+--      13  LOADB 1 1 0
+--      14  SETTABLEKS 1 0 251 [2]  ; "PlatformStand"
+--      16  GETUPVAL 0 4 0
+--      17  GETTABLEKS 0 0 215 [3]  ; "CharacterUseJumpPower"
+--      19  JUMPIFNOT 0 5
+--      20  GETUPVAL 0 3 0
+--      21  LOADN 1 0
+--      22  SETTABLEKS 1 0 122 [4]  ; "JumpPower"
+--      24  RETURN 0 1 0
+--      25  GETUPVAL 0 3 0
+--      26  LOADN 1 0
+--      27  SETTABLEKS 1 0 2 [5]  ; "JumpHeight"
+--      29  RETURN 0 1 86
+
+-- function p5 enableragdoll (params 4, upvalues 0, stack 22, line 58)
+--   closures: p3, p4
+--   K0 = "activeragdolls"
+--   K1 = "game"
+--   K2 = import game
+--   K3 = "PhysicsService"
+--   K4 = "GetService"
+--   K5 = "StarterPlayer"
+--   K6 = "HumanoidRootPart"
+--   K7 = "LowerTorso"
+--   K8 = "UpperTorso"
+--   K9 = "Torso"
+--   K10 = 1.8
+--   K11 = "R6"
+--   K12 = "R15"
+--   K13 = 2.25
+--   K14 = "Rthro"
+--   K15 = "pairs"
+--   K16 = import pairs
+--   K17 = "GetDescendants"
+--   K18 = "Motor6D"
+--   K19 = "IsA"
+--   K20 = "Instance"
+--   K21 = "new"
+--   K22 = import Instance.new
+--   K23 = "Attachment"
+--   K24 = "C0"
+--   K25 = "CFrame"
+--   K26 = "C1"
+--   K27 = "Part0"
+--   K28 = "Parent"
+--   K29 = "Part1"
+--   K30 = "string"
+--   K31 = "format"
+--   K32 = import string.format
+--   K33 = "%s:%s"
+--   K34 = "Ragdoll"
+--   K35 = "ClassName"
+--   K36 = "Name"
+--   K37 = "BallSocketConstraint"
+--   K38 = "Attachment0"
+--   K39 = "Attachment1"
+--   K40 = "table"
+--   K41 = "find"
+--   K42 = import table.find
+--   K43 = "RigType"
+--   K44 = "Enabled"
+--   K45 = "RunService"
+--   K46 = "Heartbeat"
+--   K47 = "Connect"
+--       0  GETTABLEKS 5 0 14 [0]  ; "activeragdolls"
+--       2  GETTABLE 4 5 1
+--       3  JUMPIFNOT 4 1
+--       4  RETURN 0 1 0
+--       5  GETIMPORT 4 2 [1075263488]  ; import game
+--       7  LOADK 6 3  ; "PhysicsService"
+--       8  NAMECALL 4 4 22 [4]  ; "GetService"
+--      10  CALLFB 4 3 2 [0]
+--      12  GETIMPORT 5 2 [1074790400]  ; import game
+--      14  LOADK 7 5  ; "StarterPlayer"
+--      15  NAMECALL 5 5 22 [4]  ; "GetService"
+--      17  CALLFB 5 3 2 [1]
+--      19  NEWTABLE 6 0 0 [4]
+--      21  LOADK 7 6  ; "HumanoidRootPart"
+--      22  LOADK 8 7  ; "LowerTorso"
+--      23  LOADK 9 8  ; "UpperTorso"
+--      24  LOADK 10 9  ; "Torso"
+--      25  SETLIST 6 7 5 [1]
+--      27  NEWTABLE 7 3 0 [0]
+--      29  LOADK 8 10  ; 1.8
+--      30  SETTABLEKS 8 7 155 [11]  ; "R6"
+--      32  LOADN 8 2
+--      33  SETTABLEKS 8 7 178 [12]  ; "R15"
+--      35  LOADK 8 13  ; 2.25
+--      36  SETTABLEKS 8 7 164 [14]  ; "Rthro"
+--      38  NEWCLOSURE 8 0
+--      39  CAPTURE 0 3 0
+--      40  CAPTURE 0 4 0
+--      41  NEWTABLE 9 0 0 [0]
+--      43  GETIMPORT 10 16 [1089471169]  ; import pairs
+--      45  NAMECALL 11 3 71 [17]  ; "GetDescendants"
+--      47  CALL 11 2 0
+--      48  CALL 10 0 4
+--      49  FORGPREP_NEXT 10 100
+--      50  LOADK 17 18  ; "Motor6D"
+--      51  NAMECALL 15 14 254 [19]  ; "IsA"
+--      53  CALLFB 15 3 2 [2]
+--      55  JUMPIFNOT 15 94
+--      56  LOADB 15 1 0
+--      57  SETTABLE 15 9 14
+--      58  GETIMPORT 15 22 [2168476687]  ; import Instance.new
+--      60  LOADK 16 23  ; "Attachment"
+--      61  CALLFB 15 2 2 [3]
+--      63  GETIMPORT 16 22 [2168476672]  ; import Instance.new
+--      65  LOADK 17 23  ; "Attachment"
+--      66  CALLFB 16 2 2 [4]
+--      68  GETTABLEKS 17 14 237 [24]  ; "C0"
+--      70  SETTABLEKS 17 15 133 [25]  ; "CFrame"
+--      72  GETTABLEKS 17 14 204 [26]  ; "C1"
+--      74  SETTABLEKS 17 16 133 [25]  ; "CFrame"
+--      76  GETTABLEKS 17 14 60 [27]  ; "Part0"
+--      78  SETTABLEKS 17 15 36 [28]  ; "Parent"
+--      80  GETTABLEKS 17 14 177 [29]  ; "Part1"
+--      82  SETTABLEKS 17 16 36 [28]  ; "Parent"
+--      84  GETIMPORT 17 32 [2178972672]  ; import string.format
+--      86  LOADK 18 33  ; "%s:%s"
+--      87  LOADK 19 34  ; "Ragdoll"
+--      88  GETTABLEKS 20 15 219 [35]  ; "ClassName"
+--      90  CALLFB 17 4 2 [5]
+--      92  SETTABLEKS 17 15 186 [36]  ; "Name"
+--      94  GETIMPORT 17 32 [2178972672]  ; import string.format
+--      96  LOADK 18 33  ; "%s:%s"
+--      97  LOADK 19 34  ; "Ragdoll"
+--      98  GETTABLEKS 20 16 219 [35]  ; "ClassName"
+--     100  CALLFB 17 4 2 [6]
+--     102  SETTABLEKS 17 16 186 [36]  ; "Name"
+--     104  GETIMPORT 17 22 [2168476687]  ; import Instance.new
+--     106  LOADK 18 37  ; "BallSocketConstraint"
+--     107  CALLFB 17 2 2 [7]
+--     109  SETTABLEKS 15 17 107 [38]  ; "Attachment0"
+--     111  SETTABLEKS 16 17 47 [39]  ; "Attachment1"
+--     113  GETTABLEKS 18 14 60 [27]  ; "Part0"
+--     115  SETTABLEKS 18 17 36 [28]  ; "Parent"
+--     117  GETIMPORT 18 32 [2178973097]  ; import string.format
+--     119  LOADK 19 33  ; "%s:%s"
+--     120  LOADK 20 34  ; "Ragdoll"
+--     121  GETTABLEKS 21 17 219 [35]  ; "ClassName"
+--     123  CALLFB 18 4 2 [8]
+--     125  SETTABLEKS 18 17 186 [36]  ; "Name"
+--     127  GETIMPORT 18 42 [2189468672]  ; import table.find
+--     129  MOVE 19 6 0
+--     130  GETTABLEKS 20 14 177 [29]  ; "Part1"
+--     132  GETTABLEKS 20 20 186 [36]  ; "Name"
+--     134  CALLFB 18 3 2 [9]
+--     136  JUMPIF 18 10
+--     137  MOVE 18 8 0
+--     138  GETTABLEKS 19 14 177 [29]  ; "Part1"
+--     140  GETTABLEKS 21 2 177 [43]  ; "RigType"
+--     142  GETTABLEKS 21 21 186 [36]  ; "Name"
+--     144  GETTABLE 20 7 21
+--     145  CALLFB 18 3 1 [10]
+--     147  LOADB 18 0 0
+--     148  SETTABLEKS 18 14 240 [44]  ; "Enabled"
+--     150  FORGLOOP 10 -101 [2]
+--     152  LOADNIL 10 0 0
+--     153  GETIMPORT 11 2 [1074790400]  ; import game
+--     155  LOADK 13 45  ; "RunService"
+--     156  NAMECALL 11 11 22 [4]  ; "GetService"
+--     158  CALLFB 11 3 2 [11]
+--     160  GETTABLEKS 11 11 253 [46]  ; "Heartbeat"
+--     162  NEWCLOSURE 13 1
+--     163  CAPTURE 0 0 0
+--     164  CAPTURE 0 1 0
+--     165  CAPTURE 1 10 255
+--     166  CAPTURE 0 2 0
+--     167  CAPTURE 0 5 48
+--     168  NAMECALL 11 11 199 [47]  ; "Connect"
+--     170  CALLFB 11 3 2 [12]
+--     172  MOVE 10 11 0
+--     173  GETTABLEKS 11 0 14 [0]  ; "activeragdolls"
+--     175  SETTABLE 9 11 1
+--     176  CLOSEUPVALS 10 0 0
+--     177  RETURN 0 1 230
+
+-- function p6 disableragdoll (params 4, upvalues 0, stack 16, line 143)
+--   K0 = "activeragdolls"
+--   K1 = "game"
+--   K2 = import game
+--   K3 = "StarterPlayer"
+--   K4 = "GetService"
+--   K5 = "RagdollCollision"
+--   K6 = "FindFirstChild"
+--   K7 = "ClearAllChildren"
+--   K8 = "pairs"
+--   K9 = import pairs
+--   K10 = "GetDescendants"
+--   K11 = "Motor6D"
+--   K12 = "IsA"
+--   K13 = "Enabled"
+--   K14 = "Name"
+--   K15 = "string"
+--   K16 = "format"
+--   K17 = import string.format
+--   K18 = "%s:%s"
+--   K19 = "Ragdoll"
+--   K20 = "ClassName"
+--   K21 = "Destroy"
+--   K22 = "GetChildren"
+--   K23 = "BasePart"
+--   K24 = "Default"
+--   K25 = "CollisionGroup"
+--   K26 = "PlatformStand"
+--   K27 = "CharacterUseJumpPower"
+--   K28 = "CharacterJumpPower"
+--   K29 = "JumpPower"
+--   K30 = "CharacterJumpHeight"
+--   K31 = "JumpHeight"
+--       0  GETTABLEKS 5 0 14 [0]  ; "activeragdolls"
+--       2  GETTABLE 4 5 1
+--       3  JUMPIF 4 1
+--       4  RETURN 0 1 0
+--       5  GETIMPORT 4 2 [1074790400]  ; import game
+--       7  LOADK 6 3  ; "StarterPlayer"
+--       8  NAMECALL 4 4 22 [4]  ; "GetService"
+--      10  CALLFB 4 3 2 [0]
+--      12  GETTABLEKS 5 0 14 [0]  ; "activeragdolls"
+--      14  LOADNIL 6 0 0
+--      15  SETTABLE 6 5 1
+--      16  LOADK 7 5  ; "RagdollCollision"
+--      17  NAMECALL 5 3 3 [6]  ; "FindFirstChild"
+--      19  CALLFB 5 3 2 [1]
+--      21  JUMPIFNOT 5 4
+--      22  NAMECALL 6 5 161 [7]  ; "ClearAllChildren"
+--      24  CALLFB 6 2 1 [2]
+--      26  GETIMPORT 6 9 [1082130432]  ; import pairs
+--      28  NAMECALL 7 3 71 [10]  ; "GetDescendants"
+--      30  CALL 7 2 0
+--      31  CALL 6 0 4
+--      32  FORGPREP_NEXT 6 25
+--      33  LOADK 13 11  ; "Motor6D"
+--      34  NAMECALL 11 10 254 [12]  ; "IsA"
+--      36  CALLFB 11 3 2 [3]
+--      38  JUMPIFNOT 11 3
+--      39  LOADB 11 1 0
+--      40  SETTABLEKS 11 10 240 [13]  ; "Enabled"
+--      42  GETTABLEKS 11 10 186 [14]  ; "Name"
+--      44  GETIMPORT 12 17 [2163228672]  ; import string.format
+--      46  LOADK 13 18  ; "%s:%s"
+--      47  LOADK 14 19  ; "Ragdoll"
+--      48  GETTABLEKS 15 10 219 [20]  ; "ClassName"
+--      50  CALLFB 12 4 2 [4]
+--      52  JUMPIFNOTEQ 11 5 [12]
+--      54  NAMECALL 11 10 80 [21]  ; "Destroy"
+--      56  CALLFB 11 2 1 [5]
+--      58  FORGLOOP 6 -26 [2]
+--      60  GETIMPORT 6 9 [1082130432]  ; import pairs
+--      62  NAMECALL 7 3 104 [22]  ; "GetChildren"
+--      64  CALL 7 2 0
+--      65  CALL 6 0 4
+--      66  FORGPREP_NEXT 6 9
+--      67  LOADK 13 23  ; "BasePart"
+--      68  NAMECALL 11 10 254 [12]  ; "IsA"
+--      70  CALLFB 11 3 2 [6]
+--      72  JUMPIFNOT 11 3
+--      73  LOADK 11 24  ; "Default"
+--      74  SETTABLEKS 11 10 20 [25]  ; "CollisionGroup"
+--      76  FORGLOOP 6 -10 [2]
+--      78  LOADB 6 0 0
+--      79  SETTABLEKS 6 2 251 [26]  ; "PlatformStand"
+--      81  GETTABLEKS 6 4 215 [27]  ; "CharacterUseJumpPower"
+--      83  JUMPIFNOT 6 5
+--      84  GETTABLEKS 6 4 18 [28]  ; "CharacterJumpPower"
+--      86  SETTABLEKS 6 2 122 [29]  ; "JumpPower"
+--      88  RETURN 0 1 0
+--      89  GETTABLEKS 6 4 208 [30]  ; "CharacterJumpHeight"
+--      91  SETTABLEKS 6 2 2 [31]  ; "JumpHeight"
+--      93  RETURN 0 1 86
+
+-- function p7 Function (params 2, upvalues 1, stack 8, line 181)
+--   K0 = "player"
+--   K1 = "workspace"
+--   K2 = import workspace
+--   K3 = "HDAdminSound"
+--   K4 = "FindFirstChild"
+--   K5 = "Instance"
+--   K6 = "new"
+--   K7 = import Instance.new
+--   K8 = "Sound"
+--   K9 = "Looped"
+--   K10 = "Name"
+--   K11 = "Parent"
+--   K12 = "Stop"
+--   K13 = 0.5
+--   K14 = "Volume"
+--   K15 = 1
+--   K16 = "PlaybackSpeed"
+--   K17 = "ClearAllChildren"
+--   K18 = "cf"
+--   K19 = "GetModule"
+--   K20 = "GetProductInfo"
+--   K21 = "Created"
+--   K22 = "null"
+--   K23 = "AssetTypeId"
+--   K24 = 3
+--   K25 = "rbxassetid://"
+--   K26 = "SoundId"
+--   K27 = "Play"
+--       0  GETTABLEN 2 1 0
+--       1  GETUPVAL 3 0 0
+--       2  GETTABLEKS 3 3 25 [0]  ; "player"
+--       4  JUMPIFEQ 2 2 [3]
+--       6  RETURN 0 1 0
+--       7  GETTABLEN 2 1 1
+--       8  GETIMPORT 3 2 [1074790400]  ; import workspace
+--      10  LOADK 5 3  ; "HDAdminSound"
+--      11  NAMECALL 3 3 3 [4]  ; "FindFirstChild"
+--      13  CALLFB 3 3 2 [0]
+--      15  JUMPIF 3 17
+--      16  GETIMPORT 4 7 [2152732997]  ; import Instance.new
+--      18  LOADK 5 8  ; "Sound"
+--      19  CALLFB 4 2 2 [1]
+--      21  MOVE 3 4 0
+--      22  LOADB 4 1 0
+--      23  SETTABLEKS 4 3 181 [9]  ; "Looped"
+--      25  LOADK 4 3  ; "HDAdminSound"
+--      26  SETTABLEKS 4 3 186 [10]  ; "Name"
+--      28  GETIMPORT 4 2 [1074790434]  ; import workspace
+--      30  SETTABLEKS 4 3 36 [11]  ; "Parent"
+--      32  JUMP 0 4
+--      33  NAMECALL 4 3 250 [12]  ; "Stop"
+--      35  CALLFB 4 2 1 [2]
+--      37  GETTABLEN 5 1 2
+--      38  ORK 4 5 13
+--      39  SETTABLEKS 4 3 75 [14]  ; "Volume"
+--      41  GETTABLEN 5 1 3
+--      42  ORK 4 5 15
+--      43  SETTABLEKS 4 3 40 [16]  ; "PlaybackSpeed"
+--      45  NAMECALL 4 3 161 [17]  ; "ClearAllChildren"
+--      47  CALLFB 4 2 1 [3]
+--      49  GETUPVAL 4 0 0
+--      50  LOADK 6 18  ; "cf"
+--      51  NAMECALL 4 4 201 [19]  ; "GetModule"
+--      53  CALLFB 4 3 2 [4]
+--      55  MOVE 6 2 0
+--      56  NAMECALL 4 4 117 [20]  ; "GetProductInfo"
+--      58  CALLFB 4 3 2 [5]
+--      60  GETTABLEKS 5 4 240 [21]  ; "Created"
+--      62  JUMPXEQKS 5 15 [22]
+--      64  GETTABLEKS 5 4 96 [23]  ; "AssetTypeId"
+--      66  JUMPXEQKN 5 11 [2147483672]
+--      68  LOADK 6 25  ; "rbxassetid://"
+--      69  MOVE 7 2 0
+--      70  CONCAT 5 6 7
+--      71  SETTABLEKS 5 3 124 [26]  ; "SoundId"
+--      73  NAMECALL 5 3 238 [27]  ; "Play"
+--      75  CALLFB 5 2 1 [6]
+--      77  RETURN 0 1 0
+--      78  RETURN 0 1 42
+
+-- function p8 UnFunction (params 2, upvalues 1, stack 5, line 206)
+--   K0 = "player"
+--   K1 = "workspace"
+--   K2 = import workspace
+--   K3 = "HDAdminSound"
+--   K4 = "FindFirstChild"
+--   K5 = "Stop"
+--       0  GETTABLEN 2 1 0
+--       1  GETUPVAL 3 0 0
+--       2  GETTABLEKS 3 3 25 [0]  ; "player"
+--       4  JUMPIFEQ 2 2 [3]
+--       6  RETURN 0 1 0
+--       7  GETIMPORT 2 2 [1074790400]  ; import workspace
+--       9  LOADK 4 3  ; "HDAdminSound"
+--      10  NAMECALL 2 2 3 [4]  ; "FindFirstChild"
+--      12  CALLFB 2 3 2 [0]
+--      14  JUMPIFNOT 2 4
+--      15  NAMECALL 3 2 250 [5]  ; "Stop"
+--      17  CALLFB 3 2 1 [1]
+--      19  RETURN 0 1 142
+
+-- function p9 Function (params 2, upvalues 1, stack 7, line 219)
+--   K0 = "player"
+--   K1 = "cf"
+--   K2 = "GetModule"
+--   K3 = "Property"
+--   K4 = "Value"
+--   K5 = "ChangeLighting"
+--       0  GETTABLEN 2 1 0
+--       1  GETUPVAL 3 0 0
+--       2  GETTABLEKS 3 3 25 [0]  ; "player"
+--       4  JUMPIFEQ 2 2 [3]
+--       6  RETURN 0 1 0
+--       7  GETTABLEN 2 1 1
+--       8  GETTABLEN 3 1 2
+--       9  GETUPVAL 4 0 0
+--      10  LOADK 6 1  ; "cf"
+--      11  NAMECALL 4 4 201 [2]  ; "GetModule"
+--      13  CALLFB 4 3 2 [0]
+--      15  NEWTABLE 6 2 0 [0]
+--      17  SETTABLEKS 2 6 77 [3]  ; "Property"
+--      19  SETTABLEKS 3 6 236 [4]  ; "Value"
+--      21  NAMECALL 4 4 0 [5]  ; "ChangeLighting"
+--      23  CALLFB 4 3 1 [1]
+--      25  RETURN 0 1 6
+
+-- function p10 Function (params 2, upvalues 1, stack 12, line 231)
+--   K0 = "tick"
+--   K1 = import tick
+--   K2 = "signals"
+--   K3 = "GetPing"
+--   K4 = "math"
+--   K5 = "random"
+--   K6 = import math.random
+--   K7 = "InvokeServer"
+--   K8 = 2
+--   K9 = 1000
+--   K10 = 0.5
+--   K11 = "floor"
+--   K12 = import math.floor
+--   K13 = "Notices"
+--   K14 = "GetModule"
+--   K15 = "Notice"
+--   K16 = "hdAdminCoreName"
+--   K17 = "Your ping is "
+--   K18 = "ms!"
+--       0  GETIMPORT 2 1 [1073741824]  ; import tick
+--       2  CALLFB 2 1 2 [0]
+--       4  GETUPVAL 3 0 0
+--       5  GETTABLEKS 3 3 189 [2]  ; "signals"
+--       7  GETTABLEKS 3 3 17 [3]  ; "GetPing"
+--       9  GETIMPORT 5 6 [2151683072]  ; import math.random
+--      11  LOADN 6 1
+--      12  LOADN 7 1000
+--      13  CALL 5 3 0
+--      14  NAMECALL 3 3 57 [7]  ; "InvokeServer"
+--      16  CALL 3 0 2
+--      17  GETIMPORT 4 1 [1073741824]  ; import tick
+--      19  CALLFB 4 1 2 [1]
+--      21  SUB 3 4 2
+--      22  DIVK 2 3 8
+--      23  MULK 3 2 9
+--      24  MULK 6 3 9
+--      25  ADDK 5 6 10
+--      26  FASTCALL1 12 5 2
+--      27  GETIMPORT 4 12 [2151689216]  ; import math.floor
+--      29  CALL 4 2 2
+--      30  DIVK 2 4 9
+--      31  GETUPVAL 4 0 0
+--      32  LOADK 6 13  ; "Notices"
+--      33  NAMECALL 4 4 201 [14]  ; "GetModule"
+--      35  CALLFB 4 3 2 [2]
+--      37  LOADK 6 15  ; "Notice"
+--      38  GETUPVAL 7 0 0
+--      39  GETTABLEKS 7 7 88 [16]  ; "hdAdminCoreName"
+--      41  LOADK 9 17  ; "Your ping is "
+--      42  MOVE 10 2 0
+--      43  LOADK 11 18  ; "ms!"
+--      44  CONCAT 8 9 11
+--      45  NAMECALL 4 4 52 [15]  ; "Notice"
+--      47  CALLFB 4 5 1 [3]
+--      49  RETURN 0 1 230
+
+-- function p11 Function (params 2, upvalues 0, stack 4, line 245)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "Workspace"
+--   K3 = "Gravity"
+--       0  GETIMPORT 2 1 [1073741824]  ; import game
+--       2  GETTABLEKS 2 2 202 [2]  ; "Workspace"
+--       4  GETTABLEN 3 1 1
+--       5  SETTABLEKS 3 2 37 [3]  ; "Gravity"
+--       7  RETURN 0 1 158
+
+-- function p12 UnFunction (params 2, upvalues 0, stack 4, line 248)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "Workspace"
+--   K3 = 196.2
+--   K4 = "Gravity"
+--       0  GETIMPORT 2 1 [1073741824]  ; import game
+--       2  GETTABLEKS 2 2 202 [2]  ; "Workspace"
+--       4  LOADK 3 3  ; 196.2
+--       5  SETTABLEKS 3 2 37 [4]  ; "Gravity"
+--       7  RETURN 0 1 158
+
+-- function p13 Function (params 2, upvalues 1, stack 5, line 255)
+--   K0 = "blur"
+--   K1 = 0
+--   K2 = "Size"
+--       0  GETUPVAL 2 0 0
+--       1  GETTABLEKS 2 2 194 [0]  ; "blur"
+--       3  GETTABLEN 4 1 1
+--       4  JUMPXEQKN 4 3 [1]
+--       6  GETTABLEN 3 1 1
+--       7  JUMPIF 3 1
+--       8  LOADN 3 20
+--       9  SETTABLEKS 3 2 47 [2]  ; "Size"
+--      11  RETURN 0 1 238
+
+-- function p14 UnFunction (params 2, upvalues 1, stack 4, line 258)
+--   K0 = "blur"
+--   K1 = "Size"
+--       0  GETUPVAL 2 0 0
+--       1  GETTABLEKS 2 2 194 [0]  ; "blur"
+--       3  LOADN 3 0
+--       4  SETTABLEKS 3 2 47 [1]  ; "Size"
+--       6  RETURN 0 1 138
+
+-- function p15 Function (params 2, upvalues 1, stack 15, line 265)
+--   K0 = "pairs"
+--   K1 = import pairs
+--   K2 = "players"
+--   K3 = "GetChildren"
+--   K4 = "cf"
+--   K5 = "GetModule"
+--   K6 = "GetHRP"
+--   K7 = "NightVision"
+--   K8 = "FindFirstChild"
+--   K9 = "client"
+--   K10 = "Assets"
+--   K11 = "Clone"
+--   K12 = "TextLabel"
+--   K13 = "Name"
+--   K14 = "Text"
+--   K15 = "Parent"
+--   K16 = "UDim2"
+--   K17 = "new"
+--   K18 = import UDim2.new
+--   K19 = "TextBounds"
+--   K20 = "X"
+--   K21 = "Size"
+--       0  GETIMPORT 2 1 [1073742723]  ; import pairs
+--       2  GETUPVAL 3 0 0
+--       3  GETTABLEKS 3 3 112 [2]  ; "players"
+--       5  NAMECALL 3 3 104 [3]  ; "GetChildren"
+--       7  CALL 3 2 0
+--       8  CALL 2 0 4
+--       9  FORGPREP_NEXT 2 56
+--      10  JUMPIFEQ 6 55 [0]
+--      12  GETUPVAL 7 0 0
+--      13  LOADK 9 4  ; "cf"
+--      14  NAMECALL 7 7 201 [5]  ; "GetModule"
+--      16  CALLFB 7 3 2 [0]
+--      18  MOVE 9 6 0
+--      19  NAMECALL 7 7 240 [6]  ; "GetHRP"
+--      21  CALLFB 7 3 2 [1]
+--      23  JUMPIFNOT 7 42
+--      24  LOADK 10 7  ; "NightVision"
+--      25  NAMECALL 8 7 3 [8]  ; "FindFirstChild"
+--      27  CALLFB 8 3 2 [2]
+--      29  JUMPIF 8 36
+--      30  GETUPVAL 8 0 0
+--      31  GETTABLEKS 8 8 109 [9]  ; "client"
+--      33  GETTABLEKS 8 8 129 [10]  ; "Assets"
+--      35  GETTABLEKS 8 8 1 [7]  ; "NightVision"
+--      37  NAMECALL 8 8 58 [11]  ; "Clone"
+--      39  CALLFB 8 2 2 [3]
+--      41  GETTABLEKS 9 8 154 [12]  ; "TextLabel"
+--      43  GETTABLEKS 10 6 186 [13]  ; "Name"
+--      45  SETTABLEKS 10 9 245 [14]  ; "Text"
+--      47  SETTABLEKS 7 8 36 [15]  ; "Parent"
+--      49  GETTABLEKS 9 8 154 [12]  ; "TextLabel"
+--      51  GETIMPORT 10 18 [2164279038]  ; import UDim2.new
+--      53  LOADN 11 0
+--      54  GETTABLEKS 12 8 154 [12]  ; "TextLabel"
+--      56  GETTABLEKS 12 12 161 [19]  ; "TextBounds"
+--      58  GETTABLEKS 12 12 121 [20]  ; "X"
+--      60  LOADN 13 1
+--      61  LOADN 14 0
+--      62  CALLFB 10 5 2 [4]
+--      64  SETTABLEKS 10 9 47 [21]  ; "Size"
+--      66  FORGLOOP 2 -57 [2]
+--      68  RETURN 0 1 98
+
+-- function p16 UnFunction (params 2, upvalues 1, stack 11, line 281)
+--   K0 = "pairs"
+--   K1 = import pairs
+--   K2 = "players"
+--   K3 = "GetChildren"
+--   K4 = "cf"
+--   K5 = "GetModule"
+--   K6 = "GetHRP"
+--   K7 = "NightVision"
+--   K8 = "FindFirstChild"
+--   K9 = "Destroy"
+--       0  GETIMPORT 2 1 [1073742307]  ; import pairs
+--       2  GETUPVAL 3 0 0
+--       3  GETTABLEKS 3 3 112 [2]  ; "players"
+--       5  NAMECALL 3 3 104 [3]  ; "GetChildren"
+--       7  CALL 3 2 0
+--       8  CALL 2 0 4
+--       9  FORGPREP_NEXT 2 24
+--      10  GETUPVAL 7 0 0
+--      11  LOADK 9 4  ; "cf"
+--      12  NAMECALL 7 7 201 [5]  ; "GetModule"
+--      14  CALLFB 7 3 2 [0]
+--      16  MOVE 9 6 0
+--      17  NAMECALL 7 7 240 [6]  ; "GetHRP"
+--      19  CALLFB 7 3 2 [1]
+--      21  JUMPIFNOT 7 12
+--      22  LOADK 10 7  ; "NightVision"
+--      23  NAMECALL 8 7 3 [8]  ; "FindFirstChild"
+--      25  CALLFB 8 3 2 [2]
+--      27  JUMPIFNOT 8 6
+--      28  GETTABLEKS 8 7 1 [7]  ; "NightVision"
+--      30  NAMECALL 8 8 80 [9]  ; "Destroy"
+--      32  CALLFB 8 2 1 [3]
+--      34  FORGLOOP 2 -25 [2]
+--      36  RETURN 0 1 226
+
+-- function p17 Function (params 2, upvalues 1, stack 5, line 296)
+--   K0 = "CmdBar"
+--   K1 = "GetModule"
+--   K2 = "OpenCmdBar"
+--       0  GETUPVAL 2 0 0
+--       1  LOADK 4 0  ; "CmdBar"
+--       2  NAMECALL 2 2 201 [1]  ; "GetModule"
+--       4  CALLFB 2 3 2 [0]
+--       6  NAMECALL 2 2 232 [2]  ; "OpenCmdBar"
+--       8  CALLFB 2 2 1 [1]
+--      10  RETURN 0 1 218
+
+-- function p18 Function (params 2, upvalues 1, stack 7, line 305)
+--   K0 = "cf"
+--   K1 = "GetModule"
+--   K2 = "cmdbar2"
+--   K3 = "CreateNewCommandMenu"
+--       0  GETUPVAL 2 0 0
+--       1  LOADK 4 0  ; "cf"
+--       2  NAMECALL 2 2 201 [1]  ; "GetModule"
+--       4  CALLFB 2 3 2 [0]
+--       6  LOADK 4 2  ; "cmdbar2"
+--       7  NEWTABLE 5 0 0 [0]
+--       9  LOADN 6 2
+--      10  NAMECALL 2 2 243 [3]  ; "CreateNewCommandMenu"
+--      12  CALLFB 2 5 1 [1]
+--      14  RETURN 0 1 42
+
+-- function p19 DisplayLaser (params 3, upvalues 0, stack 6, line 312)
+--   K0 = "LeftBeam"
+--   K1 = "FindFirstChild"
+--   K2 = "Enabled"
+--   K3 = "RightBeam"
+--   K4 = "MidAttachment"
+--   K5 = "GlowHit"
+--       0  LOADK 5 0  ; "LeftBeam"
+--       1  NAMECALL 3 1 3 [1]  ; "FindFirstChild"
+--       3  CALLFB 3 3 2 [0]
+--       5  JUMPIFNOT 3 12
+--       6  SETTABLEKS 2 3 240 [2]  ; "Enabled"
+--       8  GETTABLEKS 4 1 241 [3]  ; "RightBeam"
+--      10  SETTABLEKS 2 4 240 [2]  ; "Enabled"
+--      12  GETTABLEKS 4 1 111 [4]  ; "MidAttachment"
+--      14  GETTABLEKS 4 4 213 [5]  ; "GlowHit"
+--      16  SETTABLEKS 2 4 240 [2]  ; "Enabled"
+--      18  RETURN 0 1 122
+
+-- function p20 Activate (params 1, upvalues 1, stack 28, line 321)
+--   K0 = "Name"
+--   K1 = "cf"
+--   K2 = "GetModule"
+--   K3 = "GetHead"
+--   K4 = "GetHumanoid"
+--   K5 = "GetHRP"
+--   K6 = "mouseDown"
+--   K7 = "HDAdminLaserHead"
+--   K8 = "FindFirstChild"
+--   K9 = "GetNeck"
+--   K10 = "RigType"
+--   K11 = "Enum"
+--   K12 = "HumanoidRigType"
+--   K13 = "R6"
+--   K14 = import Enum.HumanoidRigType.R6
+--   K15 = "Parent"
+--   K16 = "PrimaryPart"
+--   K17 = 1
+--   K18 = "tick"
+--   K19 = import tick
+--   K20 = "C0"
+--   K21 = 2.5
+--   K22 = "HipHeight"
+--   K23 = "LaserTarget"
+--   K24 = "WaitForChild"
+--   K25 = "MidAttachment2"
+--   K26 = "Fire"
+--   K27 = "MidAttachment"
+--   K28 = "Sparks"
+--   K29 = "audio"
+--   K30 = "Sizzle"
+--   K31 = "Sizzle2"
+--   K32 = "Play"
+--   K33 = "DisplayLaser"
+--   K34 = "lastHitPosition"
+--   K35 = "GetMousePoint"
+--   K36 = "CFrame"
+--   K37 = "new"
+--   K38 = import CFrame.new
+--   K39 = "Position"
+--   K40 = "player"
+--   K41 = "p"
+--   K42 = "DistanceFromCharacter"
+--   K43 = 30
+--   K44 = "X"
+--   K45 = "Y"
+--   K46 = "Z"
+--   K47 = "Vector3"
+--   K48 = import Vector3.new
+--   K49 = "Unit"
+--   K50 = "parent"
+--   K51 = "HumanoidRootPart"
+--   K52 = "VectorToObjectSpace"
+--   K53 = "fromEulerAnglesXYZ"
+--   K54 = import CFrame.fromEulerAnglesXYZ
+--   K55 = 1.5707963267948966
+--   K56 = 3.141592653589793
+--   K57 = 0.6
+--   K58 = "ReplicateEffect"
+--   K59 = "Humanoid"
+--   K60 = "Handle"
+--   K61 = "Enabled"
+--   K62 = "Playing"
+--   K63 = "Stop"
+--   K64 = "wait"
+--   K65 = import wait
+--   K66 = "commandsActive"
+--       0  GETTABLEKS 1 0 186 [0]  ; "Name"
+--       2  GETUPVAL 2 0 0
+--       3  LOADK 4 1  ; "cf"
+--       4  NAMECALL 2 2 201 [2]  ; "GetModule"
+--       6  CALLFB 2 3 2 [0]
+--       8  NAMECALL 2 2 248 [3]  ; "GetHead"
+--      10  CALLFB 2 2 2 [1]
+--      12  GETUPVAL 3 0 0
+--      13  LOADK 5 1  ; "cf"
+--      14  NAMECALL 3 3 201 [2]  ; "GetModule"
+--      16  CALLFB 3 3 2 [2]
+--      18  NAMECALL 3 3 118 [4]  ; "GetHumanoid"
+--      20  CALLFB 3 2 2 [3]
+--      22  GETUPVAL 4 0 0
+--      23  LOADK 6 1  ; "cf"
+--      24  NAMECALL 4 4 201 [2]  ; "GetModule"
+--      26  CALLFB 4 3 2 [4]
+--      28  NAMECALL 4 4 240 [5]  ; "GetHRP"
+--      30  CALLFB 4 2 2 [5]
+--      32  JUMPIFNOT 2 315
+--      33  JUMPIFNOT 3 314
+--      34  GETUPVAL 5 0 0
+--      35  GETTABLEKS 5 5 237 [6]  ; "mouseDown"
+--      37  JUMPIFNOT 5 310
+--      38  LOADK 7 7  ; "HDAdminLaserHead"
+--      39  NAMECALL 5 2 3 [8]  ; "FindFirstChild"
+--      41  CALLFB 5 3 2 [6]
+--      43  GETUPVAL 6 0 0
+--      44  LOADK 8 1  ; "cf"
+--      45  NAMECALL 6 6 201 [2]  ; "GetModule"
+--      47  CALLFB 6 3 2 [7]
+--      49  NAMECALL 6 6 94 [9]  ; "GetNeck"
+--      51  CALLFB 6 2 2 [8]
+--      53  LOADB 7 0 0
+--      54  GETTABLEKS 8 3 177 [10]  ; "RigType"
+--      56  GETIMPORT 9 14 [3232772109]  ; import Enum.HumanoidRigType.R6
+--      58  JUMPIFNOTEQ 8 2 [9]
+--      60  LOADB 7 1 0
+--      61  GETTABLEKS 8 2 36 [15]  ; "Parent"
+--      63  SETTABLEKS 4 8 155 [16]  ; "PrimaryPart"
+--      65  JUMPIFNOT 5 282
+--      66  JUMPIFNOT 6 281
+--      67  GETIMPORT 9 19 [1092616197]  ; import tick
+--      69  CALLFB 9 1 2 [9]
+--      71  SUBK 8 9 17
+--      72  GETTABLEKS 9 6 237 [20]  ; "C0"
+--      74  GETTABLEKS 11 3 23 [22]  ; "HipHeight"
+--      76  DIVK 10 11 21
+--      77  LOADK 13 23  ; "LaserTarget"
+--      78  NAMECALL 11 5 211 [24]  ; "WaitForChild"
+--      80  CALLFB 11 3 2 [10]
+--      82  GETTABLEKS 12 11 184 [25]  ; "MidAttachment2"
+--      84  GETTABLEKS 12 12 221 [26]  ; "Fire"
+--      86  GETTABLEKS 13 11 111 [27]  ; "MidAttachment"
+--      88  GETTABLEKS 13 13 242 [28]  ; "Sparks"
+--      90  GETUPVAL 14 0 0
+--      91  GETTABLEKS 14 14 242 [29]  ; "audio"
+--      93  GETTABLEKS 14 14 83 [30]  ; "Sizzle"
+--      95  GETUPVAL 15 0 0
+--      96  GETTABLEKS 15 15 242 [29]  ; "audio"
+--      98  GETTABLEKS 15 15 90 [31]  ; "Sizzle2"
+--     100  NAMECALL 16 14 238 [32]  ; "Play"
+--     102  CALLFB 16 2 1 [11]
+--     104  GETTABLEKS 16 0 50 [33]  ; "DisplayLaser"
+--     106  MOVE 17 5 0
+--     107  MOVE 18 11 0
+--     108  LOADB 19 1 0
+--     109  CALLFB 16 4 1 [12]
+--     111  GETUPVAL 16 0 0
+--     112  LOADK 18 1  ; "cf"
+--     113  NAMECALL 16 16 201 [2]  ; "GetModule"
+--     115  CALLFB 16 3 2 [13]
+--     117  GETUPVAL 18 0 0
+--     118  GETTABLEKS 18 18 98 [34]  ; "lastHitPosition"
+--     120  NAMECALL 16 16 248 [35]  ; "GetMousePoint"
+--     122  CALLFB 16 3 3 [14]
+--     124  GETIMPORT 18 38 [2185270272]  ; import CFrame.new
+--     126  MOVE 19 17 0
+--     127  GETTABLEKS 20 2 59 [39]  ; "Position"
+--     129  CALLFB 18 3 2 [15]
+--     131  GETUPVAL 19 0 0
+--     132  GETTABLEKS 19 19 25 [40]  ; "player"
+--     134  GETTABLEKS 21 18 145 [41]  ; "p"
+--     136  NAMECALL 19 19 49 [42]  ; "DistanceFromCharacter"
+--     138  CALLFB 19 3 2 [16]
+--     140  MOVE 17 19 0
+--     141  LOADB 19 0 0
+--     142  LOADN 20 30
+--     143  JUMPIFNOTLT 20 10 [17]
+--     145  GETIMPORT 20 38 [2185270272]  ; import CFrame.new
+--     147  LOADN 21 0
+--     148  LOADN 22 0
+--     149  SUBRK 23 43 17
+--     150  CALLFB 20 4 2 [17]
+--     152  MUL 18 18 20
+--     153  LOADB 19 1 0
+--     154  SETTABLEKS 18 11 133 [36]  ; "CFrame"
+--     156  GETTABLEKS 17 2 59 [39]  ; "Position"
+--     158  GETTABLEKS 20 11 59 [39]  ; "Position"
+--     160  GETTABLEKS 23 20 121 [44]  ; "X"
+--     162  GETTABLEKS 24 17 120 [45]  ; "Y"
+--     164  GETTABLEKS 25 20 123 [46]  ; "Z"
+--     166  FASTCALL 54 0 2
+--     167  GETIMPORT 22 48 [2196804608]  ; import Vector3.new
+--     169  CALL 22 4 2
+--     170  GETTABLEKS 23 2 59 [39]  ; "Position"
+--     172  SUB 21 22 23
+--     173  GETTABLEKS 21 21 7 [49]  ; "Unit"
+--     175  GETTABLEKS 22 2 36 [15]  ; "Parent"
+--     177  GETTABLEKS 22 22 155 [16]  ; "PrimaryPart"
+--     179  JUMPXEQKNIL 22 9 [2147483648]
+--     181  GETTABLEKS 22 2 36 [15]  ; "Parent"
+--     183  GETTABLEKS 23 2 196 [50]  ; "parent"
+--     185  GETTABLEKS 23 23 102 [51]  ; "HumanoidRootPart"
+--     187  SETTABLEKS 23 22 155 [16]  ; "PrimaryPart"
+--     189  GETIMPORT 22 38 [2185270272]  ; import CFrame.new
+--     191  FASTCALL 54 0 2
+--     192  GETIMPORT 23 48 [2196804608]  ; import Vector3.new
+--     194  CALL 23 1 2
+--     195  GETTABLEKS 24 2 36 [15]  ; "Parent"
+--     197  GETTABLEKS 24 24 155 [16]  ; "PrimaryPart"
+--     199  GETTABLEKS 24 24 133 [36]  ; "CFrame"
+--     201  MOVE 26 21 0
+--     202  NAMECALL 24 24 236 [52]  ; "VectorToObjectSpace"
+--     204  CALL 24 3 0
+--     205  CALL 22 0 2
+--     206  MOVE 20 22 0
+--     207  JUMPIFNOT 7 17
+--     208  GETIMPORT 23 38 [2185270272]  ; import CFrame.new
+--     210  LOADN 24 0
+--     211  LOADN 25 1
+--     212  LOADN 26 0
+--     213  CALLFB 23 4 2 [18]
+--     215  MUL 22 20 23
+--     216  GETIMPORT 23 54 [2185286656]  ; import CFrame.fromEulerAnglesXYZ
+--     218  LOADK 24 55  ; 1.5707963267948966
+--     219  LOADK 25 56  ; 3.141592653589793
+--     220  LOADN 26 0
+--     221  CALLFB 23 4 2 [19]
+--     223  MUL 20 22 23
+--     224  JUMP 0 8
+--     225  GETIMPORT 22 38 [2185270272]  ; import CFrame.new
+--     227  LOADN 23 0
+--     228  MOVE 24 10 0
+--     229  LOADN 25 0
+--     230  CALLFB 22 4 2 [20]
+--     232  MUL 20 20 22
+--     233  SETTABLEKS 20 6 237 [20]  ; "C0"
+--     235  GETIMPORT 23 19 [1092616192]  ; import tick
+--     237  CALLFB 23 1 2 [21]
+--     239  SUBK 22 23 57
+--     240  JUMPIFNOTLT 8 24 [22]
+--     242  GETIMPORT 22 19 [1092616192]  ; import tick
+--     244  CALLFB 22 1 2 [22]
+--     246  MOVE 8 22 0
+--     247  GETUPVAL 22 0 0
+--     248  LOADK 24 1  ; "cf"
+--     249  NAMECALL 22 22 201 [2]  ; "GetModule"
+--     251  CALLFB 22 3 2 [23]
+--     253  GETTABLEKS 24 0 186 [0]  ; "Name"
+--     255  NEWTABLE 25 0 0 [2]
+--     257  MOVE 26 18 0
+--     258  MOVE 27 20 0
+--     259  SETLIST 25 26 3 [1]
+--     261  NAMECALL 22 22 217 [58]  ; "ReplicateEffect"
+--     263  CALLFB 22 4 1 [24]
+--     265  JUMPIFNOT 16 27
+--     266  JUMPIF 19 26
+--     267  GETTABLEKS 22 16 36 [15]  ; "Parent"
+--     269  LOADK 24 59  ; "Humanoid"
+--     270  NAMECALL 22 22 3 [8]  ; "FindFirstChild"
+--     272  CALLFB 22 3 2 [25]
+--     274  JUMPIF 22 4
+--     275  GETTABLEKS 22 16 186 [0]  ; "Name"
+--     277  JUMPXEQKS 22 15 [2147483708]
+--     279  LOADB 22 1 0
+--     280  SETTABLEKS 22 12 240 [61]  ; "Enabled"
+--     282  LOADB 22 1 0
+--     283  SETTABLEKS 22 13 240 [61]  ; "Enabled"
+--     285  GETTABLEKS 22 15 79 [62]  ; "Playing"
+--     287  JUMPIF 22 18
+--     288  NAMECALL 22 15 238 [32]  ; "Play"
+--     290  CALLFB 22 2 1 [26]
+--     292  JUMP 0 13
+--     293  LOADB 22 0 0
+--     294  SETTABLEKS 22 12 240 [61]  ; "Enabled"
+--     296  LOADB 22 0 0
+--     297  SETTABLEKS 22 13 240 [61]  ; "Enabled"
+--     299  GETTABLEKS 22 15 79 [62]  ; "Playing"
+--     301  JUMPIFNOT 22 4
+--     302  NAMECALL 22 15 250 [63]  ; "Stop"
+--     304  CALLFB 22 2 1 [27]
+--     306  GETIMPORT 22 65 [1140850688]  ; import wait
+--     308  CALLFB 22 1 1 [28]
+--     310  GETUPVAL 22 0 0
+--     311  GETTABLEKS 22 22 237 [6]  ; "mouseDown"
+--     313  JUMPIFNOT 22 11
+--     314  GETUPVAL 23 0 0
+--     315  GETTABLEKS 23 23 188 [66]  ; "commandsActive"
+--     317  GETTABLE 22 23 1
+--     318  JUMPIFNOT 22 6
+--     319  JUMPIFNOT 2 5
+--     320  GETTABLEKS 22 2 36 [15]  ; "Parent"
+--     322  JUMPIFNOT 22 2
+--     323  JUMPIFNOT 6 1
+--     324  JUMPBACK 0 -214
+--     325  SETTABLEKS 9 6 237 [20]  ; "C0"
+--     327  GETTABLEKS 16 0 50 [33]  ; "DisplayLaser"
+--     329  MOVE 17 5 0
+--     330  MOVE 18 11 0
+--     331  LOADB 19 0 0
+--     332  CALLFB 16 4 1 [29]
+--     334  LOADB 16 0 0
+--     335  SETTABLEKS 16 12 240 [61]  ; "Enabled"
+--     337  LOADB 16 0 0
+--     338  SETTABLEKS 16 13 240 [61]  ; "Enabled"
+--     340  NAMECALL 16 14 250 [63]  ; "Stop"
+--     342  CALLFB 16 2 1 [30]
+--     344  NAMECALL 16 15 250 [63]  ; "Stop"
+--     346  CALLFB 16 2 1 [31]
+--     348  GETUPVAL 5 0 0
+--     349  GETTABLEKS 5 5 188 [66]  ; "commandsActive"
+--     351  LOADNIL 6 0 0
+--     352  SETTABLE 6 5 1
+--     353  RETURN 0 1 166
+
+-- function p21 ReplicationEffect (params 3, upvalues 4, stack 15, line 402)
+--   K0 = "cf"
+--   K1 = "GetModule"
+--   K2 = "GetHead"
+--   K3 = "HDAdminLaserHead"
+--   K4 = "FindFirstChild"
+--   K5 = "GetNeck"
+--   K6 = "LaserTarget"
+--   K7 = 1
+--   K8 = "C0"
+--   K9 = 15
+--   K10 = "math"
+--   K11 = "random"
+--   K12 = import math.random
+--   K13 = "CFrame"
+--   K14 = "new"
+--   K15 = import CFrame.new
+--   K16 = "MidAttachment"
+--   K17 = "GlowHit"
+--   K18 = "Rate"
+--   K19 = "DisplayLaser"
+--   K20 = "tweenService"
+--   K21 = table shape (1 keys)
+--   K22 = "Create"
+--   K23 = "Play"
+--   K24 = table shape (1 keys)
+--   K25 = "wait"
+--   K26 = import wait
+--   K27 = 0.7
+--       0  GETTABLEN 3 1 0
+--       1  GETTABLEN 4 1 1
+--       2  GETUPVAL 5 0 0
+--       3  LOADK 7 0  ; "cf"
+--       4  NAMECALL 5 5 201 [1]  ; "GetModule"
+--       6  CALLFB 5 3 2 [0]
+--       8  MOVE 7 0 0
+--       9  NAMECALL 5 5 248 [2]  ; "GetHead"
+--      11  CALLFB 5 3 2 [1]
+--      13  JUMPIFNOT 5 133
+--      14  LOADK 8 3  ; "HDAdminLaserHead"
+--      15  NAMECALL 6 5 3 [4]  ; "FindFirstChild"
+--      17  CALLFB 6 3 2 [2]
+--      19  GETUPVAL 7 0 0
+--      20  LOADK 9 0  ; "cf"
+--      21  NAMECALL 7 7 201 [1]  ; "GetModule"
+--      23  CALLFB 7 3 2 [3]
+--      25  MOVE 9 0 0
+--      26  NAMECALL 7 7 94 [5]  ; "GetNeck"
+--      28  CALLFB 7 3 2 [4]
+--      30  JUMPIFNOT 6 116
+--      31  JUMPIFNOT 7 115
+--      32  GETTABLEKS 8 6 193 [6]  ; "LaserTarget"
+--      34  GETUPVAL 10 1 7
+--      35  GETTABLE 9 10 0
+--      36  JUMPIFNOT 9 6
+--      37  GETUPVAL 9 1 0
+--      38  GETUPVAL 12 1 0
+--      39  GETTABLE 11 12 0
+--      40  ADDK 10 11 7
+--      41  SETTABLE 10 9 0
+--      42  JUMP 0 40
+--      43  GETUPVAL 9 1 0
+--      44  LOADN 10 1
+--      45  SETTABLE 10 9 0
+--      46  GETUPVAL 9 2 0
+--      47  GETTABLEKS 10 7 237 [8]  ; "C0"
+--      49  SETTABLE 10 9 0
+--      50  GETIMPORT 10 12 [2157980672]  ; import math.random
+--      52  LOADN 11 10
+--      53  LOADN 12 40
+--      54  CALLFB 10 3 2 [5]
+--      56  SUBK 9 10 9
+--      57  GETIMPORT 11 15 [2161130194]  ; import CFrame.new
+--      59  LOADN 12 0
+--      60  LOADN 13 0
+--      61  MOVE 14 9 0
+--      62  CALLFB 11 4 2 [6]
+--      64  MUL 10 3 11
+--      65  SETTABLEKS 10 8 133 [13]  ; "CFrame"
+--      67  SETTABLEKS 4 7 237 [8]  ; "C0"
+--      69  GETTABLEKS 10 8 111 [16]  ; "MidAttachment"
+--      71  GETTABLEKS 10 10 213 [17]  ; "GlowHit"
+--      73  LOADN 11 50
+--      74  SETTABLEKS 11 10 246 [18]  ; "Rate"
+--      76  GETTABLEKS 10 2 50 [19]  ; "DisplayLaser"
+--      78  MOVE 11 6 0
+--      79  MOVE 12 8 0
+--      80  LOADB 13 1 0
+--      81  CALLFB 10 4 1 [7]
+--      83  GETUPVAL 9 0 0
+--      84  GETTABLEKS 9 9 27 [20]  ; "tweenService"
+--      86  MOVE 11 8 0
+--      87  GETUPVAL 12 3 0
+--      88  DUPTABLE 13 21
+--      89  SETTABLEKS 3 13 133 [13]  ; "CFrame"
+--      91  NAMECALL 9 9 150 [22]  ; "Create"
+--      93  CALLFB 9 5 2 [8]
+--      95  NAMECALL 9 9 238 [23]  ; "Play"
+--      97  CALLFB 9 2 1 [9]
+--      99  GETUPVAL 9 0 0
+--     100  GETTABLEKS 9 9 27 [20]  ; "tweenService"
+--     102  MOVE 11 7 0
+--     103  GETUPVAL 12 3 0
+--     104  DUPTABLE 13 24
+--     105  SETTABLEKS 4 13 237 [8]  ; "C0"
+--     107  NAMECALL 9 9 150 [22]  ; "Create"
+--     109  CALLFB 9 5 2 [10]
+--     111  NAMECALL 9 9 238 [23]  ; "Play"
+--     113  CALLFB 9 2 1 [11]
+--     115  GETIMPORT 9 26 [1099956828]  ; import wait
+--     117  LOADK 10 27  ; 0.7
+--     118  CALLFB 9 2 1 [12]
+--     120  GETUPVAL 9 1 0
+--     121  GETUPVAL 12 1 0
+--     122  GETTABLE 11 12 0
+--     123  SUBK 10 11 7
+--     124  SETTABLE 10 9 0
+--     125  GETUPVAL 10 1 0
+--     126  GETTABLE 9 10 0
+--     127  LOADN 10 0
+--     128  JUMPIFNOTLE 9 18 [10]
+--     130  GETTABLEKS 9 2 50 [19]  ; "DisplayLaser"
+--     132  MOVE 10 6 0
+--     133  MOVE 11 8 0
+--     134  LOADB 12 0 0
+--     135  CALLFB 9 4 1 [13]
+--     137  GETUPVAL 10 2 0
+--     138  GETTABLE 9 10 0
+--     139  SETTABLEKS 9 7 237 [8]  ; "C0"
+--     141  GETUPVAL 9 2 0
+--     142  LOADNIL 10 0 0
+--     143  SETTABLE 10 9 0
+--     144  GETUPVAL 9 1 0
+--     145  LOADNIL 10 0 0
+--     146  SETTABLE 10 9 0
+--     147  RETURN 0 1 142
+
+-- function p22 Activate (params 1, upvalues 1, stack 4, line 440)
+--   K0 = "FlyCommand"
+--   K1 = "GetModule"
+--   K2 = "Name"
+--   K3 = "Fly"
+--       0  GETUPVAL 1 0 0
+--       1  LOADK 3 0  ; "FlyCommand"
+--       2  NAMECALL 1 1 201 [1]  ; "GetModule"
+--       4  CALLFB 1 3 2 [0]
+--       6  GETTABLEKS 3 0 186 [2]  ; "Name"
+--       8  NAMECALL 1 1 44 [3]  ; "Fly"
+--      10  CALLFB 1 3 1 [1]
+--      12  RETURN 0 1 2
+
+-- function p23 Activate (params 1, upvalues 1, stack 4, line 450)
+--   K0 = "FlyCommand"
+--   K1 = "GetModule"
+--   K2 = "Name"
+--   K3 = "Fly"
+--       0  GETUPVAL 1 0 0
+--       1  LOADK 3 0  ; "FlyCommand"
+--       2  NAMECALL 1 1 201 [1]  ; "GetModule"
+--       4  CALLFB 1 3 2 [0]
+--       6  GETTABLEKS 3 0 186 [2]  ; "Name"
+--       8  NAMECALL 1 1 44 [3]  ; "Fly"
+--      10  CALLFB 1 3 1 [1]
+--      12  RETURN 0 1 2
+
+-- function p24 Activate (params 1, upvalues 1, stack 12, line 460)
+--   K0 = "Name"
+--   K1 = "cf"
+--   K2 = "GetModule"
+--   K3 = "GetHumanoid"
+--   K4 = "GetHRP"
+--   K5 = "tick"
+--   K6 = import tick
+--   K7 = "Anchored"
+--   K8 = "PlatformStand"
+--   K9 = "wait"
+--   K10 = import wait
+--   K11 = "camera"
+--   K12 = "Focus"
+--   K13 = "p"
+--   K14 = "CFrame"
+--   K15 = "unit"
+--   K16 = "commandSpeeds"
+--   K17 = "GetNextMovement"
+--   K18 = "Position"
+--   K19 = "new"
+--   K20 = import CFrame.new
+--   K21 = "commandsActive"
+--   K22 = "Vector3"
+--   K23 = import Vector3.new
+--   K24 = "Velocity"
+--       0  GETTABLEKS 1 0 186 [0]  ; "Name"
+--       2  GETUPVAL 2 0 0
+--       3  LOADK 4 1  ; "cf"
+--       4  NAMECALL 2 2 201 [2]  ; "GetModule"
+--       6  CALLFB 2 3 2 [0]
+--       8  NAMECALL 2 2 118 [3]  ; "GetHumanoid"
+--      10  CALLFB 2 2 2 [1]
+--      12  GETUPVAL 3 0 0
+--      13  LOADK 5 1  ; "cf"
+--      14  NAMECALL 3 3 201 [2]  ; "GetModule"
+--      16  CALLFB 3 3 2 [2]
+--      18  NAMECALL 3 3 240 [4]  ; "GetHRP"
+--      20  CALLFB 3 2 2 [3]
+--      22  JUMPIFNOT 2 88
+--      23  JUMPIFNOT 3 87
+--      24  GETIMPORT 4 6 [1078984704]  ; import tick
+--      26  CALLFB 4 1 2 [4]
+--      28  LOADB 5 1 0
+--      29  SETTABLEKS 5 3 69 [7]  ; "Anchored"
+--      31  LOADB 5 1 0
+--      32  SETTABLEKS 5 2 251 [8]  ; "PlatformStand"
+--      34  GETIMPORT 5 10 [1083179008]  ; import wait
+--      36  CALLFB 5 1 1 [5]
+--      38  GETIMPORT 6 6 [1078984704]  ; import tick
+--      40  CALLFB 6 1 2 [6]
+--      42  SUB 5 6 4
+--      43  GETUPVAL 7 0 0
+--      44  GETTABLEKS 7 7 121 [11]  ; "camera"
+--      46  GETTABLEKS 7 7 203 [12]  ; "Focus"
+--      48  GETTABLEKS 7 7 145 [13]  ; "p"
+--      50  GETUPVAL 8 0 0
+--      51  GETTABLEKS 8 8 121 [11]  ; "camera"
+--      53  GETTABLEKS 8 8 133 [14]  ; "CFrame"
+--      55  GETTABLEKS 8 8 145 [13]  ; "p"
+--      57  SUB 6 7 8
+--      58  GETTABLEKS 6 6 39 [15]  ; "unit"
+--      60  GETUPVAL 7 0 0
+--      61  LOADK 9 1  ; "cf"
+--      62  NAMECALL 7 7 201 [2]  ; "GetModule"
+--      64  CALLFB 7 3 2 [7]
+--      66  MOVE 9 5 0
+--      67  GETUPVAL 11 0 0
+--      68  GETTABLEKS 11 11 106 [16]  ; "commandSpeeds"
+--      70  GETTABLE 10 11 1
+--      71  NAMECALL 7 7 203 [17]  ; "GetNextMovement"
+--      73  CALLFB 7 4 2 [8]
+--      75  GETTABLEKS 5 3 59 [18]  ; "Position"
+--      77  GETIMPORT 9 20 [2162183168]  ; import CFrame.new
+--      79  MOVE 10 5 0
+--      80  ADD 11 5 6
+--      81  CALLFB 9 3 2 [9]
+--      83  MUL 8 9 7
+--      84  SETTABLEKS 8 3 133 [14]  ; "CFrame"
+--      86  GETIMPORT 8 6 [1078985282]  ; import tick
+--      88  CALLFB 8 1 2 [10]
+--      90  MOVE 4 8 0
+--      91  GETUPVAL 9 0 0
+--      92  GETTABLEKS 9 9 188 [21]  ; "commandsActive"
+--      94  GETTABLE 8 9 1
+--      95  JUMPIFNOT 8 1
+--      96  JUMPBACK 0 -63
+--      97  JUMPIFNOT 3 13
+--      98  JUMPIFNOT 2 12
+--      99  LOADB 5 0 0
+--     100  SETTABLEKS 5 3 69 [7]  ; "Anchored"
+--     102  FASTCALL 54 0 2
+--     103  GETIMPORT 5 23 [2170571776]  ; import Vector3.new
+--     105  CALL 5 1 2
+--     106  SETTABLEKS 5 3 133 [24]  ; "Velocity"
+--     108  LOADB 5 0 0
+--     109  SETTABLEKS 5 2 251 [8]  ; "PlatformStand"
+--     111  RETURN 0 1 190
+
+-- function p25 Activate (params 1, upvalues 1, stack 5, line 491)
+--   K0 = "FlyCommand"
+--   K1 = "GetModule"
+--   K2 = "Name"
+--   K3 = "Fly"
+--       0  GETUPVAL 1 0 0
+--       1  LOADK 3 0  ; "FlyCommand"
+--       2  NAMECALL 1 1 201 [1]  ; "GetModule"
+--       4  CALLFB 1 3 2 [0]
+--       6  GETTABLEKS 3 0 186 [2]  ; "Name"
+--       8  LOADB 4 1 0
+--       9  NAMECALL 1 1 44 [3]  ; "Fly"
+--      11  CALLFB 1 4 1 [1]
+--      13  RETURN 0 1 22
+
+-- function p26 Function (params 3, upvalues 1, stack 6, line 501)
+--   K0 = "cf"
+--   K1 = "GetModule"
+--   K2 = "noclip"
+--   K3 = "DeactivateCommand"
+--       0  GETUPVAL 3 0 0
+--       1  LOADK 5 0  ; "cf"
+--       2  NAMECALL 3 3 201 [1]  ; "GetModule"
+--       4  CALLFB 3 3 2 [0]
+--       6  LOADK 5 2  ; "noclip"
+--       7  NAMECALL 3 3 45 [3]  ; "DeactivateCommand"
+--       9  CALLFB 3 3 1 [1]
+--      11  RETURN 0 1 238
+
+-- function p27 Function (params 3, upvalues 0, stack 6, line 508)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "Players"
+--   K3 = "LocalPlayer"
+--   K4 = 0.5
+--   K5 = "CameraMaxZoomDistance"
+--   K6 = "wait"
+--   K7 = import wait
+--       0  GETIMPORT 3 1 [1073741824]  ; import game
+--       2  GETTABLEKS 3 3 80 [2]  ; "Players"
+--       4  GETTABLEKS 3 3 49 [3]  ; "LocalPlayer"
+--       6  LOADK 4 4  ; 0.5
+--       7  SETTABLEKS 4 3 164 [5]  ; "CameraMaxZoomDistance"
+--       9  GETIMPORT 4 7 [1080033280]  ; import wait
+--      11  LOADK 5 4  ; 0.5
+--      12  CALLFB 4 2 1 [0]
+--      14  LOADN 4 1
+--      15  SETTABLEKS 4 3 164 [5]  ; "CameraMaxZoomDistance"
+--      17  RETURN 0 1 102
+
+-- function p28 UnFunction (params 3, upvalues 0, stack 5, line 515)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "Players"
+--   K3 = "LocalPlayer"
+--   K4 = "CameraMaxZoomDistance"
+--       0  GETIMPORT 3 1 [1073741824]  ; import game
+--       2  GETTABLEKS 3 3 80 [2]  ; "Players"
+--       4  GETTABLEKS 3 3 49 [3]  ; "LocalPlayer"
+--       6  LOADN 4 400
+--       7  SETTABLEKS 4 3 164 [4]  ; "CameraMaxZoomDistance"
+--       9  RETURN 0 1 198
+
+-- function p29 (params 0, upvalues 0, stack 4, line 526)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "StarterGui"
+--   K3 = "GetService"
+--   K4 = "ResetButtonCallback"
+--   K5 = "SetCore"
+--       0  GETIMPORT 0 1 [1073741824]  ; import game
+--       2  LOADK 2 2  ; "StarterGui"
+--       3  NAMECALL 0 0 22 [3]  ; "GetService"
+--       5  CALLFB 0 3 2 [0]
+--       7  LOADK 2 4  ; "ResetButtonCallback"
+--       8  LOADB 3 0 0
+--       9  NAMECALL 0 0 191 [5]  ; "SetCore"
+--      11  CALLFB 0 4 1 [1]
+--      13  RETURN 0 1 22
+
+-- function p30 Function (params 3, upvalues 0, stack 6, line 523)
+--   closures: p29
+--   K0 = closure p29
+--   K1 = "pcall"
+--   K2 = import pcall
+--   K3 = "wait"
+--   K4 = import wait
+--       0  DUPCLOSURE 4 0
+--       1  FASTPCALL 0 1 2
+--       2  GETIMPORT 3 2 [1074790400]  ; import pcall
+--       4  CALL 3 2 2
+--       5  GETIMPORT 4 4 [1076887811]  ; import wait
+--       7  LOADN 5 1
+--       8  CALLFB 4 2 1 [0]
+--      10  JUMPIF 3 1
+--      11  JUMPBACK 0 -12
+--      12  RETURN 0 1 2
+
+-- function p31 (params 0, upvalues 0, stack 4, line 541)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "StarterGui"
+--   K3 = "GetService"
+--   K4 = "ResetButtonCallback"
+--   K5 = "SetCore"
+--       0  GETIMPORT 0 1 [1073741824]  ; import game
+--       2  LOADK 2 2  ; "StarterGui"
+--       3  NAMECALL 0 0 22 [3]  ; "GetService"
+--       5  CALLFB 0 3 2 [0]
+--       7  LOADK 2 4  ; "ResetButtonCallback"
+--       8  LOADB 3 1 0
+--       9  NAMECALL 0 0 191 [5]  ; "SetCore"
+--      11  CALLFB 0 4 1 [1]
+--      13  RETURN 0 1 22
+
+-- function p32 Function (params 3, upvalues 0, stack 6, line 538)
+--   closures: p31
+--   K0 = closure p31
+--   K1 = "pcall"
+--   K2 = import pcall
+--   K3 = "wait"
+--   K4 = import wait
+--       0  DUPCLOSURE 4 0
+--       1  FASTPCALL 0 1 2
+--       2  GETIMPORT 3 2 [1074790400]  ; import pcall
+--       4  CALL 3 2 2
+--       5  GETIMPORT 4 4 [1076887811]  ; import wait
+--       7  LOADN 5 1
+--       8  CALLFB 4 2 1 [0]
+--      10  JUMPIF 3 1
+--      11  JUMPBACK 0 -12
+--      12  RETURN 0 1 2
+
+-- function p33 (params 0, upvalues 0, stack 4, line 557)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "StarterGui"
+--   K3 = "GetService"
+--   K4 = "Enum"
+--   K5 = "CoreGuiType"
+--   K6 = "Backpack"
+--   K7 = import Enum.CoreGuiType.Backpack
+--   K8 = "SetCoreGuiEnabled"
+--       0  GETIMPORT 0 1 [1073741824]  ; import game
+--       2  LOADK 2 2  ; "StarterGui"
+--       3  NAMECALL 0 0 22 [3]  ; "GetService"
+--       5  CALLFB 0 3 2 [0]
+--       7  GETIMPORT 2 7 [3225424902]  ; import Enum.CoreGuiType.Backpack
+--       9  LOADB 3 0 0
+--      10  NAMECALL 0 0 24 [8]  ; "SetCoreGuiEnabled"
+--      12  CALLFB 0 4 1 [1]
+--      14  RETURN 0 1 42
+
+-- function p34 Function (params 3, upvalues 0, stack 6, line 554)
+--   closures: p33
+--   K0 = closure p33
+--   K1 = "pcall"
+--   K2 = import pcall
+--   K3 = "wait"
+--   K4 = import wait
+--       0  DUPCLOSURE 4 0
+--       1  FASTPCALL 0 1 2
+--       2  GETIMPORT 3 2 [1074790400]  ; import pcall
+--       4  CALL 3 2 2
+--       5  GETIMPORT 4 4 [1076887811]  ; import wait
+--       7  LOADN 5 1
+--       8  CALLFB 4 2 1 [0]
+--      10  JUMPIF 3 1
+--      11  JUMPBACK 0 -12
+--      12  RETURN 0 1 2
+
+-- function p35 (params 0, upvalues 0, stack 4, line 572)
+--   K0 = "game"
+--   K1 = import game
+--   K2 = "StarterGui"
+--   K3 = "GetService"
+--   K4 = "Enum"
+--   K5 = "CoreGuiType"
+--   K6 = "Backpack"
+--   K7 = import Enum.CoreGuiType.Backpack
+--   K8 = "SetCoreGuiEnabled"
+--       0  GETIMPORT 0 1 [1073741824]  ; import game
+--       2  LOADK 2 2  ; "StarterGui"
+--       3  NAMECALL 0 0 22 [3]  ; "GetService"
+--       5  CALLFB 0 3 2 [0]
+--       7  GETIMPORT 2 7 [3225424902]  ; import Enum.CoreGuiType.Backpack
+--       9  LOADB 3 1 0
+--      10  NAMECALL 0 0 24 [8]  ; "SetCoreGuiEnabled"
+--      12  CALLFB 0 4 1 [1]
+--      14  RETURN 0 1 42
+
+-- function p36 Function (params 3, upvalues 0, stack 6, line 569)
+--   closures: p35
+--   K0 = closure p35
+--   K1 = "pcall"
+--   K2 = import pcall
+--   K3 = "wait"
+--   K4 = import wait
+--       0  DUPCLOSURE 4 0
+--       1  FASTPCALL 0 1 2
+--       2  GETIMPORT 3 2 [1074790400]  ; import pcall
+--       4  CALL 3 2 2
+--       5  GETIMPORT 4 4 [1076887811]  ; import wait
+--       7  LOADN 5 1
+--       8  CALLFB 4 2 1 [0]
+--      10  JUMPIF 3 1
+--      11  JUMPBACK 0 -12
+--      12  RETURN 0 1 2
+
+-- function p37 Function (params 3, upvalues 1, stack 20, line 587)
+--   K0 = "cf"
+--   K1 = "GetModule"
+--   K2 = "GetHead"
+--   K3 = "GetHumanoid"
+--   K4 = "UnFunction"
+--   K5 = "Mesh"
+--   K6 = "FindFirstChild"
+--   K7 = "Character"
+--   K8 = "pairs"
+--   K9 = import pairs
+--   K10 = "GetChildren"
+--   K11 = "Accessory"
+--   K12 = "IsA"
+--   K13 = "table"
+--   K14 = "insert"
+--   K15 = import table.insert
+--   K16 = "Parent"
+--   K17 = "Scale"
+--   K18 = "tweenService"
+--   K19 = "TweenInfo"
+--   K20 = "new"
+--   K21 = import TweenInfo.new
+--   K22 = "ExpandTime"
+--   K23 = "Enum"
+--   K24 = "EasingStyle"
+--   K25 = "Elastic"
+--   K26 = import Enum.EasingStyle.Elastic
+--   K27 = "EasingDirection"
+--   K28 = "Out"
+--   K29 = import Enum.EasingDirection.Out
+--   K30 = table shape (1 keys)
+--   K31 = "X"
+--   K32 = "Y"
+--   K33 = "ExpandAmount"
+--   K34 = "Z"
+--   K35 = "Vector3"
+--   K36 = import Vector3.new
+--   K37 = "Create"
+--   K38 = "Play"
+--   K39 = "Instance"
+--   K40 = import Instance.new
+--   K41 = "BindableEvent"
+--   K42 = "EndBoing"
+--   K43 = "Died"
+--   K44 = "CharacterAdded"
+--   K45 = "WaitForEvent"
+--   K46 = "Destroy"
+--   K47 = "Completed"
+--   K48 = "Wait"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  LOADK 6 0  ; "cf"
+--       3  NAMECALL 4 4 201 [1]  ; "GetModule"
+--       5  CALLFB 4 3 2 [0]
+--       7  MOVE 6 3 0
+--       8  NAMECALL 4 4 248 [2]  ; "GetHead"
+--      10  CALLFB 4 3 2 [1]
+--      12  GETUPVAL 5 0 0
+--      13  LOADK 7 0  ; "cf"
+--      14  NAMECALL 5 5 201 [1]  ; "GetModule"
+--      16  CALLFB 5 3 2 [2]
+--      18  MOVE 7 3 0
+--      19  NAMECALL 5 5 118 [3]  ; "GetHumanoid"
+--      21  CALLFB 5 3 2 [3]
+--      23  JUMPIFNOT 4 162
+--      24  JUMPIFNOT 5 161
+--      25  GETTABLEKS 6 2 29 [4]  ; "UnFunction"
+--      27  MOVE 7 0 0
+--      28  MOVE 8 1 0
+--      29  MOVE 9 2 0
+--      30  CALLFB 6 4 2 [4]
+--      32  JUMPIF 6 153
+--      33  LOADK 8 5  ; "Mesh"
+--      34  NAMECALL 6 4 3 [6]  ; "FindFirstChild"
+--      36  CALLFB 6 3 2 [5]
+--      38  JUMPIFNOT 6 147
+--      39  NEWTABLE 7 0 0 [0]
+--      41  GETTABLEKS 8 3 105 [7]  ; "Character"
+--      43  GETIMPORT 9 9 [1082130432]  ; import pairs
+--      45  NAMECALL 10 8 104 [10]  ; "GetChildren"
+--      47  CALL 10 2 0
+--      48  CALL 9 0 4
+--      49  FORGPREP_NEXT 9 16
+--      50  LOADK 16 11  ; "Accessory"
+--      51  NAMECALL 14 13 254 [12]  ; "IsA"
+--      53  CALLFB 14 3 2 [6]
+--      55  JUMPIFNOT 14 10
+--      56  FASTCALL2 52 7 5 [13]
+--      58  MOVE 15 7 0
+--      59  MOVE 16 13 0
+--      60  GETIMPORT 14 15 [2161129472]  ; import table.insert
+--      62  CALL 14 3 1
+--      63  LOADNIL 14 0 0
+--      64  SETTABLEKS 14 13 36 [16]  ; "Parent"
+--      66  FORGLOOP 9 -17 [2]
+--      68  GETTABLEKS 9 6 132 [17]  ; "Scale"
+--      70  GETUPVAL 10 0 0
+--      71  GETTABLEKS 10 10 27 [18]  ; "tweenService"
+--      73  MOVE 12 6 0
+--      74  GETIMPORT 13 21 [2167427072]  ; import TweenInfo.new
+--      76  GETTABLEKS 14 2 7 [22]  ; "ExpandTime"
+--      78  GETIMPORT 15 26 [3245367321]  ; import Enum.EasingStyle.Elastic
+--      80  GETIMPORT 16 29 [3245370396]  ; import Enum.EasingDirection.Out
+--      82  CALLFB 13 4 2 [7]
+--      84  DUPTABLE 14 30
+--      85  GETTABLEKS 16 9 121 [31]  ; "X"
+--      87  GETTABLEKS 18 9 120 [32]  ; "Y"
+--      89  GETTABLEKS 19 2 221 [33]  ; "ExpandAmount"
+--      91  MUL 17 18 19
+--      92  GETTABLEKS 18 9 123 [34]  ; "Z"
+--      94  FASTCALL 54 93 2
+--      95  GETIMPORT 15 36 [2184205295]  ; import Vector3.new
+--      97  CALL 15 4 2
+--      98  SETTABLEKS 15 14 132 [17]  ; "Scale"
+--     100  NAMECALL 10 10 150 [37]  ; "Create"
+--     102  CALLFB 10 5 2 [8]
+--     104  NAMECALL 11 10 238 [38]  ; "Play"
+--     106  CALLFB 11 2 1 [9]
+--     108  GETIMPORT 10 40 [2188398592]  ; import Instance.new
+--     110  LOADK 11 41  ; "BindableEvent"
+--     111  CALLFB 10 2 2 [10]
+--     113  GETTABLEKS 11 2 211 [42]  ; "EndBoing"
+--     115  SETTABLE 10 11 3
+--     116  GETUPVAL 11 0 0
+--     117  LOADK 13 0  ; "cf"
+--     118  NAMECALL 11 11 201 [1]  ; "GetModule"
+--     120  CALLFB 11 3 2 [11]
+--     122  MOVE 13 10 0
+--     123  GETTABLEKS 14 5 199 [43]  ; "Died"
+--     125  GETTABLEKS 15 3 151 [44]  ; "CharacterAdded"
+--     127  NAMECALL 11 11 224 [45]  ; "WaitForEvent"
+--     129  CALLFB 11 5 1 [12]
+--     131  GETTABLEKS 11 2 211 [42]  ; "EndBoing"
+--     133  LOADNIL 12 0 0
+--     134  SETTABLE 12 11 3
+--     135  NAMECALL 11 10 80 [46]  ; "Destroy"
+--     137  CALLFB 11 2 1 [13]
+--     139  JUMPIFNOT 6 30
+--     140  GETUPVAL 10 0 0
+--     141  GETTABLEKS 10 10 27 [18]  ; "tweenService"
+--     143  MOVE 12 6 0
+--     144  GETIMPORT 13 21 [2167427072]  ; import TweenInfo.new
+--     146  LOADN 14 2
+--     147  GETIMPORT 15 26 [3245367321]  ; import Enum.EasingStyle.Elastic
+--     149  GETIMPORT 16 29 [3245370396]  ; import Enum.EasingDirection.Out
+--     151  CALLFB 13 4 2 [14]
+--     153  DUPTABLE 14 30
+--     154  SETTABLEKS 9 14 132 [17]  ; "Scale"
+--     156  NAMECALL 10 10 150 [37]  ; "Create"
+--     158  CALLFB 10 5 2 [15]
+--     160  NAMECALL 11 10 238 [38]  ; "Play"
+--     162  CALLFB 11 2 1 [16]
+--     164  GETTABLEKS 11 10 24 [47]  ; "Completed"
+--     166  NAMECALL 11 11 247 [48]  ; "Wait"
+--     168  CALLFB 11 2 1 [17]
+--     170  GETIMPORT 11 9 [1082131050]  ; import pairs
+--     172  MOVE 12 7 0
+--     173  CALLFB 11 2 4 [18]
+--     175  FORGPREP_NEXT 11 8
+--     176  JUMPIFNOT 8 3
+--     177  SETTABLEKS 8 15 36 [16]  ; "Parent"
+--     179  JUMP 0 4
+--     180  NAMECALL 16 15 80 [46]  ; "Destroy"
+--     182  CALLFB 16 2 1 [19]
+--     184  FORGLOOP 11 -9 [2]
+--     186  RETURN 0 1 154
+
+-- function p38 UnFunction (params 3, upvalues 0, stack 7, line 627)
+--   K0 = "EndBoing"
+--   K1 = "Fire"
+--       0  GETTABLEN 3 1 0
+--       1  GETTABLEKS 5 2 211 [0]  ; "EndBoing"
+--       3  GETTABLE 4 5 3
+--       4  JUMPIFNOT 4 6
+--       5  NAMECALL 5 4 221 [1]  ; "Fire"
+--       7  CALLFB 5 2 1 [0]
+--       9  LOADB 5 1 0
+--      10  RETURN 5 2 0
+--      11  RETURN 0 1 238
+
+-- function p39 Function (params 3, upvalues 1, stack 13, line 639)
+--   K0 = "player"
+--   K1 = 70
+--   K2 = 0
+--   K3 = "camera"
+--   K4 = "Enum"
+--   K5 = "EasingStyle"
+--   K6 = "Linear"
+--   K7 = import Enum.EasingStyle.Linear
+--   K8 = "tostring"
+--   K9 = import tostring
+--   K10 = "linear"
+--   K11 = "sine"
+--   K12 = "back"
+--   K13 = "quad"
+--   K14 = "quart"
+--   K15 = "quint"
+--   K16 = "bounce"
+--   K17 = "elastic"
+--   K18 = "exponential"
+--   K19 = "circular"
+--   K20 = "cubic"
+--   K21 = table shape (11 keys)
+--   K22 = "Sine"
+--   K23 = import Enum.EasingStyle.Sine
+--   K24 = "Back"
+--   K25 = import Enum.EasingStyle.Back
+--   K26 = "Quad"
+--   K27 = import Enum.EasingStyle.Quad
+--   K28 = "Quart"
+--   K29 = import Enum.EasingStyle.Quart
+--   K30 = "Quint"
+--   K31 = import Enum.EasingStyle.Quint
+--   K32 = "Bounce"
+--   K33 = import Enum.EasingStyle.Bounce
+--   K34 = "Elastic"
+--   K35 = import Enum.EasingStyle.Elastic
+--   K36 = "Exponential"
+--   K37 = import Enum.EasingStyle.Exponential
+--   K38 = "Circular"
+--   K39 = import Enum.EasingStyle.Circular
+--   K40 = "Cubic"
+--   K41 = import Enum.EasingStyle.Cubic
+--   K42 = "lower"
+--   K43 = "TweenInfo"
+--   K44 = "new"
+--   K45 = import TweenInfo.new
+--   K46 = "EasingDirection"
+--   K47 = "InOut"
+--   K48 = import Enum.EasingDirection.InOut
+--   K49 = "tweenService"
+--   K50 = "FieldOfView"
+--   K51 = table shape (1 keys)
+--   K52 = "Create"
+--   K53 = "Play"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEN 4 1 1
+--       8  ORK 3 4 1
+--       9  GETTABLEN 5 1 2
+--      10  ORK 4 5 2
+--      11  GETTABLEN 5 1 3
+--      12  GETUPVAL 6 0 0
+--      13  GETTABLEKS 6 6 121 [3]  ; "camera"
+--      15  GETIMPORT 7 7 [3225424902]  ; import Enum.EasingStyle.Linear
+--      17  JUMPIFNOT 5 58
+--      18  FASTCALL1 63 5 3
+--      19  MOVE 9 5 0
+--      20  GETIMPORT 8 9 [1082131047]  ; import tostring
+--      22  CALL 8 2 2
+--      23  MOVE 5 8 0
+--      24  DUPTABLE 8 21
+--      25  GETIMPORT 9 7 [3225424902]  ; import Enum.EasingStyle.Linear
+--      27  SETTABLEKS 9 8 122 [10]  ; "linear"
+--      29  GETIMPORT 9 23 [3225424918]  ; import Enum.EasingStyle.Sine
+--      31  SETTABLEKS 9 8 192 [11]  ; "sine"
+--      33  GETIMPORT 9 25 [3225424920]  ; import Enum.EasingStyle.Back
+--      35  SETTABLEKS 9 8 167 [12]  ; "back"
+--      37  GETIMPORT 9 27 [3225424922]  ; import Enum.EasingStyle.Quad
+--      39  SETTABLEKS 9 8 86 [13]  ; "quad"
+--      41  GETIMPORT 9 29 [3225424924]  ; import Enum.EasingStyle.Quart
+--      43  SETTABLEKS 9 8 232 [14]  ; "quart"
+--      45  GETIMPORT 9 31 [3225424926]  ; import Enum.EasingStyle.Quint
+--      47  SETTABLEKS 9 8 151 [15]  ; "quint"
+--      49  GETIMPORT 9 33 [3225424928]  ; import Enum.EasingStyle.Bounce
+--      51  SETTABLEKS 9 8 38 [16]  ; "bounce"
+--      53  GETIMPORT 9 35 [3225424930]  ; import Enum.EasingStyle.Elastic
+--      55  SETTABLEKS 9 8 226 [17]  ; "elastic"
+--      57  GETIMPORT 9 37 [3225424932]  ; import Enum.EasingStyle.Exponential
+--      59  SETTABLEKS 9 8 16 [18]  ; "exponential"
+--      61  GETIMPORT 9 39 [3225424934]  ; import Enum.EasingStyle.Circular
+--      63  SETTABLEKS 9 8 202 [19]  ; "circular"
+--      65  GETIMPORT 9 41 [3225424936]  ; import Enum.EasingStyle.Cubic
+--      67  SETTABLEKS 9 8 187 [20]  ; "cubic"
+--      69  NAMECALL 9 5 239 [42]  ; "lower"
+--      71  CALLFB 9 2 2 [0]
+--      73  GETTABLE 10 8 9
+--      74  JUMPIFNOT 10 1
+--      75  GETTABLE 7 8 9
+--      76  LOADN 8 0
+--      77  JUMPIFNOTLT 8 27 [4]
+--      79  GETIMPORT 8 45 [2192617472]  ; import TweenInfo.new
+--      81  MOVE 9 4 0
+--      82  MOVE 10 7 0
+--      83  GETIMPORT 11 48 [3225466927]  ; import Enum.EasingDirection.InOut
+--      85  CALLFB 8 4 2 [1]
+--      87  MOVE 5 8 0
+--      88  GETUPVAL 8 0 0
+--      89  GETTABLEKS 8 8 27 [49]  ; "tweenService"
+--      91  MOVE 10 6 0
+--      92  MOVE 11 5 0
+--      93  DUPTABLE 12 51
+--      94  SETTABLEKS 3 12 97 [50]  ; "FieldOfView"
+--      96  NAMECALL 8 8 150 [52]  ; "Create"
+--      98  CALLFB 8 5 2 [2]
+--     100  NAMECALL 9 8 238 [53]  ; "Play"
+--     102  CALLFB 9 2 1 [3]
+--     104  RETURN 0 1 0
+--     105  SETTABLEKS 3 6 97 [50]  ; "FieldOfView"
+--     107  RETURN 0 1 110
+
+-- function p40 UnFunction (params 3, upvalues 1, stack 5, line 681)
+--   K0 = "player"
+--   K1 = "camera"
+--   K2 = "FieldOfView"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETUPVAL 3 0 0
+--       8  GETTABLEKS 3 3 121 [1]  ; "camera"
+--      10  LOADN 4 70
+--      11  SETTABLEKS 4 3 97 [2]  ; "FieldOfView"
+--      13  RETURN 0 1 22
+
+-- function p41 Function (params 3, upvalues 1, stack 13, line 691)
+--   K0 = "player"
+--   K1 = 1
+--   K2 = 0
+--   K3 = "Enum"
+--   K4 = "EasingStyle"
+--   K5 = "Linear"
+--   K6 = import Enum.EasingStyle.Linear
+--   K7 = "tostring"
+--   K8 = import tostring
+--   K9 = "linear"
+--   K10 = "sine"
+--   K11 = "back"
+--   K12 = "quad"
+--   K13 = "quart"
+--   K14 = "quint"
+--   K15 = "bounce"
+--   K16 = "elastic"
+--   K17 = "exponential"
+--   K18 = "circular"
+--   K19 = "cubic"
+--   K20 = table shape (11 keys)
+--   K21 = "Sine"
+--   K22 = import Enum.EasingStyle.Sine
+--   K23 = "Back"
+--   K24 = import Enum.EasingStyle.Back
+--   K25 = "Quad"
+--   K26 = import Enum.EasingStyle.Quad
+--   K27 = "Quart"
+--   K28 = import Enum.EasingStyle.Quart
+--   K29 = "Quint"
+--   K30 = import Enum.EasingStyle.Quint
+--   K31 = "Bounce"
+--   K32 = import Enum.EasingStyle.Bounce
+--   K33 = "Elastic"
+--   K34 = import Enum.EasingStyle.Elastic
+--   K35 = "Exponential"
+--   K36 = import Enum.EasingStyle.Exponential
+--   K37 = "Circular"
+--   K38 = import Enum.EasingStyle.Circular
+--   K39 = "Cubic"
+--   K40 = import Enum.EasingStyle.Cubic
+--   K41 = "lower"
+--   K42 = "TweenInfo"
+--   K43 = "new"
+--   K44 = import TweenInfo.new
+--   K45 = "EasingDirection"
+--   K46 = "InOut"
+--   K47 = import Enum.EasingDirection.InOut
+--   K48 = "tweenService"
+--   K49 = "FieldOfView"
+--   K50 = table shape (1 keys)
+--   K51 = "Create"
+--   K52 = "Play"
+--   K53 = "CameraMaxZoomDistance"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEN 4 1 1
+--       8  ORK 3 4 1
+--       9  LOADN 4 1
+--      10  JUMPIFNOTLT 3 2 [4]
+--      12  LOADN 3 1
+--      13  GETTABLEN 5 1 2
+--      14  ORK 4 5 2
+--      15  GETTABLEN 5 1 3
+--      16  GETUPVAL 6 0 0
+--      17  GETTABLEKS 6 6 25 [0]  ; "player"
+--      19  GETIMPORT 7 6 [3224375301]  ; import Enum.EasingStyle.Linear
+--      21  JUMPIFNOT 5 58
+--      22  FASTCALL1 63 5 3
+--      23  MOVE 9 5 0
+--      24  GETIMPORT 8 8 [1081081856]  ; import tostring
+--      26  CALL 8 2 2
+--      27  MOVE 5 8 0
+--      28  DUPTABLE 8 20
+--      29  GETIMPORT 9 6 [3224375301]  ; import Enum.EasingStyle.Linear
+--      31  SETTABLEKS 9 8 122 [9]  ; "linear"
+--      33  GETIMPORT 9 22 [3224375317]  ; import Enum.EasingStyle.Sine
+--      35  SETTABLEKS 9 8 192 [10]  ; "sine"
+--      37  GETIMPORT 9 24 [3224375319]  ; import Enum.EasingStyle.Back
+--      39  SETTABLEKS 9 8 167 [11]  ; "back"
+--      41  GETIMPORT 9 26 [3224375321]  ; import Enum.EasingStyle.Quad
+--      43  SETTABLEKS 9 8 86 [12]  ; "quad"
+--      45  GETIMPORT 9 28 [3224375323]  ; import Enum.EasingStyle.Quart
+--      47  SETTABLEKS 9 8 232 [13]  ; "quart"
+--      49  GETIMPORT 9 30 [3224375325]  ; import Enum.EasingStyle.Quint
+--      51  SETTABLEKS 9 8 151 [14]  ; "quint"
+--      53  GETIMPORT 9 32 [3224375327]  ; import Enum.EasingStyle.Bounce
+--      55  SETTABLEKS 9 8 38 [15]  ; "bounce"
+--      57  GETIMPORT 9 34 [3224375329]  ; import Enum.EasingStyle.Elastic
+--      59  SETTABLEKS 9 8 226 [16]  ; "elastic"
+--      61  GETIMPORT 9 36 [3224375331]  ; import Enum.EasingStyle.Exponential
+--      63  SETTABLEKS 9 8 16 [17]  ; "exponential"
+--      65  GETIMPORT 9 38 [3224375333]  ; import Enum.EasingStyle.Circular
+--      67  SETTABLEKS 9 8 202 [18]  ; "circular"
+--      69  GETIMPORT 9 40 [3224375335]  ; import Enum.EasingStyle.Cubic
+--      71  SETTABLEKS 9 8 187 [19]  ; "cubic"
+--      73  NAMECALL 9 5 239 [41]  ; "lower"
+--      75  CALLFB 9 2 2 [0]
+--      77  GETTABLE 10 8 9
+--      78  JUMPIFNOT 10 1
+--      79  GETTABLE 7 8 9
+--      80  LOADN 8 0
+--      81  JUMPIFNOTLT 8 27 [4]
+--      83  GETIMPORT 8 44 [2191567872]  ; import TweenInfo.new
+--      85  MOVE 9 4 0
+--      86  MOVE 10 7 0
+--      87  GETIMPORT 11 47 [3224417326]  ; import Enum.EasingDirection.InOut
+--      89  CALLFB 8 4 2 [1]
+--      91  MOVE 5 8 0
+--      92  GETUPVAL 8 0 0
+--      93  GETTABLEKS 8 8 27 [48]  ; "tweenService"
+--      95  MOVE 10 6 0
+--      96  MOVE 11 5 0
+--      97  DUPTABLE 12 50
+--      98  SETTABLEKS 3 12 97 [49]  ; "FieldOfView"
+--     100  NAMECALL 8 8 150 [51]  ; "Create"
+--     102  CALLFB 8 5 2 [2]
+--     104  NAMECALL 9 8 238 [52]  ; "Play"
+--     106  CALLFB 9 2 1 [3]
+--     108  RETURN 0 1 0
+--     109  SETTABLEKS 3 6 164 [53]  ; "CameraMaxZoomDistance"
+--     111  RETURN 0 1 190
+
+-- function p42 UnFunction (params 3, upvalues 1, stack 5, line 735)
+--   K0 = "player"
+--   K1 = "camera"
+--   K2 = "CameraMaxZoomDistance"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETUPVAL 3 0 0
+--       8  GETTABLEKS 3 3 121 [1]  ; "camera"
+--      10  LOADN 4 8000
+--      11  SETTABLEKS 4 3 164 [2]  ; "CameraMaxZoomDistance"
+--      13  RETURN 0 1 22
+
+-- function p43 (params 0, upvalues 5, stack 4, line 827)
+--   K0 = "tick"
+--   K1 = import tick
+--   K2 = "Enum"
+--   K3 = "CameraType"
+--   K4 = "Custom"
+--   K5 = import Enum.CameraType.Custom
+--   K6 = "Disconnect"
+--   K7 = "CFrame"
+--       0  GETIMPORT 1 1 [1073741824]  ; import tick
+--       2  CALLFB 1 1 2 [0]
+--       4  GETUPVAL 2 0 0
+--       5  SUB 0 1 2
+--       6  GETUPVAL 1 1 146
+--       7  JUMPIFNOTLE 1 12 [0]
+--       9  GETUPVAL 0 2 0
+--      10  GETIMPORT 1 5 [3223325700]  ; import Enum.CameraType.Custom
+--      12  SETTABLEKS 1 0 42 [3]  ; "CameraType"
+--      14  GETUPVAL 0 3 0
+--      15  NAMECALL 0 0 26 [6]  ; "Disconnect"
+--      17  CALLFB 0 2 1 [1]
+--      19  RETURN 0 1 0
+--      20  GETUPVAL 0 2 0
+--      21  GETUPVAL 2 2 0
+--      22  GETTABLEKS 2 2 133 [7]  ; "CFrame"
+--      24  GETUPVAL 3 4 0
+--      25  MUL 1 2 3
+--      26  SETTABLEKS 1 0 133 [7]  ; "CFrame"
+--      28  RETURN 0 1 66
+
+-- function p44 (params 0, upvalues 5, stack 3, line 859)
+--   K0 = "tick"
+--   K1 = import tick
+--   K2 = "Enum"
+--   K3 = "CameraType"
+--   K4 = "Custom"
+--   K5 = import Enum.CameraType.Custom
+--   K6 = "Disconnect"
+--   K7 = "CFrame"
+--       0  GETIMPORT 1 1 [1073741824]  ; import tick
+--       2  CALLFB 1 1 2 [0]
+--       4  GETUPVAL 2 0 0
+--       5  SUB 0 1 2
+--       6  GETUPVAL 1 1 146
+--       7  JUMPIFNOTLE 1 12 [0]
+--       9  GETUPVAL 0 2 0
+--      10  GETIMPORT 1 5 [3223325700]  ; import Enum.CameraType.Custom
+--      12  SETTABLEKS 1 0 42 [3]  ; "CameraType"
+--      14  GETUPVAL 0 3 0
+--      15  NAMECALL 0 0 26 [6]  ; "Disconnect"
+--      17  CALLFB 0 2 1 [1]
+--      19  RETURN 0 1 0
+--      20  GETUPVAL 0 2 0
+--      21  GETUPVAL 1 4 224
+--      22  SETTABLEKS 1 0 133 [7]  ; "CFrame"
+--      24  RETURN 0 1 242
+
+-- function p45 (params 0, upvalues 5, stack 4, line 895)
+--   K0 = "tick"
+--   K1 = import tick
+--   K2 = "Enum"
+--   K3 = "CameraType"
+--   K4 = "Custom"
+--   K5 = import Enum.CameraType.Custom
+--   K6 = "Disconnect"
+--   K7 = "Parent"
+--   K8 = "CFrame"
+--   K9 = "new"
+--   K10 = import CFrame.new
+--   K11 = "Position"
+--       0  GETUPVAL 0 0 0
+--       1  JUMPIFNOT 0 20
+--       2  GETIMPORT 1 1 [1073741824]  ; import tick
+--       4  CALLFB 1 1 2 [0]
+--       6  GETUPVAL 2 1 146
+--       7  SUB 0 1 2
+--       8  GETUPVAL 1 0 0
+--       9  JUMPIFNOTLE 1 12 [0]
+--      11  GETUPVAL 0 2 0
+--      12  GETIMPORT 1 5 [3223325700]  ; import Enum.CameraType.Custom
+--      14  SETTABLEKS 1 0 42 [3]  ; "CameraType"
+--      16  GETUPVAL 0 3 0
+--      17  NAMECALL 0 0 26 [6]  ; "Disconnect"
+--      19  CALLFB 0 2 1 [1]
+--      21  RETURN 0 1 0
+--      22  GETUPVAL 0 4 0
+--      23  GETTABLEKS 0 0 36 [7]  ; "Parent"
+--      25  JUMPIF 0 11
+--      26  GETUPVAL 0 2 0
+--      27  GETIMPORT 1 5 [3223325700]  ; import Enum.CameraType.Custom
+--      29  SETTABLEKS 1 0 42 [3]  ; "CameraType"
+--      31  GETUPVAL 0 3 0
+--      32  NAMECALL 0 0 26 [6]  ; "Disconnect"
+--      34  CALLFB 0 2 1 [2]
+--      36  RETURN 0 1 0
+--      37  GETUPVAL 0 2 46
+--      38  GETIMPORT 1 10 [2155881472]  ; import CFrame.new
+--      40  GETUPVAL 2 2 0
+--      41  GETTABLEKS 2 2 133 [8]  ; "CFrame"
+--      43  GETTABLEKS 2 2 59 [11]  ; "Position"
+--      45  GETUPVAL 3 4 0
+--      46  GETTABLEKS 3 3 59 [11]  ; "Position"
+--      48  CALLFB 1 3 2 [3]
+--      50  SETTABLEKS 1 0 133 [8]  ; "CFrame"
+--      52  RETURN 0 1 34
+
+-- function p46 (params 1, upvalues 9, stack 15, line 924)
+--   K0 = "Value"
+--   K1 = "Disconnect"
+--   K2 = "Destroy"
+--   K3 = 2
+--   K4 = 0.5
+--   K5 = "math"
+--   K6 = "random"
+--   K7 = import math.random
+--   K8 = 0.1
+--   K9 = "CFrame"
+--   K10 = "new"
+--   K11 = import CFrame.new
+--   K12 = "fromEulerAnglesXYZ"
+--   K13 = import CFrame.fromEulerAnglesXYZ
+--   K14 = "rad"
+--   K15 = import math.rad
+--       0  GETUPVAL 2 0 0
+--       1  ADD 1 2 0
+--       2  SETUPVAL 1 0 0
+--       3  GETUPVAL 2 1 0
+--       4  ADD 1 2 0
+--       5  SETUPVAL 1 1 0
+--       6  GETUPVAL 1 2 0
+--       7  GETTABLEKS 1 1 236 [0]  ; "Value"
+--       9  JUMPIF 1 6
+--      10  GETUPVAL 1 3 0
+--      11  NAMECALL 1 1 26 [1]  ; "Disconnect"
+--      13  CALLFB 1 2 1 [0]
+--      15  RETURN 0 1 0
+--      16  GETUPVAL 1 4 0
+--      17  JUMPIFNOT 1 19
+--      18  GETUPVAL 1 0 0
+--      19  GETUPVAL 2 4 0
+--      20  JUMPIFNOTLE 2 16 [1]
+--      22  GETUPVAL 1 2 0
+--      23  LOADB 2 0 0
+--      24  SETTABLEKS 2 1 236 [0]  ; "Value"
+--      26  GETUPVAL 1 2 0
+--      27  NAMECALL 1 1 80 [2]  ; "Destroy"
+--      29  CALLFB 1 2 1 [1]
+--      31  GETUPVAL 1 3 0
+--      32  NAMECALL 1 1 26 [1]  ; "Disconnect"
+--      34  CALLFB 1 2 1 [2]
+--      36  RETURN 0 1 0
+--      37  GETUPVAL 1 1 0
+--      38  GETUPVAL 2 5 0
+--      39  JUMPIFNOTLE 2 101 [1]
+--      41  LOADN 1 0
+--      42  SETUPVAL 1 1 180
+--      43  GETIMPORT 4 7 [2152733060]  ; import math.random
+--      45  CALLFB 4 1 2 [3]
+--      47  SUBK 3 4 4
+--      48  MULK 2 3 3
+--      49  GETUPVAL 3 6 0
+--      50  MUL 1 2 3
+--      51  GETIMPORT 5 7 [2152732672]  ; import math.random
+--      53  CALLFB 5 1 2 [4]
+--      55  SUBK 4 5 4
+--      56  MULK 3 4 3
+--      57  GETUPVAL 4 6 0
+--      58  MUL 2 3 4
+--      59  GETIMPORT 6 7 [2152732672]  ; import math.random
+--      61  CALLFB 6 1 2 [5]
+--      63  SUBK 5 6 4
+--      64  MULK 4 5 3
+--      65  GETUPVAL 5 6 0
+--      66  MUL 3 4 5
+--      67  GETIMPORT 7 7 [2152732672]  ; import math.random
+--      69  CALLFB 7 1 2 [6]
+--      71  SUBK 6 7 4
+--      72  GETUPVAL 7 6 0
+--      73  MUL 5 6 7
+--      74  MULK 4 5 8
+--      75  GETIMPORT 8 7 [2152733060]  ; import math.random
+--      77  CALLFB 8 1 2 [7]
+--      79  SUBK 7 8 4
+--      80  GETUPVAL 8 6 0
+--      81  MUL 6 7 8
+--      82  MULK 5 6 8
+--      83  GETIMPORT 9 7 [2152732672]  ; import math.random
+--      85  CALLFB 9 1 2 [8]
+--      87  SUBK 8 9 4
+--      88  GETUPVAL 9 6 0
+--      89  MUL 7 8 9
+--      90  MULK 6 7 8
+--      91  GETUPVAL 7 7 0
+--      92  GETUPVAL 10 7 0
+--      93  GETTABLEKS 10 10 133 [9]  ; "CFrame"
+--      95  GETIMPORT 11 11 [2156931072]  ; import CFrame.new
+--      97  MOVE 12 4 0
+--      98  MOVE 13 5 0
+--      99  MOVE 14 6 0
+--     100  CALLFB 11 4 2 [9]
+--     102  MUL 9 10 11
+--     103  GETIMPORT 10 13 [2156933120]  ; import CFrame.fromEulerAnglesXYZ
+--     105  FASTCALL1 22 1 3
+--     106  MOVE 12 1 0
+--     107  GETIMPORT 11 15 [2152741580]  ; import math.rad
+--     109  CALL 11 2 2
+--     110  FASTCALL1 22 2 3
+--     111  MOVE 13 2 0
+--     112  GETIMPORT 12 15 [2152741580]  ; import math.rad
+--     114  CALL 12 2 2
+--     115  FASTCALL1 22 3 3
+--     116  MOVE 14 3 0
+--     117  GETIMPORT 13 15 [2152740864]  ; import math.rad
+--     119  CALL 13 2 2
+--     120  CALLFB 10 4 2 [10]
+--     122  MUL 8 9 10
+--     123  SETTABLEKS 8 7 133 [9]  ; "CFrame"
+--     125  GETUPVAL 7 8 0
+--     126  JUMPIF 7 14
+--     127  GETUPVAL 7 2 0
+--     128  LOADB 8 0 0
+--     129  SETTABLEKS 8 7 236 [0]  ; "Value"
+--     131  GETUPVAL 7 2 0
+--     132  NAMECALL 7 7 80 [2]  ; "Destroy"
+--     134  CALLFB 7 2 1 [11]
+--     136  GETUPVAL 7 3 0
+--     137  NAMECALL 7 7 26 [1]  ; "Disconnect"
+--     139  CALLFB 7 2 1 [12]
+--     141  RETURN 0 1 22
+
+-- function p47 (params 0, upvalues 1, stack 2, line 1191)
+--   K0 = "Destroy"
+--       0  GETUPVAL 0 0 0
+--       1  NAMECALL 0 0 80 [0]  ; "Destroy"
+--       3  CALLFB 0 2 1 [0]
+--       5  RETURN 0 1 118
+
+-- function p48 Function (params 3, upvalues 1, stack 29, line 747)
+--   closures: p43, p44, p45, p46, p47
+--   K0 = "player"
+--   K1 = ""
+--   K2 = "tostring"
+--   K3 = import tostring
+--   K4 = "lower"
+--   K5 = "camera"
+--   K6 = "game"
+--   K7 = import game
+--   K8 = "Lighting"
+--   K9 = "GetService"
+--   K10 = "reset"
+--   K11 = "Enum"
+--   K12 = "CameraType"
+--   K13 = "Custom"
+--   K14 = import Enum.CameraType.Custom
+--   K15 = "ClearEffects"
+--   K16 = "duration"
+--   K17 = nil
+--   K18 = "intensity"
+--   K19 = 1
+--   K20 = "frequency"
+--   K21 = 0.05
+--   K22 = "loop"
+--   K23 = false
+--   K24 = "fadein"
+--   K25 = 0
+--   K26 = "fadeout"
+--   K27 = "easingstyle"
+--   K28 = "Linear"
+--   K29 = table template (7 keys)
+--   K30 = "type"
+--   K31 = import type
+--   K32 = "string"
+--   K33 = "(%a+):([%w%.]+)"
+--   K34 = "gmatch"
+--   K35 = "true"
+--   K36 = "tonumber"
+--   K37 = import tonumber
+--   K38 = "([%d%.%-]+)"
+--   K39 = "table"
+--   K40 = "insert"
+--   K41 = import table.insert
+--   K42 = "EasingStyle"
+--   K43 = import Enum.EasingStyle.Linear
+--   K44 = "linear"
+--   K45 = "sine"
+--   K46 = "back"
+--   K47 = "quad"
+--   K48 = "quart"
+--   K49 = "quint"
+--   K50 = "bounce"
+--   K51 = "elastic"
+--   K52 = "exponential"
+--   K53 = "circular"
+--   K54 = "cubic"
+--   K55 = table shape (11 keys)
+--   K56 = "Sine"
+--   K57 = import Enum.EasingStyle.Sine
+--   K58 = "Back"
+--   K59 = import Enum.EasingStyle.Back
+--   K60 = "Quad"
+--   K61 = import Enum.EasingStyle.Quad
+--   K62 = "Quart"
+--   K63 = import Enum.EasingStyle.Quart
+--   K64 = "Quint"
+--   K65 = import Enum.EasingStyle.Quint
+--   K66 = "Bounce"
+--   K67 = import Enum.EasingStyle.Bounce
+--   K68 = "Elastic"
+--   K69 = import Enum.EasingStyle.Elastic
+--   K70 = "Exponential"
+--   K71 = import Enum.EasingStyle.Exponential
+--   K72 = "Circular"
+--   K73 = import Enum.EasingStyle.Circular
+--   K74 = "Cubic"
+--   K75 = import Enum.EasingStyle.Cubic
+--   K76 = "offset"
+--   K77 = "CFrame"
+--   K78 = "fromEulerAnglesXYZ"
+--   K79 = import CFrame.fromEulerAnglesXYZ
+--   K80 = "math"
+--   K81 = "rad"
+--   K82 = import math.rad
+--   K83 = "tick"
+--   K84 = import tick
+--   K85 = "runService"
+--   K86 = "RenderStepped"
+--   K87 = "Connect"
+--   K88 = "fixed"
+--   K89 = "Scriptable"
+--   K90 = import Enum.CameraType.Scriptable
+--   K91 = "new"
+--   K92 = import CFrame.new
+--   K93 = "lookat"
+--   K94 = "players"
+--   K95 = "FindFirstChild"
+--   K96 = "Character"
+--   K97 = "HumanoidRootPart"
+--   K98 = "pairs"
+--   K99 = import pairs
+--   K100 = "workspace"
+--   K101 = import workspace
+--   K102 = "GetDescendants"
+--   K103 = "HasTag"
+--   K104 = "BasePart"
+--   K105 = "IsA"
+--   K106 = "shake"
+--   K107 = "Instance"
+--   K108 = import Instance.new
+--   K109 = "BoolValue"
+--   K110 = "HDCamShake"
+--   K111 = "Name"
+--   K112 = "Value"
+--   K113 = "Parent"
+--   K114 = "blur"
+--   K115 = 10
+--   K116 = "Blur"
+--   K117 = "ClearEffect"
+--   K118 = "BlurEffect"
+--   K119 = "HDCamBlur"
+--   K120 = "Size"
+--   K121 = "StoreEffect"
+--   K122 = "TweenInfo"
+--   K123 = import TweenInfo.new
+--   K124 = "EasingDirection"
+--   K125 = "In"
+--   K126 = import Enum.EasingDirection.In
+--   K127 = "tweenService"
+--   K128 = table shape (1 keys)
+--   K129 = "Create"
+--   K130 = "Play"
+--   K131 = "task"
+--   K132 = "wait"
+--   K133 = import task.wait
+--   K134 = "Out"
+--   K135 = import Enum.EasingDirection.Out
+--   K136 = table shape (1 keys)
+--   K137 = "Destroy"
+--   K138 = "color"
+--   K139 = 255
+--   K140 = "Color"
+--   K141 = "ColorCorrectionEffect"
+--   K142 = "HDCamColor"
+--   K143 = "Color3"
+--   K144 = import Color3.new
+--   K145 = "TintColor"
+--   K146 = "fromRGB"
+--   K147 = import Color3.fromRGB
+--   K148 = table shape (1 keys)
+--   K149 = "saturation"
+--   K150 = "Saturation"
+--   K151 = "HDCamSaturation"
+--   K152 = table shape (1 keys)
+--   K153 = table shape (1 keys)
+--   K154 = "brightness"
+--   K155 = "Brightness"
+--   K156 = "HDCamBrightness"
+--   K157 = table shape (1 keys)
+--   K158 = table shape (1 keys)
+--   K159 = "contrast"
+--   K160 = "Contrast"
+--   K161 = "HDCamContrast"
+--   K162 = table shape (1 keys)
+--   K163 = table shape (1 keys)
+--   K164 = "flash"
+--   K165 = 0.5
+--   K166 = "ScreenGui"
+--   K167 = "IgnoreGuiInset"
+--   K168 = "PlayerGui"
+--   K169 = "Frame"
+--   K170 = "UDim2"
+--   K171 = import UDim2.new
+--   K172 = "BackgroundColor3"
+--   K173 = "BorderSizePixel"
+--   K174 = "BackgroundTransparency"
+--   K175 = table template (1 keys)
+--   K176 = "Completed"
+--   K177 = "pixelate"
+--   K178 = "Pixelate"
+--   K179 = "HDCamPixelate"
+--   K180 = "invert"
+--   K181 = "Invert"
+--   K182 = "HDCamInvert"
+--   K183 = -1
+--   K184 = table template (2 keys)
+--   K185 = "Negative"
+--   K186 = table shape (2 keys)
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEN 6 1 1
+--       8  ORK 5 6 1
+--       9  FASTCALL1 63 5 2
+--      10  GETIMPORT 4 3 [1075838976]  ; import tostring
+--      12  CALL 4 2 2
+--      13  NAMECALL 4 4 239 [4]  ; "lower"
+--      15  CALLFB 4 2 2 [0]
+--      17  GETTABLEN 6 1 2
+--      18  ORK 5 6 1
+--      19  GETTABLEN 7 1 3
+--      20  ORK 6 7 1
+--      21  GETUPVAL 7 0 0
+--      22  GETTABLEKS 7 7 121 [5]  ; "camera"
+--      24  GETIMPORT 8 7 [1080033280]  ; import game
+--      26  LOADK 10 8  ; "Lighting"
+--      27  NAMECALL 8 8 22 [9]  ; "GetService"
+--      29  CALLFB 8 3 2 [1]
+--      31  JUMPXEQKS 4 11 [2147483658]
+--      33  GETIMPORT 9 14 [3232772109]  ; import Enum.CameraType.Custom
+--      35  SETTABLEKS 9 7 42 [12]  ; "CameraType"
+--      37  MOVE 11 3 0
+--      38  NAMECALL 9 2 15 [15]  ; "ClearEffects"
+--      40  CALLFB 9 3 1 [2]
+--      42  RETURN 0 1 0
+--      43  DUPTABLE 9 29
+--      44  FASTCALL1 40 6 3
+--      45  MOVE 11 6 0
+--      46  GETIMPORT 10 31 [1105199104]  ; import type
+--      48  CALL 10 2 2
+--      49  JUMPXEQKS 10 36 [2147483680]
+--      51  JUMPXEQKS 6 34 [1]
+--      53  LOADK 12 33  ; "(%a+):([%w%.]+)"
+--      54  NAMECALL 10 6 136 [34]  ; "gmatch"
+--      56  CALLFB 10 3 4 [3]
+--      58  FORGPREP 10 25
+--      59  NAMECALL 15 13 239 [4]  ; "lower"
+--      61  CALLFB 15 2 2 [4]
+--      63  MOVE 13 15 0
+--      64  JUMPXEQKS 13 8 [2147483670]
+--      66  JUMPXEQKS 14 2 [35]
+--      68  LOADB 15 0 1
+--      69  LOADB 15 1 0
+--      70  SETTABLEKS 15 9 217 [22]  ; "loop"
+--      72  JUMP 0 11
+--      73  JUMPXEQKS 13 4 [2147483675]
+--      75  SETTABLEKS 14 9 202 [27]  ; "easingstyle"
+--      77  JUMP 0 6
+--      78  FASTCALL1 62 14 3
+--      79  MOVE 16 14 0
+--      80  GETIMPORT 15 37 [1111490848]  ; import tonumber
+--      82  CALL 15 2 2
+--      83  SETTABLE 15 9 13
+--      84  FORGLOOP 10 -26 [2]
+--      86  NEWTABLE 6 0 0 [0]
+--      88  FASTCALL1 40 5 3
+--      89  MOVE 11 5 0
+--      90  GETIMPORT 10 31 [1105199104]  ; import type
+--      92  CALL 10 2 2
+--      93  JUMPXEQKS 10 22 [2147483680]
+--      95  JUMPXEQKS 5 20 [1]
+--      97  LOADK 12 38  ; "([%d%.%-]+)"
+--      98  NAMECALL 10 5 136 [34]  ; "gmatch"
+--     100  CALLFB 10 3 4 [5]
+--     102  FORGPREP 10 11
+--     103  FASTCALL1 62 13 3
+--     104  MOVE 18 13 0
+--     105  GETIMPORT 17 37 [1111490560]  ; import tonumber
+--     107  CALL 17 2 2
+--     108  FASTCALL2 52 6 4 [17]
+--     110  MOVE 16 6 0
+--     111  GETIMPORT 15 41 [2188419072]  ; import table.insert
+--     113  CALL 15 3 1
+--     114  FORGLOOP 10 -12 [1]
+--     116  GETIMPORT 10 43 [3232802844]  ; import Enum.EasingStyle.Linear
+--     118  DUPTABLE 11 55
+--     119  GETIMPORT 12 43 [3232802844]  ; import Enum.EasingStyle.Linear
+--     121  SETTABLEKS 12 11 122 [44]  ; "linear"
+--     123  GETIMPORT 12 57 [3232802872]  ; import Enum.EasingStyle.Sine
+--     125  SETTABLEKS 12 11 192 [45]  ; "sine"
+--     127  GETIMPORT 12 59 [3232802874]  ; import Enum.EasingStyle.Back
+--     129  SETTABLEKS 12 11 167 [46]  ; "back"
+--     131  GETIMPORT 12 61 [3232802876]  ; import Enum.EasingStyle.Quad
+--     133  SETTABLEKS 12 11 86 [47]  ; "quad"
+--     135  GETIMPORT 12 63 [3232802878]  ; import Enum.EasingStyle.Quart
+--     137  SETTABLEKS 12 11 232 [48]  ; "quart"
+--     139  GETIMPORT 12 65 [3232802880]  ; import Enum.EasingStyle.Quint
+--     141  SETTABLEKS 12 11 151 [49]  ; "quint"
+--     143  GETIMPORT 12 67 [3232802882]  ; import Enum.EasingStyle.Bounce
+--     145  SETTABLEKS 12 11 38 [50]  ; "bounce"
+--     147  GETIMPORT 12 69 [3232802884]  ; import Enum.EasingStyle.Elastic
+--     149  SETTABLEKS 12 11 226 [51]  ; "elastic"
+--     151  GETIMPORT 12 71 [3232802886]  ; import Enum.EasingStyle.Exponential
+--     153  SETTABLEKS 12 11 16 [52]  ; "exponential"
+--     155  GETIMPORT 12 73 [3232802888]  ; import Enum.EasingStyle.Circular
+--     157  SETTABLEKS 12 11 202 [53]  ; "circular"
+--     159  GETIMPORT 12 75 [3232802890]  ; import Enum.EasingStyle.Cubic
+--     161  SETTABLEKS 12 11 187 [54]  ; "cubic"
+--     163  GETTABLEKS 13 9 202 [27]  ; "easingstyle"
+--     165  NAMECALL 13 13 239 [4]  ; "lower"
+--     167  CALLFB 13 2 2 [6]
+--     169  GETTABLE 12 11 13
+--     170  JUMPIFNOT 12 7
+--     171  GETTABLEKS 12 9 202 [27]  ; "easingstyle"
+--     173  NAMECALL 12 12 239 [4]  ; "lower"
+--     175  CALLFB 12 2 2 [7]
+--     177  GETTABLE 10 11 12
+--     178  JUMPXEQKS 4 59 [2147483724]
+--     180  GETTABLEN 12 6 0
+--     181  ORK 11 12 25
+--     182  GETTABLEN 13 6 1
+--     183  ORK 12 13 25
+--     184  GETTABLEN 14 6 2
+--     185  ORK 13 14 25
+--     186  GETTABLEKS 14 9 197 [16]  ; "duration"
+--     188  GETIMPORT 15 79 [2228303872]  ; import CFrame.fromEulerAnglesXYZ
+--     190  FASTCALL1 22 11 3
+--     191  MOVE 17 11 0
+--     192  GETIMPORT 16 82 [2231452672]  ; import math.rad
+--     194  CALL 16 2 2
+--     195  FASTCALL1 22 12 3
+--     196  MOVE 18 12 0
+--     197  GETIMPORT 17 82 [2231453414]  ; import math.rad
+--     199  CALL 17 2 2
+--     200  FASTCALL1 22 13 3
+--     201  MOVE 19 13 0
+--     202  GETIMPORT 18 82 [2231452672]  ; import math.rad
+--     204  CALL 18 2 2
+--     205  CALLFB 15 4 2 [8]
+--     207  JUMPIFNOT 14 24
+--     208  GETIMPORT 16 84 [1160773632]  ; import tick
+--     210  CALLFB 16 1 2 [9]
+--     212  MOVE 13 16 0
+--     213  LOADNIL 16 0 0
+--     214  GETUPVAL 17 0 0
+--     215  GETTABLEKS 17 17 186 [85]  ; "runService"
+--     217  GETTABLEKS 17 17 207 [86]  ; "RenderStepped"
+--     219  NEWCLOSURE 19 0
+--     220  CAPTURE 0 13 0
+--     221  CAPTURE 0 14 0
+--     222  CAPTURE 0 7 0
+--     223  CAPTURE 1 16 255
+--     224  CAPTURE 0 15 0
+--     225  NAMECALL 17 17 199 [87]  ; "Connect"
+--     227  CALLFB 17 3 2 [10]
+--     229  MOVE 16 17 0
+--     230  CLOSEUPVALS 16 0 0
+--     231  RETURN 0 1 0
+--     232  GETTABLEKS 17 7 133 [77]  ; "CFrame"
+--     234  MUL 16 17 15
+--     235  SETTABLEKS 16 7 133 [77]  ; "CFrame"
+--     237  RETURN 0 1 0
+--     238  JUMPXEQKS 4 74 [2147483736]
+--     240  GETTABLEN 13 6 0
+--     241  ORK 12 13 25
+--     242  GETTABLEN 14 6 1
+--     243  ORK 13 14 25
+--     244  GETTABLEN 15 6 2
+--     245  ORK 14 15 25
+--     246  GETTABLEN 16 6 3
+--     247  ORK 15 16 25
+--     248  GETTABLEN 17 6 4
+--     249  ORK 16 17 25
+--     250  GETTABLEN 18 6 5
+--     251  ORK 17 18 25
+--     252  GETTABLEKS 18 9 197 [16]  ; "duration"
+--     254  GETIMPORT 19 90 [3232772185]  ; import Enum.CameraType.Scriptable
+--     256  SETTABLEKS 19 7 42 [12]  ; "CameraType"
+--     258  GETIMPORT 20 92 [2228317184]  ; import CFrame.new
+--     260  MOVE 21 12 0
+--     261  MOVE 22 13 0
+--     262  MOVE 23 14 0
+--     263  CALLFB 20 4 2 [11]
+--     265  GETIMPORT 21 79 [2228303872]  ; import CFrame.fromEulerAnglesXYZ
+--     267  FASTCALL1 22 15 3
+--     268  MOVE 23 15 0
+--     269  GETIMPORT 22 82 [2231452672]  ; import math.rad
+--     271  CALL 22 2 2
+--     272  FASTCALL1 22 16 3
+--     273  MOVE 24 16 0
+--     274  GETIMPORT 23 82 [2231452672]  ; import math.rad
+--     276  CALL 23 2 2
+--     277  FASTCALL1 22 17 3
+--     278  MOVE 25 17 0
+--     279  GETIMPORT 24 82 [2231453414]  ; import math.rad
+--     281  CALL 24 2 2
+--     282  CALLFB 21 4 2 [12]
+--     284  MUL 19 20 21
+--     285  JUMPIFNOT 18 24
+--     286  GETIMPORT 20 84 [1160774259]  ; import tick
+--     288  CALLFB 20 1 2 [13]
+--     290  MOVE 17 20 0
+--     291  LOADNIL 20 0 0
+--     292  GETUPVAL 21 0 0
+--     293  GETTABLEKS 21 21 186 [85]  ; "runService"
+--     295  GETTABLEKS 21 21 207 [86]  ; "RenderStepped"
+--     297  NEWCLOSURE 23 1
+--     298  CAPTURE 0 17 0
+--     299  CAPTURE 0 18 0
+--     300  CAPTURE 0 7 0
+--     301  CAPTURE 1 20 255
+--     302  CAPTURE 0 19 0
+--     303  NAMECALL 21 21 199 [87]  ; "Connect"
+--     305  CALLFB 21 3 2 [14]
+--     307  MOVE 20 21 0
+--     308  CLOSEUPVALS 20 0 0
+--     309  RETURN 0 1 0
+--     310  SETTABLEKS 19 7 133 [77]  ; "CFrame"
+--     312  RETURN 0 1 0
+--     313  JUMPXEQKS 4 88 [2147483741]
+--     315  GETUPVAL 12 0 0
+--     316  GETTABLEKS 12 12 112 [94]  ; "players"
+--     318  FASTCALL1 63 5 3
+--     319  MOVE 15 5 0
+--     320  GETIMPORT 14 3 [1075839302]  ; import tostring
+--     322  CALL 14 2 2
+--     323  NAMECALL 12 12 3 [95]  ; "FindFirstChild"
+--     325  CALLFB 12 3 2 [15]
+--     327  LOADNIL 13 0 0
+--     328  JUMPIFNOT 12 12
+--     329  GETTABLEKS 14 12 105 [96]  ; "Character"
+--     331  JUMPIFNOT 14 9
+--     332  GETTABLEKS 14 12 105 [96]  ; "Character"
+--     334  LOADK 16 97  ; "HumanoidRootPart"
+--     335  NAMECALL 14 14 3 [95]  ; "FindFirstChild"
+--     337  CALLFB 14 3 2 [16]
+--     339  MOVE 13 14 0
+--     340  JUMP 0 29
+--     341  GETIMPORT 14 99 [1176502272]  ; import pairs
+--     343  GETIMPORT 15 101 [1178599424]  ; import workspace
+--     345  NAMECALL 15 15 71 [102]  ; "GetDescendants"
+--     347  CALL 15 2 0
+--     348  CALL 14 0 4
+--     349  FORGPREP_NEXT 14 18
+--     350  FASTCALL1 63 5 3
+--     351  MOVE 22 5 0
+--     352  GETIMPORT 21 3 [1075839302]  ; import tostring
+--     354  CALL 21 2 2
+--     355  NAMECALL 19 18 222 [103]  ; "HasTag"
+--     357  CALLFB 19 3 2 [17]
+--     359  JUMPIFNOT 19 8
+--     360  LOADK 21 104  ; "BasePart"
+--     361  NAMECALL 19 18 254 [105]  ; "IsA"
+--     363  CALLFB 19 3 2 [18]
+--     365  JUMPIFNOT 19 2
+--     366  MOVE 13 18 0
+--     367  JUMP 0 2
+--     368  FORGLOOP 14 -19 [2]
+--     370  JUMPIF 13 2
+--     371  CLOSEUPVALS 13 0 0
+--     372  RETURN 0 1 0
+--     373  GETIMPORT 14 90 [3232772185]  ; import Enum.CameraType.Scriptable
+--     375  SETTABLEKS 14 7 42 [12]  ; "CameraType"
+--     377  GETTABLEKS 12 9 197 [16]  ; "duration"
+--     379  GETIMPORT 14 84 [1160773632]  ; import tick
+--     381  CALLFB 14 1 2 [19]
+--     383  LOADNIL 15 0 0
+--     384  GETUPVAL 16 0 0
+--     385  GETTABLEKS 16 16 186 [85]  ; "runService"
+--     387  GETTABLEKS 16 16 207 [86]  ; "RenderStepped"
+--     389  NEWCLOSURE 18 2
+--     390  CAPTURE 0 12 0
+--     391  CAPTURE 0 14 0
+--     392  CAPTURE 0 7 0
+--     393  CAPTURE 1 15 255
+--     394  CAPTURE 1 13 255
+--     395  NAMECALL 16 16 199 [87]  ; "Connect"
+--     397  CALLFB 16 3 2 [20]
+--     399  MOVE 15 16 0
+--     400  CLOSEUPVALS 13 0 0
+--     401  RETURN 0 1 0
+--     402  JUMPXEQKS 4 50 [2147483754]
+--     404  GETTABLEKS 13 9 114 [18]  ; "intensity"
+--     406  ORK 12 13 19
+--     407  GETTABLEKS 14 9 95 [20]  ; "frequency"
+--     409  ORK 13 14 21
+--     410  GETTABLEKS 15 9 217 [22]  ; "loop"
+--     412  ORK 14 15 23
+--     413  GETTABLEKS 15 9 197 [16]  ; "duration"
+--     415  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--     417  LOADK 17 109  ; "BoolValue"
+--     418  CALLFB 16 2 2 [21]
+--     420  LOADK 17 110  ; "HDCamShake"
+--     421  SETTABLEKS 17 16 186 [111]  ; "Name"
+--     423  LOADB 17 1 0
+--     424  SETTABLEKS 17 16 236 [112]  ; "Value"
+--     426  SETTABLEKS 3 16 36 [113]  ; "Parent"
+--     428  LOADN 17 0
+--     429  LOADN 18 0
+--     430  LOADNIL 19 0 0
+--     431  GETUPVAL 20 0 0
+--     432  GETTABLEKS 20 20 186 [85]  ; "runService"
+--     434  GETTABLEKS 20 20 207 [86]  ; "RenderStepped"
+--     436  NEWCLOSURE 22 3
+--     437  CAPTURE 1 17 255
+--     438  CAPTURE 1 18 255
+--     439  CAPTURE 0 16 0
+--     440  CAPTURE 1 19 255
+--     441  CAPTURE 0 15 0
+--     442  CAPTURE 0 13 0
+--     443  CAPTURE 0 12 0
+--     444  CAPTURE 0 7 0
+--     445  CAPTURE 0 14 0
+--     446  NAMECALL 20 20 199 [87]  ; "Connect"
+--     448  CALLFB 20 3 2 [22]
+--     450  MOVE 19 20 0
+--     451  CLOSEUPVALS 17 0 0
+--     452  RETURN 0 1 0
+--     453  JUMPXEQKS 4 130 [2147483762]
+--     455  GETTABLEN 13 6 0
+--     456  ORK 12 13 115
+--     457  GETTABLEKS 14 9 213 [24]  ; "fadein"
+--     459  ORK 13 14 25
+--     460  GETTABLEKS 15 9 10 [26]  ; "fadeout"
+--     462  ORK 14 15 25
+--     463  GETTABLEKS 15 9 197 [16]  ; "duration"
+--     465  MOVE 18 3 0
+--     466  LOADK 19 116  ; "Blur"
+--     467  NAMECALL 16 2 236 [117]  ; "ClearEffect"
+--     469  CALLFB 16 4 1 [23]
+--     471  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--     473  LOADK 17 118  ; "BlurEffect"
+--     474  CALLFB 16 2 2 [24]
+--     476  LOADK 17 119  ; "HDCamBlur"
+--     477  SETTABLEKS 17 16 186 [111]  ; "Name"
+--     479  LOADN 17 0
+--     480  SETTABLEKS 17 16 47 [120]  ; "Size"
+--     482  SETTABLEKS 8 16 36 [113]  ; "Parent"
+--     484  MOVE 19 3 0
+--     485  LOADK 20 116  ; "Blur"
+--     486  MOVE 21 16 0
+--     487  NAMECALL 17 2 87 [121]  ; "StoreEffect"
+--     489  CALLFB 17 5 1 [25]
+--     491  JUMPIFNOT 13 33
+--     492  LOADN 17 0
+--     493  JUMPIFNOTLT 17 31 [13]
+--     495  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--     497  MOVE 18 13 0
+--     498  MOVE 19 10 0
+--     499  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--     501  CALLFB 17 4 2 [26]
+--     503  GETUPVAL 18 0 0
+--     504  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--     506  MOVE 20 16 0
+--     507  MOVE 21 17 0
+--     508  DUPTABLE 22 128
+--     509  SETTABLEKS 12 22 47 [120]  ; "Size"
+--     511  NAMECALL 18 18 150 [129]  ; "Create"
+--     513  CALLFB 18 5 2 [27]
+--     515  NAMECALL 19 18 238 [130]  ; "Play"
+--     517  CALLFB 19 2 1 [28]
+--     519  GETIMPORT 19 133 [2284982272]  ; import task.wait
+--     521  MOVE 20 13 0
+--     522  CALLFB 19 2 1 [29]
+--     524  JUMP 0 2
+--     525  SETTABLEKS 12 16 47 [120]  ; "Size"
+--     527  JUMPIFNOT 15 988
+--     528  LOADN 17 0
+--     529  JUMPIFNOTLT 17 986 [15]
+--     531  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     533  MOVE 18 15 0
+--     534  CALLFB 17 2 1 [30]
+--     536  JUMPIFNOT 14 32
+--     537  LOADN 17 0
+--     538  JUMPIFNOTLT 17 30 [14]
+--     540  GETIMPORT 17 123 [2275503232]  ; import TweenInfo.new
+--     542  MOVE 18 14 0
+--     543  MOVE 19 10 0
+--     544  GETIMPORT 20 135 [3232886918]  ; import Enum.EasingDirection.Out
+--     546  CALLFB 17 4 2 [31]
+--     548  MOVE 13 17 0
+--     549  GETUPVAL 17 0 0
+--     550  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--     552  MOVE 19 16 0
+--     553  MOVE 20 13 0
+--     554  DUPTABLE 21 136
+--     555  NAMECALL 17 17 150 [129]  ; "Create"
+--     557  CALLFB 17 5 2 [32]
+--     559  MOVE 12 17 0
+--     560  NAMECALL 17 12 238 [130]  ; "Play"
+--     562  CALLFB 17 2 1 [33]
+--     564  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     566  MOVE 18 14 0
+--     567  CALLFB 17 2 1 [34]
+--     569  JUMPIFNOT 16 7
+--     570  GETTABLEKS 17 16 36 [113]  ; "Parent"
+--     572  JUMPIFNOT 17 4
+--     573  NAMECALL 17 16 80 [137]  ; "Destroy"
+--     575  CALLFB 17 2 1 [35]
+--     577  MOVE 19 3 0
+--     578  LOADK 20 116  ; "Blur"
+--     579  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--     581  CALLFB 17 4 1 [36]
+--     583  RETURN 0 1 0
+--     584  JUMPXEQKS 4 157 [2147483786]
+--     586  GETTABLEN 13 6 0
+--     587  ORK 12 13 139
+--     588  GETTABLEN 14 6 1
+--     589  ORK 13 14 139
+--     590  GETTABLEN 15 6 2
+--     591  ORK 14 15 139
+--     592  GETTABLEKS 16 9 213 [24]  ; "fadein"
+--     594  ORK 15 16 25
+--     595  GETTABLEKS 17 9 10 [26]  ; "fadeout"
+--     597  ORK 16 17 25
+--     598  GETTABLEKS 17 9 197 [16]  ; "duration"
+--     600  MOVE 20 3 0
+--     601  LOADK 21 140  ; "Color"
+--     602  NAMECALL 18 2 236 [117]  ; "ClearEffect"
+--     604  CALLFB 18 4 1 [37]
+--     606  GETIMPORT 18 108 [2259774464]  ; import Instance.new
+--     608  LOADK 19 141  ; "ColorCorrectionEffect"
+--     609  CALLFB 18 2 2 [38]
+--     611  LOADK 19 142  ; "HDCamColor"
+--     612  SETTABLEKS 19 18 186 [111]  ; "Name"
+--     614  GETIMPORT 19 144 [2297523200]  ; import Color3.new
+--     616  LOADN 20 1
+--     617  LOADN 21 1
+--     618  LOADN 22 1
+--     619  CALLFB 19 4 2 [39]
+--     621  SETTABLEKS 19 18 44 [145]  ; "TintColor"
+--     623  SETTABLEKS 8 18 36 [113]  ; "Parent"
+--     625  MOVE 21 3 0
+--     626  LOADK 22 140  ; "Color"
+--     627  MOVE 23 18 0
+--     628  NAMECALL 19 2 87 [121]  ; "StoreEffect"
+--     630  CALLFB 19 5 1 [40]
+--     632  GETIMPORT 19 147 [2297579520]  ; import Color3.fromRGB
+--     634  MOVE 20 12 0
+--     635  MOVE 21 13 0
+--     636  MOVE 22 14 0
+--     637  CALLFB 19 4 2 [41]
+--     639  JUMPIFNOT 15 35
+--     640  LOADN 20 0
+--     641  JUMPIFNOTLT 20 33 [15]
+--     643  GETIMPORT 20 123 [2275503232]  ; import TweenInfo.new
+--     645  MOVE 21 15 0
+--     646  MOVE 22 10 0
+--     647  GETIMPORT 23 126 [3232886909]  ; import Enum.EasingDirection.In
+--     649  CALLFB 20 4 2 [42]
+--     651  MOVE 14 20 0
+--     652  GETUPVAL 20 0 0
+--     653  GETTABLEKS 20 20 27 [127]  ; "tweenService"
+--     655  MOVE 22 18 0
+--     656  MOVE 23 14 0
+--     657  DUPTABLE 24 148
+--     658  SETTABLEKS 19 24 44 [145]  ; "TintColor"
+--     660  NAMECALL 20 20 150 [129]  ; "Create"
+--     662  CALLFB 20 5 2 [43]
+--     664  MOVE 13 20 0
+--     665  NAMECALL 20 13 238 [130]  ; "Play"
+--     667  CALLFB 20 2 1 [44]
+--     669  GETIMPORT 20 133 [2284982272]  ; import task.wait
+--     671  MOVE 21 15 0
+--     672  CALLFB 20 2 1 [45]
+--     674  JUMP 0 2
+--     675  SETTABLEKS 19 18 44 [145]  ; "TintColor"
+--     677  JUMPIFNOT 17 838
+--     678  LOADN 20 0
+--     679  JUMPIFNOTLT 20 836 [17]
+--     681  GETIMPORT 20 133 [2284983057]  ; import task.wait
+--     683  MOVE 21 17 0
+--     684  CALLFB 20 2 1 [46]
+--     686  JUMPIFNOT 16 40
+--     687  LOADN 20 0
+--     688  JUMPIFNOTLT 20 38 [16]
+--     690  GETIMPORT 19 123 [2275503104]  ; import TweenInfo.new
+--     692  MOVE 20 16 0
+--     693  MOVE 21 10 0
+--     694  GETIMPORT 22 135 [3232886918]  ; import Enum.EasingDirection.Out
+--     696  CALLFB 19 4 2 [47]
+--     698  GETUPVAL 20 0 0
+--     699  GETTABLEKS 20 20 27 [127]  ; "tweenService"
+--     701  MOVE 22 18 0
+--     702  MOVE 23 19 0
+--     703  DUPTABLE 24 148
+--     704  GETIMPORT 25 144 [2297523200]  ; import Color3.new
+--     706  LOADN 26 1
+--     707  LOADN 27 1
+--     708  LOADN 28 1
+--     709  CALLFB 25 4 2 [48]
+--     711  SETTABLEKS 25 24 44 [145]  ; "TintColor"
+--     713  NAMECALL 20 20 150 [129]  ; "Create"
+--     715  CALLFB 20 5 2 [49]
+--     717  MOVE 15 20 0
+--     718  NAMECALL 20 15 238 [130]  ; "Play"
+--     720  CALLFB 20 2 1 [50]
+--     722  GETIMPORT 20 133 [2284983057]  ; import task.wait
+--     724  MOVE 21 16 0
+--     725  CALLFB 20 2 1 [51]
+--     727  JUMPIFNOT 18 7
+--     728  GETTABLEKS 20 18 36 [113]  ; "Parent"
+--     730  JUMPIFNOT 20 4
+--     731  NAMECALL 20 18 80 [137]  ; "Destroy"
+--     733  CALLFB 20 2 1 [52]
+--     735  MOVE 22 3 0
+--     736  LOADK 23 140  ; "Color"
+--     737  NAMECALL 20 2 236 [117]  ; "ClearEffect"
+--     739  CALLFB 20 4 1 [53]
+--     741  RETURN 0 1 0
+--     742  JUMPXEQKS 4 130 [2147483797]
+--     744  GETTABLEN 13 6 0
+--     745  ORK 12 13 25
+--     746  GETTABLEKS 14 9 213 [24]  ; "fadein"
+--     748  ORK 13 14 25
+--     749  GETTABLEKS 15 9 10 [26]  ; "fadeout"
+--     751  ORK 14 15 25
+--     752  GETTABLEKS 15 9 197 [16]  ; "duration"
+--     754  MOVE 18 3 0
+--     755  LOADK 19 150  ; "Saturation"
+--     756  NAMECALL 16 2 236 [117]  ; "ClearEffect"
+--     758  CALLFB 16 4 1 [54]
+--     760  GETIMPORT 16 108 [2259774592]  ; import Instance.new
+--     762  LOADK 17 141  ; "ColorCorrectionEffect"
+--     763  CALLFB 16 2 2 [55]
+--     765  LOADK 17 151  ; "HDCamSaturation"
+--     766  SETTABLEKS 17 16 186 [111]  ; "Name"
+--     768  LOADN 17 0
+--     769  SETTABLEKS 17 16 138 [150]  ; "Saturation"
+--     771  SETTABLEKS 8 16 36 [113]  ; "Parent"
+--     773  MOVE 19 3 0
+--     774  LOADK 20 150  ; "Saturation"
+--     775  MOVE 21 16 0
+--     776  NAMECALL 17 2 87 [121]  ; "StoreEffect"
+--     778  CALLFB 17 5 1 [56]
+--     780  JUMPIFNOT 13 33
+--     781  LOADN 17 0
+--     782  JUMPIFNOTLT 17 31 [13]
+--     784  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--     786  MOVE 18 13 0
+--     787  MOVE 19 10 0
+--     788  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--     790  CALLFB 17 4 2 [57]
+--     792  GETUPVAL 18 0 0
+--     793  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--     795  MOVE 20 16 0
+--     796  MOVE 21 17 0
+--     797  DUPTABLE 22 152
+--     798  SETTABLEKS 12 22 138 [150]  ; "Saturation"
+--     800  NAMECALL 18 18 150 [129]  ; "Create"
+--     802  CALLFB 18 5 2 [58]
+--     804  NAMECALL 19 18 238 [130]  ; "Play"
+--     806  CALLFB 19 2 1 [59]
+--     808  GETIMPORT 19 133 [2284982272]  ; import task.wait
+--     810  MOVE 20 13 0
+--     811  CALLFB 19 2 1 [60]
+--     813  JUMP 0 2
+--     814  SETTABLEKS 12 16 138 [150]  ; "Saturation"
+--     816  JUMPIFNOT 15 699
+--     817  LOADN 17 0
+--     818  JUMPIFNOTLT 17 697 [15]
+--     820  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     822  MOVE 18 15 0
+--     823  CALLFB 17 2 1 [61]
+--     825  JUMPIFNOT 14 32
+--     826  LOADN 17 0
+--     827  JUMPIFNOTLT 17 30 [14]
+--     829  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--     831  MOVE 18 14 0
+--     832  MOVE 19 10 0
+--     833  GETIMPORT 20 135 [3232886918]  ; import Enum.EasingDirection.Out
+--     835  CALLFB 17 4 2 [62]
+--     837  MOVE 13 17 0
+--     838  GETUPVAL 17 0 0
+--     839  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--     841  MOVE 19 16 0
+--     842  MOVE 20 13 0
+--     843  DUPTABLE 21 153
+--     844  NAMECALL 17 17 150 [129]  ; "Create"
+--     846  CALLFB 17 5 2 [63]
+--     848  MOVE 12 17 0
+--     849  NAMECALL 17 12 238 [130]  ; "Play"
+--     851  CALLFB 17 2 1 [64]
+--     853  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     855  MOVE 18 14 0
+--     856  CALLFB 17 2 1 [65]
+--     858  JUMPIFNOT 16 7
+--     859  GETTABLEKS 17 16 36 [113]  ; "Parent"
+--     861  JUMPIFNOT 17 4
+--     862  NAMECALL 17 16 80 [137]  ; "Destroy"
+--     864  CALLFB 17 2 1 [66]
+--     866  MOVE 19 3 0
+--     867  LOADK 20 150  ; "Saturation"
+--     868  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--     870  CALLFB 17 4 1 [67]
+--     872  RETURN 0 1 0
+--     873  JUMPXEQKS 4 130 [2147483802]
+--     875  GETTABLEN 13 6 0
+--     876  ORK 12 13 25
+--     877  GETTABLEKS 14 9 213 [24]  ; "fadein"
+--     879  ORK 13 14 25
+--     880  GETTABLEKS 15 9 10 [26]  ; "fadeout"
+--     882  ORK 14 15 25
+--     883  GETTABLEKS 15 9 197 [16]  ; "duration"
+--     885  MOVE 18 3 0
+--     886  LOADK 19 155  ; "Brightness"
+--     887  NAMECALL 16 2 236 [117]  ; "ClearEffect"
+--     889  CALLFB 16 4 1 [68]
+--     891  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--     893  LOADK 17 141  ; "ColorCorrectionEffect"
+--     894  CALLFB 16 2 2 [69]
+--     896  LOADK 17 156  ; "HDCamBrightness"
+--     897  SETTABLEKS 17 16 186 [111]  ; "Name"
+--     899  LOADN 17 0
+--     900  SETTABLEKS 17 16 237 [155]  ; "Brightness"
+--     902  SETTABLEKS 8 16 36 [113]  ; "Parent"
+--     904  MOVE 19 3 0
+--     905  LOADK 20 155  ; "Brightness"
+--     906  MOVE 21 16 0
+--     907  NAMECALL 17 2 87 [121]  ; "StoreEffect"
+--     909  CALLFB 17 5 1 [70]
+--     911  JUMPIFNOT 13 33
+--     912  LOADN 17 0
+--     913  JUMPIFNOTLT 17 31 [13]
+--     915  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--     917  MOVE 18 13 0
+--     918  MOVE 19 10 0
+--     919  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--     921  CALLFB 17 4 2 [71]
+--     923  GETUPVAL 18 0 0
+--     924  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--     926  MOVE 20 16 0
+--     927  MOVE 21 17 0
+--     928  DUPTABLE 22 157
+--     929  SETTABLEKS 12 22 237 [155]  ; "Brightness"
+--     931  NAMECALL 18 18 150 [129]  ; "Create"
+--     933  CALLFB 18 5 2 [72]
+--     935  NAMECALL 19 18 238 [130]  ; "Play"
+--     937  CALLFB 19 2 1 [73]
+--     939  GETIMPORT 19 133 [2284982272]  ; import task.wait
+--     941  MOVE 20 13 0
+--     942  CALLFB 19 2 1 [74]
+--     944  JUMP 0 2
+--     945  SETTABLEKS 12 16 237 [155]  ; "Brightness"
+--     947  JUMPIFNOT 15 568
+--     948  LOADN 17 0
+--     949  JUMPIFNOTLT 17 566 [15]
+--     951  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     953  MOVE 18 15 0
+--     954  CALLFB 17 2 1 [75]
+--     956  JUMPIFNOT 14 32
+--     957  LOADN 17 0
+--     958  JUMPIFNOTLT 17 30 [14]
+--     960  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--     962  MOVE 18 14 0
+--     963  MOVE 19 10 0
+--     964  GETIMPORT 20 135 [3232886918]  ; import Enum.EasingDirection.Out
+--     966  CALLFB 17 4 2 [76]
+--     968  MOVE 13 17 0
+--     969  GETUPVAL 17 0 0
+--     970  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--     972  MOVE 19 16 0
+--     973  MOVE 20 13 0
+--     974  DUPTABLE 21 158
+--     975  NAMECALL 17 17 150 [129]  ; "Create"
+--     977  CALLFB 17 5 2 [77]
+--     979  MOVE 12 17 0
+--     980  NAMECALL 17 12 238 [130]  ; "Play"
+--     982  CALLFB 17 2 1 [78]
+--     984  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--     986  MOVE 18 14 0
+--     987  CALLFB 17 2 1 [79]
+--     989  JUMPIFNOT 16 7
+--     990  GETTABLEKS 17 16 36 [113]  ; "Parent"
+--     992  JUMPIFNOT 17 4
+--     993  NAMECALL 17 16 80 [137]  ; "Destroy"
+--     995  CALLFB 17 2 1 [80]
+--     997  MOVE 19 3 0
+--     998  LOADK 20 155  ; "Brightness"
+--     999  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--    1001  CALLFB 17 4 1 [81]
+--    1003  RETURN 0 1 0
+--    1004  JUMPXEQKS 4 130 [2147483807]
+--    1006  GETTABLEN 13 6 0
+--    1007  ORK 12 13 25
+--    1008  GETTABLEKS 14 9 213 [24]  ; "fadein"
+--    1010  ORK 13 14 25
+--    1011  GETTABLEKS 15 9 10 [26]  ; "fadeout"
+--    1013  ORK 14 15 25
+--    1014  GETTABLEKS 15 9 197 [16]  ; "duration"
+--    1016  MOVE 18 3 0
+--    1017  LOADK 19 160  ; "Contrast"
+--    1018  NAMECALL 16 2 236 [117]  ; "ClearEffect"
+--    1020  CALLFB 16 4 1 [82]
+--    1022  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--    1024  LOADK 17 141  ; "ColorCorrectionEffect"
+--    1025  CALLFB 16 2 2 [83]
+--    1027  LOADK 17 161  ; "HDCamContrast"
+--    1028  SETTABLEKS 17 16 186 [111]  ; "Name"
+--    1030  LOADN 17 0
+--    1031  SETTABLEKS 17 16 51 [160]  ; "Contrast"
+--    1033  SETTABLEKS 8 16 36 [113]  ; "Parent"
+--    1035  MOVE 19 3 0
+--    1036  LOADK 20 160  ; "Contrast"
+--    1037  MOVE 21 16 0
+--    1038  NAMECALL 17 2 87 [121]  ; "StoreEffect"
+--    1040  CALLFB 17 5 1 [84]
+--    1042  JUMPIFNOT 13 33
+--    1043  LOADN 17 0
+--    1044  JUMPIFNOTLT 17 31 [13]
+--    1046  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--    1048  MOVE 18 13 0
+--    1049  MOVE 19 10 0
+--    1050  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--    1052  CALLFB 17 4 2 [85]
+--    1054  GETUPVAL 18 0 0
+--    1055  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--    1057  MOVE 20 16 0
+--    1058  MOVE 21 17 0
+--    1059  DUPTABLE 22 162
+--    1060  SETTABLEKS 12 22 51 [160]  ; "Contrast"
+--    1062  NAMECALL 18 18 150 [129]  ; "Create"
+--    1064  CALLFB 18 5 2 [86]
+--    1066  NAMECALL 19 18 238 [130]  ; "Play"
+--    1068  CALLFB 19 2 1 [87]
+--    1070  GETIMPORT 19 133 [2284982272]  ; import task.wait
+--    1072  MOVE 20 13 0
+--    1073  CALLFB 19 2 1 [88]
+--    1075  JUMP 0 2
+--    1076  SETTABLEKS 12 16 51 [160]  ; "Contrast"
+--    1078  JUMPIFNOT 15 437
+--    1079  LOADN 17 0
+--    1080  JUMPIFNOTLT 17 435 [15]
+--    1082  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--    1084  MOVE 18 15 0
+--    1085  CALLFB 17 2 1 [89]
+--    1087  JUMPIFNOT 14 32
+--    1088  LOADN 17 0
+--    1089  JUMPIFNOTLT 17 30 [14]
+--    1091  GETIMPORT 17 123 [2275503232]  ; import TweenInfo.new
+--    1093  MOVE 18 14 0
+--    1094  MOVE 19 10 0
+--    1095  GETIMPORT 20 135 [3232886918]  ; import Enum.EasingDirection.Out
+--    1097  CALLFB 17 4 2 [90]
+--    1099  MOVE 13 17 0
+--    1100  GETUPVAL 17 0 0
+--    1101  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--    1103  MOVE 19 16 0
+--    1104  MOVE 20 13 0
+--    1105  DUPTABLE 21 163
+--    1106  NAMECALL 17 17 150 [129]  ; "Create"
+--    1108  CALLFB 17 5 2 [91]
+--    1110  MOVE 12 17 0
+--    1111  NAMECALL 17 12 238 [130]  ; "Play"
+--    1113  CALLFB 17 2 1 [92]
+--    1115  GETIMPORT 17 133 [2284983057]  ; import task.wait
+--    1117  MOVE 18 14 0
+--    1118  CALLFB 17 2 1 [93]
+--    1120  JUMPIFNOT 16 7
+--    1121  GETTABLEKS 17 16 36 [113]  ; "Parent"
+--    1123  JUMPIFNOT 17 4
+--    1124  NAMECALL 17 16 80 [137]  ; "Destroy"
+--    1126  CALLFB 17 2 1 [94]
+--    1128  MOVE 19 3 0
+--    1129  LOADK 20 160  ; "Contrast"
+--    1130  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--    1132  CALLFB 17 4 1 [95]
+--    1134  RETURN 0 1 0
+--    1135  JUMPXEQKS 4 88 [2147483812]
+--    1137  GETTABLEN 13 6 0
+--    1138  ORK 12 13 139
+--    1139  GETTABLEN 14 6 1
+--    1140  ORK 13 14 139
+--    1141  GETTABLEN 15 6 2
+--    1142  ORK 14 15 139
+--    1143  GETTABLEKS 16 9 197 [16]  ; "duration"
+--    1145  ORK 15 16 165
+--    1146  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--    1148  LOADK 17 166  ; "ScreenGui"
+--    1149  CALLFB 16 2 2 [96]
+--    1151  LOADB 17 1 0
+--    1152  SETTABLEKS 17 16 5 [167]  ; "IgnoreGuiInset"
+--    1154  GETTABLEKS 17 3 153 [168]  ; "PlayerGui"
+--    1156  SETTABLEKS 17 16 36 [113]  ; "Parent"
+--    1158  GETIMPORT 17 108 [2259774464]  ; import Instance.new
+--    1160  LOADK 18 169  ; "Frame"
+--    1161  CALLFB 17 2 2 [97]
+--    1163  GETIMPORT 18 171 [2325834752]  ; import UDim2.new
+--    1165  LOADN 19 1
+--    1166  LOADN 20 0
+--    1167  LOADN 21 1
+--    1168  LOADN 22 0
+--    1169  CALLFB 18 5 2 [98]
+--    1171  SETTABLEKS 18 17 47 [120]  ; "Size"
+--    1173  GETIMPORT 18 147 [2297579520]  ; import Color3.fromRGB
+--    1175  MOVE 19 12 0
+--    1176  MOVE 20 13 0
+--    1177  MOVE 21 14 0
+--    1178  CALLFB 18 4 2 [99]
+--    1180  SETTABLEKS 18 17 159 [172]  ; "BackgroundColor3"
+--    1182  LOADN 18 0
+--    1183  SETTABLEKS 18 17 142 [173]  ; "BorderSizePixel"
+--    1185  LOADN 18 0
+--    1186  SETTABLEKS 18 17 58 [174]  ; "BackgroundTransparency"
+--    1188  SETTABLEKS 16 17 36 [113]  ; "Parent"
+--    1190  GETIMPORT 18 123 [2275503104]  ; import TweenInfo.new
+--    1192  MOVE 19 15 0
+--    1193  GETIMPORT 20 61 [3232802876]  ; import Enum.EasingStyle.Quad
+--    1195  GETIMPORT 21 135 [3232886918]  ; import Enum.EasingDirection.Out
+--    1197  CALLFB 18 4 2 [100]
+--    1199  MOVE 14 18 0
+--    1200  GETUPVAL 18 0 0
+--    1201  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--    1203  MOVE 20 17 0
+--    1204  MOVE 21 14 0
+--    1205  DUPTABLE 22 175
+--    1206  NAMECALL 18 18 150 [129]  ; "Create"
+--    1208  CALLFB 18 5 2 [101]
+--    1210  MOVE 15 18 0
+--    1211  NAMECALL 18 15 238 [130]  ; "Play"
+--    1213  CALLFB 18 2 1 [102]
+--    1215  GETTABLEKS 18 15 24 [176]  ; "Completed"
+--    1217  NEWCLOSURE 20 4
+--    1218  CAPTURE 0 16 0
+--    1219  NAMECALL 18 18 199 [87]  ; "Connect"
+--    1221  CALLFB 18 3 1 [103]
+--    1223  RETURN 0 1 0
+--    1224  JUMPXEQKS 4 130 [2147483825]
+--    1226  GETTABLEN 13 6 0
+--    1227  ORK 12 13 115
+--    1228  GETTABLEKS 14 9 213 [24]  ; "fadein"
+--    1230  ORK 13 14 25
+--    1231  GETTABLEKS 15 9 10 [26]  ; "fadeout"
+--    1233  ORK 14 15 25
+--    1234  GETTABLEKS 15 9 197 [16]  ; "duration"
+--    1236  MOVE 18 3 0
+--    1237  LOADK 19 178  ; "Pixelate"
+--    1238  NAMECALL 16 2 236 [117]  ; "ClearEffect"
+--    1240  CALLFB 16 4 1 [104]
+--    1242  GETIMPORT 16 108 [2259774464]  ; import Instance.new
+--    1244  LOADK 17 118  ; "BlurEffect"
+--    1245  CALLFB 16 2 2 [105]
+--    1247  LOADK 17 179  ; "HDCamPixelate"
+--    1248  SETTABLEKS 17 16 186 [111]  ; "Name"
+--    1250  LOADN 17 0
+--    1251  SETTABLEKS 17 16 47 [120]  ; "Size"
+--    1253  SETTABLEKS 8 16 36 [113]  ; "Parent"
+--    1255  MOVE 19 3 0
+--    1256  LOADK 20 178  ; "Pixelate"
+--    1257  MOVE 21 16 0
+--    1258  NAMECALL 17 2 87 [121]  ; "StoreEffect"
+--    1260  CALLFB 17 5 1 [106]
+--    1262  JUMPIFNOT 13 33
+--    1263  LOADN 17 0
+--    1264  JUMPIFNOTLT 17 31 [13]
+--    1266  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--    1268  MOVE 18 13 0
+--    1269  MOVE 19 10 0
+--    1270  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--    1272  CALLFB 17 4 2 [107]
+--    1274  GETUPVAL 18 0 0
+--    1275  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--    1277  MOVE 20 16 0
+--    1278  MOVE 21 17 0
+--    1279  DUPTABLE 22 128
+--    1280  SETTABLEKS 12 22 47 [120]  ; "Size"
+--    1282  NAMECALL 18 18 150 [129]  ; "Create"
+--    1284  CALLFB 18 5 2 [108]
+--    1286  NAMECALL 19 18 238 [130]  ; "Play"
+--    1288  CALLFB 19 2 1 [109]
+--    1290  GETIMPORT 19 133 [2284982272]  ; import task.wait
+--    1292  MOVE 20 13 0
+--    1293  CALLFB 19 2 1 [110]
+--    1295  JUMP 0 2
+--    1296  SETTABLEKS 12 16 47 [120]  ; "Size"
+--    1298  JUMPIFNOT 15 217
+--    1299  LOADN 17 0
+--    1300  JUMPIFNOTLT 17 215 [15]
+--    1302  GETIMPORT 17 133 [2284983057]  ; import task.wait
+--    1304  MOVE 18 15 0
+--    1305  CALLFB 17 2 1 [111]
+--    1307  JUMPIFNOT 14 32
+--    1308  LOADN 17 0
+--    1309  JUMPIFNOTLT 17 30 [14]
+--    1311  GETIMPORT 17 123 [2275503104]  ; import TweenInfo.new
+--    1313  MOVE 18 14 0
+--    1314  MOVE 19 10 0
+--    1315  GETIMPORT 20 135 [3232886918]  ; import Enum.EasingDirection.Out
+--    1317  CALLFB 17 4 2 [112]
+--    1319  MOVE 13 17 0
+--    1320  GETUPVAL 17 0 0
+--    1321  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--    1323  MOVE 19 16 0
+--    1324  MOVE 20 13 0
+--    1325  DUPTABLE 21 136
+--    1326  NAMECALL 17 17 150 [129]  ; "Create"
+--    1328  CALLFB 17 5 2 [113]
+--    1330  MOVE 12 17 0
+--    1331  NAMECALL 17 12 238 [130]  ; "Play"
+--    1333  CALLFB 17 2 1 [114]
+--    1335  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--    1337  MOVE 18 14 0
+--    1338  CALLFB 17 2 1 [115]
+--    1340  JUMPIFNOT 16 7
+--    1341  GETTABLEKS 17 16 36 [113]  ; "Parent"
+--    1343  JUMPIFNOT 17 4
+--    1344  NAMECALL 17 16 80 [137]  ; "Destroy"
+--    1346  CALLFB 17 2 1 [116]
+--    1348  MOVE 19 3 0
+--    1349  LOADK 20 178  ; "Pixelate"
+--    1350  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--    1352  CALLFB 17 4 1 [117]
+--    1354  RETURN 0 1 0
+--    1355  JUMPXEQKS 4 160 [2147483828]
+--    1357  GETTABLEKS 13 9 213 [24]  ; "fadein"
+--    1359  ORK 12 13 25
+--    1360  GETTABLEKS 14 9 10 [26]  ; "fadeout"
+--    1362  ORK 13 14 25
+--    1363  GETTABLEKS 14 9 197 [16]  ; "duration"
+--    1365  MOVE 17 3 0
+--    1366  LOADK 18 181  ; "Invert"
+--    1367  NAMECALL 15 2 236 [117]  ; "ClearEffect"
+--    1369  CALLFB 15 4 1 [118]
+--    1371  GETIMPORT 15 108 [2259774464]  ; import Instance.new
+--    1373  LOADK 16 141  ; "ColorCorrectionEffect"
+--    1374  CALLFB 15 2 2 [119]
+--    1376  LOADK 16 182  ; "HDCamInvert"
+--    1377  SETTABLEKS 16 15 186 [111]  ; "Name"
+--    1379  GETIMPORT 16 144 [2297523328]  ; import Color3.new
+--    1381  LOADN 17 1
+--    1382  LOADN 18 1
+--    1383  LOADN 19 1
+--    1384  CALLFB 16 4 2 [120]
+--    1386  SETTABLEKS 16 15 44 [145]  ; "TintColor"
+--    1388  LOADN 16 0
+--    1389  SETTABLEKS 16 15 138 [150]  ; "Saturation"
+--    1391  SETTABLEKS 8 15 36 [113]  ; "Parent"
+--    1393  MOVE 18 3 0
+--    1394  LOADK 19 181  ; "Invert"
+--    1395  MOVE 20 15 0
+--    1396  NAMECALL 16 2 87 [121]  ; "StoreEffect"
+--    1398  CALLFB 16 5 1 [121]
+--    1400  GETIMPORT 16 147 [2297579520]  ; import Color3.fromRGB
+--    1402  LOADN 17 0
+--    1403  LOADN 18 0
+--    1404  LOADN 19 0
+--    1405  CALLFB 16 4 2 [122]
+--    1407  JUMPIFNOT 12 33
+--    1408  LOADN 17 0
+--    1409  JUMPIFNOTLT 17 31 [12]
+--    1411  GETIMPORT 17 123 [2275503232]  ; import TweenInfo.new
+--    1413  MOVE 18 12 0
+--    1414  MOVE 19 10 0
+--    1415  GETIMPORT 20 126 [3232886909]  ; import Enum.EasingDirection.In
+--    1417  CALLFB 17 4 2 [123]
+--    1419  GETUPVAL 18 0 0
+--    1420  GETTABLEKS 18 18 27 [127]  ; "tweenService"
+--    1422  MOVE 20 15 0
+--    1423  MOVE 21 17 0
+--    1424  DUPTABLE 22 184
+--    1425  SETTABLEKS 16 22 44 [145]  ; "TintColor"
+--    1427  NAMECALL 18 18 150 [129]  ; "Create"
+--    1429  CALLFB 18 5 2 [124]
+--    1431  NAMECALL 19 18 238 [130]  ; "Play"
+--    1433  CALLFB 19 2 1 [125]
+--    1435  GETIMPORT 19 133 [2284983057]  ; import task.wait
+--    1437  MOVE 20 12 0
+--    1438  CALLFB 19 2 1 [126]
+--    1440  JUMP 0 5
+--    1441  SETTABLEKS 16 15 44 [145]  ; "TintColor"
+--    1443  LOADN 17 -1
+--    1444  SETTABLEKS 17 15 138 [150]  ; "Saturation"
+--    1446  LOADB 17 1 0
+--    1447  SETTABLEKS 17 15 179 [185]  ; "Negative"
+--    1449  JUMPIFNOT 14 66
+--    1450  LOADN 17 0
+--    1451  JUMPIFNOTLT 17 64 [14]
+--    1453  GETIMPORT 17 133 [2284983057]  ; import task.wait
+--    1455  MOVE 18 14 0
+--    1456  CALLFB 17 2 1 [127]
+--    1458  LOADB 17 0 0
+--    1459  SETTABLEKS 17 15 179 [185]  ; "Negative"
+--    1461  JUMPIFNOT 13 40
+--    1462  LOADN 17 0
+--    1463  JUMPIFNOTLT 17 38 [13]
+--    1465  GETIMPORT 16 123 [2275503104]  ; import TweenInfo.new
+--    1467  MOVE 17 13 0
+--    1468  MOVE 18 10 0
+--    1469  GETIMPORT 19 135 [3232886918]  ; import Enum.EasingDirection.Out
+--    1471  CALLFB 16 4 2 [128]
+--    1473  GETUPVAL 17 0 0
+--    1474  GETTABLEKS 17 17 27 [127]  ; "tweenService"
+--    1476  MOVE 19 15 0
+--    1477  MOVE 20 16 0
+--    1478  DUPTABLE 21 186
+--    1479  GETIMPORT 22 144 [2297523328]  ; import Color3.new
+--    1481  LOADN 23 1
+--    1482  LOADN 24 1
+--    1483  LOADN 25 1
+--    1484  CALLFB 22 4 2 [129]
+--    1486  SETTABLEKS 22 21 44 [145]  ; "TintColor"
+--    1488  NAMECALL 17 17 150 [129]  ; "Create"
+--    1490  CALLFB 17 5 2 [130]
+--    1492  MOVE 12 17 0
+--    1493  NAMECALL 17 12 238 [130]  ; "Play"
+--    1495  CALLFB 17 2 1 [131]
+--    1497  GETIMPORT 17 133 [2284982272]  ; import task.wait
+--    1499  MOVE 18 13 0
+--    1500  CALLFB 17 2 1 [132]
+--    1502  JUMPIFNOT 15 7
+--    1503  GETTABLEKS 17 15 36 [113]  ; "Parent"
+--    1505  JUMPIFNOT 17 4
+--    1506  NAMECALL 17 15 80 [137]  ; "Destroy"
+--    1508  CALLFB 17 2 1 [133]
+--    1510  MOVE 19 3 0
+--    1511  LOADK 20 181  ; "Invert"
+--    1512  NAMECALL 17 2 236 [117]  ; "ClearEffect"
+--    1514  CALLFB 17 4 1 [134]
+--    1516  RETURN 0 1 130
+
+-- function p49 StoreEffect (params 4, upvalues 0, stack 6, line 1290)
+--   K0 = "ActiveEffects"
+--       0  GETTABLEKS 5 0 129 [0]  ; "ActiveEffects"
+--       2  GETTABLE 4 5 1
+--       3  JUMPIF 4 5
+--       4  GETTABLEKS 4 0 129 [0]  ; "ActiveEffects"
+--       6  NEWTABLE 5 0 0 [0]
+--       8  SETTABLE 5 4 1
+--       9  GETTABLEKS 5 0 129 [0]  ; "ActiveEffects"
+--      11  GETTABLE 4 5 1
+--      12  SETTABLE 3 4 2
+--      13  RETURN 0 1 22
+
+-- function p50 ClearEffect (params 3, upvalues 0, stack 6, line 1297)
+--   K0 = "ActiveEffects"
+--   K1 = "Destroy"
+--       0  GETTABLEKS 4 0 129 [0]  ; "ActiveEffects"
+--       2  GETTABLE 3 4 1
+--       3  JUMPIFNOT 3 18
+--       4  GETTABLEKS 5 0 129 [0]  ; "ActiveEffects"
+--       6  GETTABLE 4 5 1
+--       7  GETTABLE 3 4 2
+--       8  JUMPIFNOT 3 13
+--       9  GETTABLEKS 5 0 129 [0]  ; "ActiveEffects"
+--      11  GETTABLE 4 5 1
+--      12  GETTABLE 3 4 2
+--      13  NAMECALL 3 3 80 [1]  ; "Destroy"
+--      15  CALLFB 3 2 1 [0]
+--      17  GETTABLEKS 4 0 129 [0]  ; "ActiveEffects"
+--      19  GETTABLE 3 4 1
+--      20  LOADNIL 4 0 0
+--      21  SETTABLE 4 3 2
+--      22  RETURN 0 1 202
+
+-- function p51 ClearEffects (params 2, upvalues 0, stack 9, line 1304)
+--   K0 = "ActiveEffects"
+--   K1 = "pairs"
+--   K2 = import pairs
+--   K3 = "Parent"
+--   K4 = "Destroy"
+--       0  GETTABLEKS 3 0 129 [0]  ; "ActiveEffects"
+--       2  GETTABLE 2 3 1
+--       3  JUMPIFNOT 2 23
+--       4  GETIMPORT 2 2 [1074790400]  ; import pairs
+--       6  GETTABLEKS 5 0 129 [0]  ; "ActiveEffects"
+--       8  GETTABLE 3 5 1
+--       9  CALLFB 2 2 4 [0]
+--      11  FORGPREP_NEXT 2 8
+--      12  JUMPIFNOT 6 7
+--      13  GETTABLEKS 7 6 36 [3]  ; "Parent"
+--      15  JUMPIFNOT 7 4
+--      16  NAMECALL 7 6 80 [4]  ; "Destroy"
+--      18  CALLFB 7 2 1 [1]
+--      20  FORGLOOP 2 -9 [2]
+--      22  GETTABLEKS 2 0 129 [0]  ; "ActiveEffects"
+--      24  NEWTABLE 3 0 0 [0]
+--      26  SETTABLE 3 2 1
+--      27  RETURN 0 1 46
+
+-- function p52 Function (params 3, upvalues 1, stack 6, line 1323)
+--   K0 = "player"
+--   K1 = "screengui"
+--   K2 = "createbutton"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  GETTABLEKS 4 2 152 [1]  ; "screengui"
+--       9  JUMPIF 4 4
+--      10  NAMECALL 4 2 42 [2]  ; "createbutton"
+--      12  CALLFB 4 2 1 [0]
+--      14  RETURN 0 1 42
+
+-- function p53 UnFunction (params 3, upvalues 1, stack 6, line 1332)
+--   K0 = "player"
+--   K1 = "toggleoff"
+--   K2 = "removebutton"
+--       0  GETTABLEN 3 1 0
+--       1  GETUPVAL 4 0 0
+--       2  GETTABLEKS 4 4 25 [0]  ; "player"
+--       4  JUMPIFEQ 3 2 [4]
+--       6  RETURN 0 1 0
+--       7  NAMECALL 4 2 186 [1]  ; "toggleoff"
+--       9  CALLFB 4 2 1 [0]
+--      11  NAMECALL 4 2 82 [2]  ; "removebutton"
+--      13  CALLFB 4 2 1 [1]
+--      15  RETURN 0 1 62
+
+-- function p54 (params 0, upvalues 1, stack 2, line 1362)
+--   K0 = "active"
+--   K1 = "toggleon"
+--   K2 = "toggleoff"
+--       0  GETUPVAL 0 0 0
+--       1  GETTABLEKS 0 0 227 [0]  ; "active"
+--       3  JUMPIF 0 6
+--       4  GETUPVAL 0 0 0
+--       5  NAMECALL 0 0 253 [1]  ; "toggleon"
+--       7  CALLFB 0 2 1 [0]
+--       9  RETURN 0 1 0
+--      10  GETUPVAL 0 0 0
+--      11  NAMECALL 0 0 186 [2]  ; "toggleoff"
+--      13  CALLFB 0 2 1 [1]
+--      15  RETURN 0 1 62
+
+-- function p55 createbutton (params 1, upvalues 1, stack 8, line 1340)
+--   closures: p54
+--   K0 = "screengui"
+--   K1 = "game"
+--   K2 = import game
+--   K3 = "UserInputService"
+--   K4 = "GetService"
+--   K5 = "Instance"
+--   K6 = "new"
+--   K7 = import Instance.new
+--   K8 = "ScreenGui"
+--   K9 = "MobileShiftlock"
+--   K10 = "Name"
+--   K11 = "ResetOnSpawn"
+--   K12 = "Enum"
+--   K13 = "ZIndexBehavior"
+--   K14 = "Sibling"
+--   K15 = import Enum.ZIndexBehavior.Sibling
+--   K16 = "ImageButton"
+--   K17 = "button"
+--   K18 = "UDim2"
+--   K19 = import UDim2.new
+--   K20 = "Size"
+--   K21 = 0.85
+--   K22 = 0.75
+--   K23 = "Position"
+--   K24 = "Vector2"
+--   K25 = import Vector2.new
+--   K26 = 0.5
+--   K27 = "AnchorPoint"
+--   K28 = "BackgroundTransparency"
+--   K29 = "rbxasset://textures/ui/mouseLock_off@2x.png"
+--   K30 = "Image"
+--   K31 = "Color3"
+--   K32 = import Color3.new
+--   K33 = "ImageColor3"
+--   K34 = "TouchEnabled"
+--   K35 = "Visible"
+--   K36 = "Parent"
+--   K37 = "gui"
+--   K38 = "MouseButton1Click"
+--   K39 = "Connect"
+--       0  GETTABLEKS 1 0 152 [0]  ; "screengui"
+--       2  JUMPIFNOT 1 1
+--       3  RETURN 0 1 0
+--       4  GETIMPORT 1 2 [1074790400]  ; import game
+--       6  LOADK 3 3  ; "UserInputService"
+--       7  NAMECALL 1 1 22 [4]  ; "GetService"
+--       9  CALLFB 1 3 2 [0]
+--      11  GETIMPORT 2 7 [2152732672]  ; import Instance.new
+--      13  LOADK 3 8  ; "ScreenGui"
+--      14  CALLFB 2 2 2 [1]
+--      16  SETTABLEKS 2 0 152 [0]  ; "screengui"
+--      18  GETTABLEKS 2 0 152 [0]  ; "screengui"
+--      20  LOADK 3 9  ; "MobileShiftlock"
+--      21  SETTABLEKS 3 2 186 [10]  ; "Name"
+--      23  GETTABLEKS 2 0 152 [0]  ; "screengui"
+--      25  LOADB 3 0 0
+--      26  SETTABLEKS 3 2 164 [11]  ; "ResetOnSpawn"
+--      28  GETTABLEKS 2 0 152 [0]  ; "screengui"
+--      30  GETIMPORT 3 15 [3233821710]  ; import Enum.ZIndexBehavior.Sibling
+--      32  SETTABLEKS 3 2 123 [13]  ; "ZIndexBehavior"
+--      34  GETIMPORT 2 7 [2152732672]  ; import Instance.new
+--      36  LOADK 3 16  ; "ImageButton"
+--      37  CALLFB 2 2 2 [2]
+--      39  SETTABLEKS 2 0 140 [17]  ; "button"
+--      41  GETTABLEKS 2 0 140 [17]  ; "button"
+--      43  GETIMPORT 3 19 [2166364160]  ; import UDim2.new
+--      45  LOADN 4 0
+--      46  LOADN 5 50
+--      47  LOADN 6 0
+--      48  LOADN 7 50
+--      49  CALLFB 3 5 2 [3]
+--      51  SETTABLEKS 3 2 47 [20]  ; "Size"
+--      53  GETTABLEKS 2 0 140 [17]  ; "button"
+--      55  GETIMPORT 3 19 [2166364160]  ; import UDim2.new
+--      57  LOADK 4 21  ; 0.85
+--      58  LOADN 5 0
+--      59  LOADK 6 22  ; 0.75
+--      60  LOADN 7 0
+--      61  CALLFB 3 5 2 [4]
+--      63  SETTABLEKS 3 2 59 [23]  ; "Position"
+--      65  GETTABLEKS 2 0 140 [17]  ; "button"
+--      67  GETIMPORT 3 25 [2172655616]  ; import Vector2.new
+--      69  LOADK 4 26  ; 0.5
+--      70  LOADK 5 26  ; 0.5
+--      71  CALLFB 3 3 2 [5]
+--      73  SETTABLEKS 3 2 232 [27]  ; "AnchorPoint"
+--      75  GETTABLEKS 2 0 140 [17]  ; "button"
+--      77  LOADN 3 1
+--      78  SETTABLEKS 3 2 58 [28]  ; "BackgroundTransparency"
+--      80  GETTABLEKS 2 0 140 [17]  ; "button"
+--      82  LOADK 3 29  ; "rbxasset://textures/ui/mouseLock_off@2x.png"
+--      83  SETTABLEKS 3 2 169 [30]  ; "Image"
+--      85  GETTABLEKS 2 0 140 [17]  ; "button"
+--      87  GETIMPORT 3 32 [2179995648]  ; import Color3.new
+--      89  LOADN 4 1
+--      90  LOADN 5 1
+--      91  LOADN 6 1
+--      92  CALLFB 3 4 2 [6]
+--      94  SETTABLEKS 3 2 0 [33]  ; "ImageColor3"
+--      96  GETTABLEKS 2 0 140 [17]  ; "button"
+--      98  GETTABLEKS 3 1 127 [34]  ; "TouchEnabled"
+--     100  SETTABLEKS 3 2 128 [35]  ; "Visible"
+--     102  GETTABLEKS 2 0 140 [17]  ; "button"
+--     104  GETTABLEKS 3 0 152 [0]  ; "screengui"
+--     106  SETTABLEKS 3 2 36 [36]  ; "Parent"
+--     108  GETTABLEKS 2 0 152 [0]  ; "screengui"
+--     110  GETUPVAL 3 0 0
+--     111  GETTABLEKS 3 3 127 [37]  ; "gui"
+--     113  SETTABLEKS 3 2 36 [36]  ; "Parent"
+--     115  GETTABLEKS 2 0 140 [17]  ; "button"
+--     117  GETTABLEKS 2 2 218 [38]  ; "MouseButton1Click"
+--     119  NEWCLOSURE 4 0
+--     120  CAPTURE 0 0 0
+--     121  NAMECALL 2 2 199 [39]  ; "Connect"
+--     123  CALLFB 2 3 1 [7]
+--     125  RETURN 0 1 214
+
+-- function p56 (params 0, upvalues 2, stack 10, line 1382)
+--   K0 = "Character"
+--   K1 = "Humanoid"
+--   K2 = "FindFirstChildOfClass"
+--   K3 = "HumanoidRootPart"
+--   K4 = "FindFirstChild"
+--   K5 = "AutoRotate"
+--   K6 = "CFrame"
+--   K7 = "LookVector"
+--   K8 = "new"
+--   K9 = import CFrame.new
+--   K10 = "Position"
+--   K11 = 900000
+--   K12 = "X"
+--   K13 = "Y"
+--   K14 = "Z"
+--   K15 = "Vector3"
+--   K16 = import Vector3.new
+--       0  GETUPVAL 0 0 0
+--       1  GETTABLEKS 0 0 105 [0]  ; "Character"
+--       3  JUMPIF 0 1
+--       4  RETURN 0 1 0
+--       5  LOADK 3 1  ; "Humanoid"
+--       6  NAMECALL 1 0 184 [2]  ; "FindFirstChildOfClass"
+--       8  CALLFB 1 3 2 [0]
+--      10  LOADK 4 3  ; "HumanoidRootPart"
+--      11  NAMECALL 2 0 3 [4]  ; "FindFirstChild"
+--      13  CALLFB 2 3 2 [1]
+--      15  JUMPIFNOT 1 31
+--      16  JUMPIFNOT 2 30
+--      17  LOADB 3 0 0
+--      18  SETTABLEKS 3 1 2 [5]  ; "AutoRotate"
+--      20  GETUPVAL 0 1 0
+--      21  GETTABLEKS 0 0 133 [6]  ; "CFrame"
+--      23  GETTABLEKS 0 0 104 [7]  ; "LookVector"
+--      25  GETIMPORT 3 9 [2153783296]  ; import CFrame.new
+--      27  GETTABLEKS 4 2 59 [10]  ; "Position"
+--      29  GETTABLEKS 7 0 121 [12]  ; "X"
+--      31  MULK 6 7 11
+--      32  GETTABLEKS 7 2 59 [10]  ; "Position"
+--      34  GETTABLEKS 7 7 120 [13]  ; "Y"
+--      36  GETTABLEKS 9 0 123 [14]  ; "Z"
+--      38  MULK 8 9 11
+--      39  FASTCALL 54 0 2
+--      40  GETIMPORT 5 16 [2163220480]  ; import Vector3.new
+--      42  CALL 5 4 2
+--      43  CALLFB 3 3 2 [2]
+--      45  SETTABLEKS 3 2 133 [6]  ; "CFrame"
+--      47  RETURN 0 1 190
+
+-- function p57 toggleon (params 1, upvalues 1, stack 7, line 1371)
+--   closures: p56
+--   K0 = "active"
+--   K1 = "player"
+--   K2 = "workspace"
+--   K3 = import workspace
+--   K4 = "CurrentCamera"
+--   K5 = "game"
+--   K6 = import game
+--   K7 = "RunService"
+--   K8 = "GetService"
+--   K9 = "button"
+--   K10 = "rbxasset://textures/ui/mouseLock_on@2x.png"
+--   K11 = "Image"
+--   K12 = "RenderStepped"
+--   K13 = "Connect"
+--   K14 = "connection"
+--       0  GETTABLEKS 1 0 227 [0]  ; "active"
+--       2  JUMPIFNOT 1 1
+--       3  RETURN 0 1 0
+--       4  GETUPVAL 1 0 0
+--       5  GETTABLEKS 1 1 25 [1]  ; "player"
+--       7  GETIMPORT 2 3 [1075838976]  ; import workspace
+--       9  GETTABLEKS 2 2 72 [4]  ; "CurrentCamera"
+--      11  GETIMPORT 3 6 [1078985383]  ; import game
+--      13  LOADK 5 7  ; "RunService"
+--      14  NAMECALL 3 3 22 [8]  ; "GetService"
+--      16  CALLFB 3 3 2 [0]
+--      18  GETTABLEKS 4 0 140 [9]  ; "button"
+--      20  JUMPIFNOT 4 5
+--      21  GETTABLEKS 4 0 140 [9]  ; "button"
+--      23  LOADK 5 10  ; "rbxasset://textures/ui/mouseLock_on@2x.png"
+--      24  SETTABLEKS 5 4 169 [11]  ; "Image"
+--      26  GETTABLEKS 4 3 207 [12]  ; "RenderStepped"
+--      28  NEWCLOSURE 6 0
+--      29  CAPTURE 0 1 0
+--      30  CAPTURE 0 2 0
+--      31  NAMECALL 4 4 199 [13]  ; "Connect"
+--      33  CALLFB 4 3 2 [1]
+--      35  SETTABLEKS 4 0 224 [14]  ; "connection"
+--      37  LOADB 4 1 0
+--      38  SETTABLEKS 4 0 227 [0]  ; "active"
+--      40  RETURN 0 1 50
+
+-- function p58 toggleoff (params 1, upvalues 1, stack 6, line 1399)
+--   K0 = "active"
+--   K1 = "player"
+--   K2 = "button"
+--   K3 = "rbxasset://textures/ui/mouseLock_off@2x.png"
+--   K4 = "Image"
+--   K5 = "connection"
+--   K6 = "Disconnect"
+--   K7 = "Character"
+--   K8 = "Humanoid"
+--   K9 = "FindFirstChildOfClass"
+--   K10 = "AutoRotate"
+--       0  GETTABLEKS 1 0 227 [0]  ; "active"
+--       2  JUMPIF 1 1
+--       3  RETURN 0 1 0
+--       4  GETUPVAL 1 0 0
+--       5  GETTABLEKS 1 1 25 [1]  ; "player"
+--       7  GETTABLEKS 2 0 140 [2]  ; "button"
+--       9  JUMPIFNOT 2 5
+--      10  GETTABLEKS 2 0 140 [2]  ; "button"
+--      12  LOADK 3 3  ; "rbxasset://textures/ui/mouseLock_off@2x.png"
+--      13  SETTABLEKS 3 2 169 [4]  ; "Image"
+--      15  GETTABLEKS 2 0 224 [5]  ; "connection"
+--      17  JUMPIFNOT 2 9
+--      18  GETTABLEKS 2 0 224 [5]  ; "connection"
+--      20  NAMECALL 2 2 26 [6]  ; "Disconnect"
+--      22  CALLFB 2 2 1 [0]
+--      24  LOADNIL 2 0 0
+--      25  SETTABLEKS 2 0 224 [5]  ; "connection"
+--      27  GETTABLEKS 2 1 105 [7]  ; "Character"
+--      29  JUMPIFNOT 2 10
+--      30  LOADK 5 8  ; "Humanoid"
+--      31  NAMECALL 3 2 184 [9]  ; "FindFirstChildOfClass"
+--      33  CALLFB 3 3 2 [1]
+--      35  MOVE 1 3 0
+--      36  JUMPIFNOT 1 3
+--      37  LOADB 3 1 0
+--      38  SETTABLEKS 3 1 2 [10]  ; "AutoRotate"
+--      40  LOADB 3 0 0
+--      41  SETTABLEKS 3 0 227 [0]  ; "active"
+--      43  RETURN 0 1 110
+
+-- function p59 removebutton (params 1, upvalues 0, stack 3, line 1424)
+--   K0 = "screengui"
+--   K1 = "Destroy"
+--   K2 = "button"
+--       0  GETTABLEKS 1 0 152 [0]  ; "screengui"
+--       2  JUMPIFNOT 1 12
+--       3  GETTABLEKS 1 0 152 [0]  ; "screengui"
+--       5  NAMECALL 1 1 80 [1]  ; "Destroy"
+--       7  CALLFB 1 2 1 [0]
+--       9  LOADNIL 1 0 0
+--      10  SETTABLEKS 1 0 152 [0]  ; "screengui"
+--      12  LOADNIL 1 0 0
+--      13  SETTABLEKS 1 0 140 [2]  ; "button"
+--      15  RETURN 0 1 62
+
+-- function p60 (params 0, ..., upvalues 0, stack 10, line 1)
+--   closures: p1, p2, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p30, p32, p34, p36, p37, p38, p39, p40, p41, p42, p48, p49, p50, p51, p52, p53, p55, p57, p58, p59
+--   K0 = "_G"
+--   K1 = import _G
+--   K2 = "HDAdminMain"
+--   K3 = "settings"
+--   K4 = "TweenInfo"
+--   K5 = "new"
+--   K6 = import TweenInfo.new
+--   K7 = 0.7
+--   K8 = "activeragdolls"
+--   K9 = "Function"
+--   K10 = "UnFunction"
+--   K11 = "enableragdoll"
+--   K12 = "disableragdoll"
+--   K13 = table shape (5 keys)
+--   K14 = closure p1
+--   K15 = closure p2
+--   K16 = closure p5
+--   K17 = closure p6
+--   K18 = "ragdoll"
+--   K19 = table shape (2 keys)
+--   K20 = closure p7
+--   K21 = closure p8
+--   K22 = "musicFor"
+--   K23 = table shape (1 keys)
+--   K24 = closure p9
+--   K25 = "setLightingFor"
+--   K26 = closure p10
+--   K27 = "ping"
+--   K28 = closure p11
+--   K29 = closure p12
+--   K30 = "gravity"
+--   K31 = closure p13
+--   K32 = closure p14
+--   K33 = "blur"
+--   K34 = closure p15
+--   K35 = closure p16
+--   K36 = "esp"
+--   K37 = closure p17
+--   K38 = "cmdbar"
+--   K39 = closure p18
+--   K40 = "cmdbar2"
+--   K41 = "DisplayLaser"
+--   K42 = "Activate"
+--   K43 = "ReplicationEffect"
+--   K44 = table shape (3 keys)
+--   K45 = closure p19
+--   K46 = closure p20
+--   K47 = closure p21
+--   K48 = "laserEyes"
+--   K49 = table shape (1 keys)
+--   K50 = closure p22
+--   K51 = "fly"
+--   K52 = closure p23
+--   K53 = "fly2"
+--   K54 = closure p24
+--   K55 = "noclip"
+--   K56 = closure p25
+--   K57 = "noclip2"
+--   K58 = closure p26
+--   K59 = "clip"
+--   K60 = closure p27
+--   K61 = closure p28
+--   K62 = "firstPerson"
+--   K63 = closure p30
+--   K64 = "disableReset"
+--   K65 = closure p32
+--   K66 = "enableReset"
+--   K67 = closure p34
+--   K68 = "disableInventory"
+--   K69 = closure p36
+--   K70 = "enableInventory"
+--   K71 = "ExpandTime"
+--   K72 = 4
+--   K73 = "ExpandAmount"
+--   K74 = 3
+--   K75 = "EndBoing"
+--   K76 = table template (5 keys)
+--   K77 = closure p37
+--   K78 = closure p38
+--   K79 = "boing"
+--   K80 = closure p39
+--   K81 = closure p40
+--   K82 = "fov"
+--   K83 = closure p41
+--   K84 = closure p42
+--   K85 = "maxZoom"
+--   K86 = "ActiveEffects"
+--   K87 = "StoreEffect"
+--   K88 = "ClearEffect"
+--   K89 = "ClearEffects"
+--   K90 = table shape (5 keys)
+--   K91 = closure p48
+--   K92 = closure p49
+--   K93 = closure p50
+--   K94 = closure p51
+--   K95 = "advancedCamera"
+--   K96 = "active"
+--   K97 = false
+--   K98 = "connection"
+--   K99 = nil
+--   K100 = "button"
+--   K101 = "screengui"
+--   K102 = "createbutton"
+--   K103 = "toggleon"
+--   K104 = "toggleoff"
+--   K105 = "removebutton"
+--   K106 = table template (10 keys)
+--   K107 = closure p52
+--   K108 = closure p53
+--   K109 = closure p55
+--   K110 = closure p57
+--   K111 = closure p58
+--   K112 = closure p59
+--   K113 = "mobileShiftlock"
+--   K114 = "pairs"
+--   K115 = import pairs
+--   K116 = "Name"
+--       0  PREPVARARGS 0 53 48
+--       1  GETIMPORT 0 1 [1073741824]  ; import _G
+--       3  GETTABLEKS 0 0 240 [2]  ; "HDAdminMain"
+--       5  GETTABLEKS 1 0 234 [3]  ; "settings"
+--       7  NEWTABLE 1 0 0 [0]
+--       9  NEWTABLE 1 0 0 [0]
+--      11  NEWTABLE 2 0 0 [0]
+--      13  GETIMPORT 3 6 [2151683072]  ; import TweenInfo.new
+--      15  LOADK 4 7  ; 0.7
+--      16  CALL 3 2 2
+--      17  NEWTABLE 4 6 0 [0]
+--      19  DUPTABLE 5 13
+--      20  NEWTABLE 6 0 0 [0]
+--      22  SETTABLEKS 6 5 14 [8]  ; "activeragdolls"
+--      24  DUPCLOSURE 6 14
+--      25  CAPTURE 0 0 0
+--      26  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      28  DUPCLOSURE 6 15
+--      29  CAPTURE 0 0 60
+--      30  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--      32  DUPCLOSURE 6 16
+--      33  SETTABLEKS 6 5 18 [11]  ; "enableragdoll"
+--      35  DUPCLOSURE 6 17
+--      36  SETTABLEKS 6 5 206 [12]  ; "disableragdoll"
+--      38  SETTABLEKS 5 4 161 [18]  ; "ragdoll"
+--      40  DUPTABLE 5 19
+--      41  DUPCLOSURE 6 20
+--      42  CAPTURE 0 0 0
+--      43  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      45  DUPCLOSURE 6 21
+--      46  CAPTURE 0 0 0
+--      47  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--      49  SETTABLEKS 5 4 143 [22]  ; "musicFor"
+--      51  DUPTABLE 5 23
+--      52  DUPCLOSURE 6 24
+--      53  CAPTURE 0 0 0
+--      54  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      56  SETTABLEKS 5 4 182 [25]  ; "setLightingFor"
+--      58  DUPTABLE 5 23
+--      59  DUPCLOSURE 6 26
+--      60  CAPTURE 0 0 0
+--      61  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      63  SETTABLEKS 5 4 144 [27]  ; "ping"
+--      65  DUPTABLE 5 19
+--      66  DUPCLOSURE 6 28
+--      67  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      69  DUPCLOSURE 6 29
+--      70  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--      72  SETTABLEKS 5 4 69 [30]  ; "gravity"
+--      74  DUPTABLE 5 19
+--      75  DUPCLOSURE 6 31
+--      76  CAPTURE 0 0 0
+--      77  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      79  DUPCLOSURE 6 32
+--      80  CAPTURE 0 0 0
+--      81  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--      83  SETTABLEKS 5 4 194 [33]  ; "blur"
+--      85  DUPTABLE 5 19
+--      86  DUPCLOSURE 6 34
+--      87  CAPTURE 0 0 0
+--      88  SETTABLEKS 6 5 136 [9]  ; "Function"
+--      90  DUPCLOSURE 6 35
+--      91  CAPTURE 0 0 0
+--      92  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--      94  SETTABLEKS 5 4 14 [36]  ; "esp"
+--      96  DUPTABLE 5 23
+--      97  DUPCLOSURE 6 37
+--      98  CAPTURE 0 0 129
+--      99  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     101  SETTABLEKS 5 4 139 [38]  ; "cmdbar"
+--     103  DUPTABLE 5 23
+--     104  DUPCLOSURE 6 39
+--     105  CAPTURE 0 0 0
+--     106  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     108  SETTABLEKS 5 4 144 [40]  ; "cmdbar2"
+--     110  DUPTABLE 5 44
+--     111  DUPCLOSURE 6 45
+--     112  SETTABLEKS 6 5 50 [41]  ; "DisplayLaser"
+--     114  DUPCLOSURE 6 46
+--     115  CAPTURE 0 0 0
+--     116  SETTABLEKS 6 5 193 [42]  ; "Activate"
+--     118  DUPCLOSURE 6 47
+--     119  CAPTURE 0 0 0
+--     120  CAPTURE 0 1 194
+--     121  CAPTURE 0 2 0
+--     122  CAPTURE 0 3 26
+--     123  SETTABLEKS 6 5 224 [43]  ; "ReplicationEffect"
+--     125  SETTABLEKS 5 4 43 [48]  ; "laserEyes"
+--     127  DUPTABLE 5 49
+--     128  DUPCLOSURE 6 50
+--     129  CAPTURE 0 0 0
+--     130  SETTABLEKS 6 5 193 [42]  ; "Activate"
+--     132  SETTABLEKS 5 4 12 [51]  ; "fly"
+--     134  DUPTABLE 5 49
+--     135  DUPCLOSURE 6 52
+--     136  CAPTURE 0 0 0
+--     137  SETTABLEKS 6 5 193 [42]  ; "Activate"
+--     139  SETTABLEKS 5 4 9 [53]  ; "fly2"
+--     141  DUPTABLE 5 49
+--     142  DUPCLOSURE 6 54
+--     143  CAPTURE 0 0 174
+--     144  SETTABLEKS 6 5 193 [42]  ; "Activate"
+--     146  SETTABLEKS 5 4 125 [55]  ; "noclip"
+--     148  DUPTABLE 5 49
+--     149  DUPCLOSURE 6 56
+--     150  CAPTURE 0 0 0
+--     151  SETTABLEKS 6 5 193 [42]  ; "Activate"
+--     153  SETTABLEKS 5 4 148 [57]  ; "noclip2"
+--     155  DUPTABLE 5 23
+--     156  DUPCLOSURE 6 58
+--     157  CAPTURE 0 0 188
+--     158  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     160  SETTABLEKS 5 4 14 [59]  ; "clip"
+--     162  DUPTABLE 5 19
+--     163  DUPCLOSURE 6 60
+--     164  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     166  DUPCLOSURE 6 61
+--     167  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--     169  SETTABLEKS 5 4 255 [62]  ; "firstPerson"
+--     171  DUPTABLE 5 23
+--     172  DUPCLOSURE 6 63
+--     173  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     175  SETTABLEKS 5 4 15 [64]  ; "disableReset"
+--     177  DUPTABLE 5 23
+--     178  DUPCLOSURE 6 65
+--     179  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     181  SETTABLEKS 5 4 234 [66]  ; "enableReset"
+--     183  DUPTABLE 5 23
+--     184  DUPCLOSURE 6 67
+--     185  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     187  SETTABLEKS 5 4 204 [68]  ; "disableInventory"
+--     189  DUPTABLE 5 23
+--     190  DUPCLOSURE 6 69
+--     191  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     193  SETTABLEKS 5 4 9 [70]  ; "enableInventory"
+--     195  DUPTABLE 5 76
+--     196  NEWTABLE 6 0 0 [0]
+--     198  SETTABLEKS 6 5 211 [75]  ; "EndBoing"
+--     200  DUPCLOSURE 6 77
+--     201  CAPTURE 0 0 0
+--     202  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     204  DUPCLOSURE 6 78
+--     205  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--     207  SETTABLEKS 5 4 126 [79]  ; "boing"
+--     209  DUPTABLE 5 19
+--     210  DUPCLOSURE 6 80
+--     211  CAPTURE 0 0 0
+--     212  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     214  DUPCLOSURE 6 81
+--     215  CAPTURE 0 0 0
+--     216  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--     218  SETTABLEKS 5 4 251 [82]  ; "fov"
+--     220  DUPTABLE 5 19
+--     221  DUPCLOSURE 6 83
+--     222  CAPTURE 0 0 0
+--     223  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     225  DUPCLOSURE 6 84
+--     226  CAPTURE 0 0 1
+--     227  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--     229  SETTABLEKS 5 4 106 [85]  ; "maxZoom"
+--     231  DUPTABLE 5 90
+--     232  NEWTABLE 6 0 0 [0]
+--     234  SETTABLEKS 6 5 129 [86]  ; "ActiveEffects"
+--     236  DUPCLOSURE 6 91
+--     237  CAPTURE 0 0 0
+--     238  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     240  DUPCLOSURE 6 92
+--     241  SETTABLEKS 6 5 87 [87]  ; "StoreEffect"
+--     243  DUPCLOSURE 6 93
+--     244  SETTABLEKS 6 5 236 [88]  ; "ClearEffect"
+--     246  DUPCLOSURE 6 94
+--     247  SETTABLEKS 6 5 15 [89]  ; "ClearEffects"
+--     249  SETTABLEKS 5 4 158 [95]  ; "advancedCamera"
+--     251  DUPTABLE 5 106
+--     252  DUPCLOSURE 6 107
+--     253  CAPTURE 0 0 0
+--     254  SETTABLEKS 6 5 136 [9]  ; "Function"
+--     256  DUPCLOSURE 6 108
+--     257  CAPTURE 0 0 0
+--     258  SETTABLEKS 6 5 29 [10]  ; "UnFunction"
+--     260  DUPCLOSURE 6 109
+--     261  CAPTURE 0 0 0
+--     262  SETTABLEKS 6 5 42 [102]  ; "createbutton"
+--     264  DUPCLOSURE 6 110
+--     265  CAPTURE 0 0 0
+--     266  SETTABLEKS 6 5 253 [103]  ; "toggleon"
+--     268  DUPCLOSURE 6 111
+--     269  CAPTURE 0 0 0
+--     270  SETTABLEKS 6 5 186 [104]  ; "toggleoff"
+--     272  DUPCLOSURE 6 112
+--     273  SETTABLEKS 6 5 82 [105]  ; "removebutton"
+--     275  SETTABLEKS 5 4 107 [113]  ; "mobileShiftlock"
+--     277  GETIMPORT 5 115 [1193279488]  ; import pairs
+--     279  MOVE 6 4 0
+--     280  CALL 5 2 4
+--     281  FORGPREP_NEXT 5 2
+--     282  SETTABLEKS 8 9 186 [116]  ; "Name"
+--     284  FORGLOOP 5 -3 [2]
+--     286  RETURN 4 2 111
+

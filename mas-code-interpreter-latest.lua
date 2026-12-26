@@ -4041,7 +4041,7 @@ Window.SetSize(Window, Vector2.new(
 local VisualsTab, StatsTab, UsersTab, UpdateTab, SettingsTab
 -- Assigned at the bottom of the file; the Destroy GUI button needs it earlier.
 local unloadInterpreter
-local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab, CrashTab, PlayersTab, SnippetsTab, ChatTab, McpTab
+local ModelTab, ScriptsTab, EditorTab, RichTextTab, ServerTab, CrashTab, PlayersTab, SnippetsTab, ChatTab, McpTab, AiTab
 Window.OnSizeChanged(function(size)
     if EditorTab and EditorTab.refreshLayout then
         EditorTab.refreshLayout(size)
@@ -4058,6 +4058,7 @@ if IS_MAS then
     SnippetsTab = Window:CreateTab({Name = "Snippets", Icon = "list"})
     ChatTab = Window:CreateTab({Name = "Chat", Icon = "message-square"})
     McpTab = Window:CreateTab({Name = "MCP", Icon = "plug"})
+    AiTab = Window:CreateTab({Name = "AI", Icon = "message-square"})
     SettingsTab = Window:CreateTab({Name = "Settings", Icon = "settings"})
     UsersTab = Window:CreateTab({Name = "Users", Icon = "users"})
     PlayersTab = Window:CreateTab({Name = "Players", Icon = "users"})
@@ -4089,6 +4090,7 @@ else
     SnippetsTab = Window:CreateTab({Name = "Snippets", Icon = "list"})
     ChatTab = Window:CreateTab({Name = "Chat", Icon = "message-square"})
     McpTab = Window:CreateTab({Name = "MCP", Icon = "plug"})
+    AiTab = Window:CreateTab({Name = "AI", Icon = "message-square"})
     UsersTab = Window:CreateTab({Name = "Users"})
     PlayersTab = Window:CreateTab({Name = "Players", Icon = "users"})
     CrashTab = Window:CreateTab({Name = "Crashing", Icon = "flame"})
@@ -4215,6 +4217,35 @@ if McpTab then
     McpTab:CreateLabel(NS.mcp.stdioConfig())
     NS.mcp.logLabel = McpTab:CreateLabel("Recent tool calls: none yet.")
     NS.mcp.refreshInfo()
+end
+if AiTab then
+    AiTab:CreateLabel("AI agent (bring your own API key)")
+    AiTab:CreateLabel("Download agent/mas-agent.mjs from https://github.com/negativedatoper/MAS-Code-Interpreter . Run node agent/mas-agent.mjs --setup to enter your key. The agent runs a model in a tool loop over your relay room. Nothing is shared.")
+    AiTab:CreateLabel("Relay URL for the agent (paste into --relay or set in keys.local.json):")
+    AiTab:CreateLabel(NS.mcp.useRelay() and settings.mcpRelayUrl or "Relay off - turn it on in the MCP tab first.")
+    AiTab:CreateButton({Name = "Copy relay URL", Callback = function()
+        local url = NS.mcp.useRelay() and settings.mcpRelayUrl or ""
+        if url == "" then
+            NS.mcp.setStatus("Relay is off. Turn it on in the MCP tab first.")
+            return
+        end
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. URL: " .. url)
+            return
+        end
+        local copied = pcall(setclipboard, url)
+        NS.mcp.setStatus(copied and ("Copied relay URL: " .. url) or "Copy failed.")
+    end})
+    AiTab:CreateButton({Name = "Copy GitHub link (AI agent)", Callback = function()
+        local url = "https://github.com/negativedatoper/MAS-Code-Interpreter"
+        if type(setclipboard) ~= "function" then
+            NS.mcp.setStatus("Clipboard unavailable. Link: " .. url)
+            return
+        end
+        local copied = pcall(setclipboard, url)
+        NS.mcp.setStatus(copied and "Copied GitHub link to the clipboard." or "Copy failed.")
+    end})
+    AiTab:CreateLabel("The agent uses the same room as the MCP tab. Keep the MCP bridge on while the agent runs.")
 end
 -- Users has two sub-tabs: the live copies (as before) and every user the relay
 -- history or the local history file has ever recorded.
